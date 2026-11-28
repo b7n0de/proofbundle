@@ -99,9 +99,9 @@ def _korpus() -> list[tuple[str, object]]:
     for name, wert in (("float_eins", 1.0), ("float_hundert", 1e2), ("float_minusnull", -0.0),
                        ("float_klein", 1e-7), ("float_gross", 1e21)):
         faelle.append((name, {"x": wert}))
-    # ACHSE 3b — ganzzahlige Doubles, die RFC 8785 als Ganzzahl-LITERAL schreibt (Pull Request 570, Codex-Faden
-    # 4717077816, P1). Jenseits von 2^53 - 1 und unter 1e21 weisen beide Kanonisierungen ab, die Grenze selbst
-    # nicht. `json.dump` schreibt sie als Float-Literal (`9007199254740992.0`, `1e+20`), das beide Parser lesen.
+    # AXIS 3b — integral doubles that RFC 8785 writes as an integer LITERAL (pull request 570, Codex thread
+    # 4717077816, P1). Above 2^53 - 1 and below 1e21 both canonicalizations refuse; the boundary itself is
+    # accepted. `json.dump` writes them as a float literal (`9007199254740992.0`, `1e+20`) that both parsers read.
     for name, wert in (("float_zwei_hoch_53", 2.0**53), ("float_minus_zwei_hoch_53", -(2.0**53)),
                        ("float_zwei_hoch_68", 2.0**68), ("float_1e20", 1e20),
                        ("float_zwei_hoch_53_minus_1", 2.0**53 - 1)):
