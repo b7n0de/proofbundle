@@ -164,11 +164,16 @@ def case_7():
     rep = reconcile(run([issuer(), bad], single_target()))
     rr = rep["record_accounting"]["receiver_records"]
     o = ob(rep, "EP-A")
-    kept = any(d.get("record") == "rcv-bad" for d in o["diagnostics"]) or \
-        rr["rcv-bad"]["detail"].get("instruction_id") == "ctrl-1"
+    detail = rr["rcv-bad"]["detail"]
+    on_obligation = [d for d in o["diagnostics"] if d["code"] == "MALFORMED_RECEIVER_RECORD"]
     return [("exactly one primary invalid class", rr["rcv-bad"]["class"] == "invalid_receiver"
              and sum(1 for k in rr if k == "rcv-bad") == 1),
-            ("correlatable identity retained diagnostically", kept)]
+            ("correlatable identity retained diagnostically: instruction and target in the record's diagnostic",
+             detail.get("instruction_id") == "ctrl-1" and detail.get("target_id") == "EP-A"),
+            ("correlatable identity retained diagnostically: the correlated obligation names the record",
+             [d.get("invalid_record") for d in on_obligation] == ["rcv-bad"]),
+            ("never read as evidence", all(d.get("record") != "rcv-bad" for d in o["diagnostics"])
+             and "rcv-bad" not in o["matched_records"] and o["disposition"] != "CONFIRMED")]
 
 
 def case_8():

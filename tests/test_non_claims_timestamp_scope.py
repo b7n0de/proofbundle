@@ -1,9 +1,11 @@
 """docs/NON_CLAIMS.md states what a timestamp does and does not show.
 
-A trusted timestamp (RFC 3161, OpenTimestamps) shows that the stamped bytes existed no later than its
-time T. It does not show from when a revocation takes effect. Measured on 19cadafc: the page named
-time anchors only as optional and as producer-clock testimony without them, and said nothing about
-revocation.
+A validated RFC 3161 token is evidence that the stamped bytes existed by the time the TSA states, within
+the accuracy it declares; a validated OpenTimestamps proof anchors them in a Bitcoin block, under the
+chain's own time assumptions. Neither shows from when a revocation takes effect. Measured on 19cadafc:
+the page named time anchors only as optional and as producer-clock testimony without them, and said
+nothing about revocation. A first wording said "no later than its time T" for both kinds alike, which
+ignores the accuracy of a TSA and the nature of a block time (CODEX-567-R2).
 """
 from __future__ import annotations
 
@@ -22,5 +24,12 @@ def _negative_list() -> str:
 
 def test_the_negative_list_bounds_what_a_timestamp_shows():
     items = _negative_list()
-    assert re.search(r"stamped bytes existed no later than its time T", items), items
-    assert re.search(r"not from when a revocation takes effect", items), items
+    assert re.search(r"RFC 3161 token is evidence that the stamped bytes existed by the time the TSA states, "
+                     r"within the accuracy it declares", items), items
+    assert re.search(r"OpenTimestamps proof anchors them in a Bitcoin block, under the chain's own time "
+                     r"assumptions", items), items
+    assert re.search(r"Neither shows from when a revocation takes effect", items), items
+
+
+def test_the_negative_list_no_longer_gives_one_time_bound_for_both_kinds():
+    assert "no later than its time T" not in _negative_list()

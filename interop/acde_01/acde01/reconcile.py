@@ -180,9 +180,19 @@ def reconcile(run) -> dict:
     seen = set()
     keys = []
     late = {"rule": "observed-after-cutoff", "kind": "record", "count": 0, "ids": []}
+    # A record without a usable record_id is accounted under a stand-in key. The stand-in never equals a
+    # record_id anywhere in the input: an input may carry the id "#input[3]" itself, and a shared key would let
+    # one record's accounting overwrite another's or resolve to another record as evidence (CODEX-567-R2).
+    all_ids = {r.get("record_id") for r in records if isinstance(r, dict) and isinstance(r.get("record_id"), str)}
     for idx, rec in enumerate(records):
         rid = rec.get("record_id") if isinstance(rec, dict) else None
-        key = rid if isinstance(rid, str) and rid and rid not in seen else f"#input[{idx}]"
+        if isinstance(rid, str) and rid and rid not in seen:
+            key = rid
+        else:
+            key, n = f"#input[{idx}]", 1
+            while key in all_ids:
+                n += 1
+                key = f"#input[{idx}]#{n}"
         keys.append(key)
         ok, why = _check_record(rec, profile, seen)
         if isinstance(rid, str) and rid:
@@ -507,6 +517,8 @@ def reconcile(run) -> dict:
         else:
             # A malformed record occupies exactly one primary class, invalid_receiver; whatever correlatable
             # identity it carries stays visible as a diagnostic and never confirms anything (-02, case 7).
+            # The obligation names it as invalid_record, never as record: a `record` field is read as a
+            # reference to evidence when a claim is checked, and a malformed record is no evidence.
             iid, tid = rec.get("instruction_id"), rec.get("target_id")
             iid = iid if isinstance(iid, str) else None
             tid = tid if isinstance(tid, str) else None
@@ -515,7 +527,7 @@ def reconcile(run) -> dict:
                                                  instruction_id=iid, target_id=tid)}
             ob = obl_index.get((iid, tid))
             if ob is not None:
-                ob["diagnostics"].append(_diag("MALFORMED_RECEIVER_RECORD", record=rid,
+                ob["diagnostics"].append(_diag("MALFORMED_RECEIVER_RECORD", invalid_record=rid,
                                                reason=(ic or {}).get("reason")))
     counts_r = {c: sum(1 for v in per_receiver.values() if v["class"] == c) for c in RECEIVER_CLASSES}
     matched_confirming = sum(1 for v in per_receiver.values()

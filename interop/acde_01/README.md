@@ -120,9 +120,15 @@ evidence for -01. The -02 text was read for its Section 12, Section 14 and the c
 it is stored here and no line number above refers to it.
 
 `tests/check_draft02_cases.py` builds an input for each of the thirty -02 cases from the -02 text
-alone and checks every statement the case makes. 26 cases are met. Case 7 was brought in line: a
-malformed receiver record keeps its one primary class `invalid_receiver`, and its instruction and
-target identity now stay visible in that record's diagnostic and on the correlated obligation.
+alone and checks the statements the case makes for that input. For those inputs, 26 cases have no
+failing statement; cases 15 and 20 carry the further limits named below the table. Case 7 was
+brought in line: a malformed receiver record keeps its one primary class `invalid_receiver`, its
+instruction and target identity stay visible in that record's diagnostic, and the correlated
+obligation names it as `invalid_record`, which is never read as evidence for a claim.
+
+A record without a unique `record_id` is accounted under a stand-in key `#input[n]`, and a stand-in
+never equals a `record_id` that appears anywhere in the input; `tests/check_record_keys.py` holds
+both collisions this rules out.
 
 Four cases are not met, and meeting them needs a new function or a changed reading of -01, not a
 correction. The test asserts each limit below, so it fails when one goes away and this list has to
