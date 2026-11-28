@@ -441,7 +441,50 @@ fn strict_parse(bytes: &[u8]) -> Result<serde_json::Value, String> {
 // serde_jcs is an INDEPENDENT RFC 8785 implementation (not Python's rfc8785).
 // ---------------------------------------------------------------------------
 fn jcs_bytes(value: &serde_json::Value) -> Result<Vec<u8>, String> {
+    if let Some(x) = ganzzahliger_double_ausserhalb_ijson(value) {
+        let literal = serde_json::Number::from_f64(x)
+            .and_then(|n| serde_jcs::to_vec(&serde_json::Value::Number(n)).ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        return Err(format!(
+            "JCS canonicalization refused: the double {x:?} is written by RFC 8785 as the integer \
+             literal {literal}, which is outside the I-JSON range +-(2^53 - 1) (RFC 7493 section \
+             2.2) that the strict parser reads; Python's canonicalize_statement refuses the same value"
+        ));
+    }
     serde_jcs::to_vec(value).map_err(|e| format!("JCS canonicalization failed: {e}"))
+}
+
+/// The I-JSON bound 2^53 - 1 as a double; it is exact in binary64.
+const IJSON_INT_MAX_ALS_DOUBLE: f64 = 9_007_199_254_740_991.0;
+
+/// The first double in `value` that RFC 8785 writes as an integer literal outside the I-JSON range, or
+/// None: mirror of Python `canonical._integral_double_outside_ijson` (pull request 570, Codex thread
+/// 4717077816, P1). RFC 8785 writes a double with ECMAScript Number::toString, so an integral double from
+/// above 2^53 - 1 up to below 1e21 becomes an integer literal (`9007199254740992` for 2.0^53), and the
+/// strict parser of either verifier refuses that literal. Python's `canonicalize_statement` refuses such a
+/// double before any byte is written; until this change `content-root` here gave a root for
+/// `{"v":9007199254740992.0}` where Python's object path refused it, two answers for one content-root
+/// operation. Only a double is read: an integer literal outside the range never gets this far, the
+/// parser refused it (`ganzzahl_literale_pruefen`). The parser itself is not changed and still reads the
+/// float literal, as `loads_strict` does (OA-2f7da83522). Iterative, like `strukturbudget_pruefen`.
+fn ganzzahliger_double_ausserhalb_ijson(value: &serde_json::Value) -> Option<f64> {
+    let mut stapel: Vec<&serde_json::Value> = vec![value];
+    while let Some(v) = stapel.pop() {
+        match v {
+            serde_json::Value::Object(map) => stapel.extend(map.values()),
+            serde_json::Value::Array(items) => stapel.extend(items.iter()),
+            serde_json::Value::Number(n) if n.is_f64() => {
+                if let Some(x) = n.as_f64() {
+                    if x.fract() == 0.0 && x.abs() > IJSON_INT_MAX_ALS_DOUBLE && x.abs() < 1e21 {
+                        return Some(x);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn content_root_hex(value: &serde_json::Value) -> Result<String, String> {
@@ -6363,6 +6406,36 @@ mod tests {
         );
         let e = policy_huelle_pruefen(&pol).expect_err("two defects, no refusal");
         assert!(e.starts_with("unknown field(s) in signature"), "{e}");
+    }
+
+    #[test]
+    fn an_integral_double_outside_ijson_has_no_content_root_as_in_python() {
+        // Pull request 570, Codex thread 4717077816 (P1): Python's object path of `statement_content_root`
+        // refuses these values in `canonicalize_statement`; this verifier gave a root. The parser reads
+        // each float literal, as `loads_strict` does; only the canonicalization refuses.
+        for roh in [
+            r#"{"v":9007199254740992.0}"#,
+            r#"{"v":-9007199254740992.0}"#,
+            r#"{"v":295147905179352825856.0}"#,
+            r#"{"v":1e20}"#,
+            r#"{"a":[{"v":9007199254740992.0}]}"#,
+        ] {
+            let v = wert(roh).expect("the parser reads the float literal");
+            let e = content_root_hex(&v).expect_err(roh);
+            assert!(e.contains("I-JSON"), "{roh}: {e}");
+        }
+        // THE COUNTER-DIRECTION: the bound itself, 1e21 (written with an exponent), a fraction, -0.0
+        // and an integer inside the range keep their root.
+        for roh in [
+            r#"{"v":9007199254740991.0}"#,
+            r#"{"v":1e21}"#,
+            r#"{"v":1.5}"#,
+            r#"{"v":-0.0}"#,
+            r#"{"v":9007199254740991}"#,
+        ] {
+            let v = wert(roh).expect("parsed");
+            assert!(content_root_hex(&v).is_ok(), "{roh}");
+        }
     }
 
     #[test]
