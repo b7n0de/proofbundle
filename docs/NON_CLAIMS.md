@@ -33,9 +33,10 @@ A proofbundle receipt (and any in-toto export or SVR derived from it) does **not
   a receipt binds to a commitment, not to a verified real-world identity. Disclosure (identifier +
   salt) is a separate, later step.
 - **When a revocation took effect.** A validated RFC 3161 token is evidence that the stamped bytes
-  existed by the time the TSA states, within the accuracy it declares; a validated OpenTimestamps proof
-  anchors them in a Bitcoin block, under the chain's own time assumptions. Neither shows from when a
-  revocation takes effect.
+  existed by the time the TSA states, subject to any applicable accuracy; where no accuracy is known,
+  the token alone gives no numerical bound on the time error. A validated OpenTimestamps proof anchors
+  them in a Bitcoin block, under the chain's own time assumptions. Neither shows from when a revocation
+  takes effect.
 
 It also does **not**:
 
