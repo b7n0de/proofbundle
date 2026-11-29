@@ -25,6 +25,8 @@ The negative list of [What proofbundle does not claim](https://github.com/b7n0de
 
 The experimental module `proofbundle.renewal` still departs from RFC 4998 in two points, and in a third it follows it only under a stamp policy. `renew_hashtree` does not hash the data again under the new hash algorithm (Section 5.2, step 2); it covers the earlier timestamps and the data digests as the caller supplies them. `verify_sequence` does not check that all timestamps of a chain use the same hash algorithm (Section 5.1). That each earlier timestamp was valid at the time of the next one (Section 5.3, step 2) is checked only with a `stamp_policy`; without one, `verify_sequence` checks at most the signature of the newest timestamp, as before, and says so in `renewal:older_stamps_unchecked`. A sequence verified without a stamp policy is not evidence that every earlier timestamp was valid at its time, and no verified sequence is evidence that the data is bound under the newest hash algorithm.
 
+Two limits of this release stand beside these. Conformance to the test package of draft-gruszka-audit-decision-receipts-11 is not part of 6.7.0. The 24-hour fuzz soak runs beside the release, and the record of known limitations names it as a residual risk until its result is recorded.
+
 ## Details
 
 <details>
