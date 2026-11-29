@@ -470,3 +470,46 @@ def test_no_argument_makes_an_entry_point_raise(bad):
         assert not _cons(R_CONS, 4, **kw).ok
     assert m.verify_inclusion_receipt(bad).status in ("input_invalid", "malformed")
     assert m.verify_consistency_receipt(bad).status in ("input_invalid", "malformed")
+
+
+# --- review of pull request 572 by Codex (two findings of the class: read outside the CDDL as inside) -----
+
+def test_labels_are_int_or_text_and_nothing_else():
+    """A float or boolean key equals an int label in Python; it is refused before any lookup."""
+    import struct
+    c = b.inclusion_content(DB, 0, 26)
+    peak = oracle.included_root(0, DB[0], c[1])
+    minus_one = b.Raw(b"\xf9" + struct.pack(">e", -1.0))
+    r = _incl(b.sign1(KEY, {1: -7, 395: b.VDS}, {396: {minus_one: [b.enc(c)]}}, peak), 0)
+    assert not r.ok and r.status == "malformed", r
+    r = _incl(b.inclusion_receipt(KEY, DB, 0, 26, prot={True: -7, 395: b.VDS}), 0)
+    assert not r.ok and r.status == "malformed", r
+    vds_float = b.Raw(b"\xf9" + struct.pack(">e", 395.0))
+    r = _incl(b.inclusion_receipt(KEY, DB, 0, 26, prot={1: -7, vds_float: b.VDS}), 0)
+    assert not r.ok and r.status == "malformed", r
+    r = _incl(b.sign1(KEY, {1: -7, 395: b.VDS}, {b.Raw(b"\xf9" + struct.pack(">e", 396.0)): {-1: [b.enc(c)]}}, peak), 0)
+    assert not r.ok and r.status == "malformed", r
+    minus_two = b.Raw(b"\xf9" + struct.pack(">e", -2.0))
+    content = b.consistency_content(DB, 4, 26)
+    r = _cons(b.sign1(KEY, {1: -7, 395: b.VDS, b.TS2: 26}, {396: {minus_two: [b.enc(content)]}},
+                      b"".join(b.accumulator(DB, 26))), 4)
+    assert not r.ok and r.status == "malformed", r
+    # the same receipts with int labels are confirmed, so the refusal is the key type and nothing else
+    assert _incl(b.sign1(KEY, {1: -7, 395: b.VDS}, {396: {-1: [b.enc(c)]}}, peak), 0).ok
+    assert _cons(b.sign1(KEY, {1: -7, 395: b.VDS, b.TS2: 26}, {396: {-2: [b.enc(content)]}},
+                         b"".join(b.accumulator(DB, 26))), 4).ok
+
+
+def test_consistency_sizes_hold_the_bound_62():
+    """A size with a peak above height 62 is outside the profile, also from the empty tree, where no path is
+    climbed; the greatest size within the bound, one peak of each height 62 .. 0, is still confirmed."""
+    top = 2**64 - 1                                     # one peak of height 63
+    r = _cons(b.consistency_receipt(KEY, DB, [0, top], contents=[[0, top, [], [b"\x00" * 32]]],
+                                    payload=b"\x00" * 32), 0)
+    assert not r.ok and r.status == "tree_size_not_complete", r
+    largest = sum((1 << (h + 1)) - 1 for h in range(63))
+    assert largest == 2**64 - 65 and [h for _p, h in m._peaks_of(largest)] == list(range(62, -1, -1))
+    right = [bytes([k]) * 32 for k in range(63)]
+    r = _cons(b.consistency_receipt(KEY, DB, [0, largest], contents=[[0, largest, [], right]],
+                                    payload=b"".join(right)), 0)
+    assert r.ok and r.tree_size == largest, r

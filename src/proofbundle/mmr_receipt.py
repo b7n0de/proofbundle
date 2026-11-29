@@ -90,7 +90,7 @@ STATUSES = (
     "tree_size_2_missing",          # protected tree-size-2 absent or not an unsigned integer
     "tree_size_2_mismatch",         # protected tree-size-2 != tree-size-2 of the last proof
     "tree_size_1_mismatch",         # first proof does not start at the trusted size, or a chain breaks
-    "tree_size_not_complete",       # tree-size-2 is not a complete MMR size, or not greater than tree-size-1
+    "tree_size_not_complete",       # tree-size-2 is not a complete MMR size, has a peak above 62, or is not greater
     "proof_shape_invalid",          # paths in number or length other than the two sizes imply
     "peaks_differ",                 # paths to the same peak of tree-size-2 produce different values
     "right_peaks_count",            # len(right-peaks) != nright
@@ -226,6 +226,9 @@ def _consistency_roots(size_from: int, size_to: int, acc_from: list, paths: list
     to_peaks = _peaks_of(size_to)
     if to_peaks is None:
         raise _Refused("tree_size_not_complete", f"tree-size-2 {size_to} is not a complete MMR size")
+    if to_peaks[0][1] > MAX_HEIGHT:     # the bound 62 holds for every size a receipt names, also from the empty tree
+        raise _Refused("tree_size_not_complete",
+                       f"tree-size-2 {size_to} has a peak of height {to_peaks[0][1]}, above {MAX_HEIGHT}")
     from_peaks = _peaks_of(size_from)
     if from_peaks is None:      # a trusted size is always a checked tree-size-2; refused all the same
         raise _Refused("tree_size_not_complete", f"tree-size-1 {size_from} is not a complete MMR size")
@@ -359,6 +362,19 @@ def _protected(raw: bytes) -> dict:
     return value
 
 
+def _labels(m: dict, where: str) -> dict:
+    """Every key of a COSE header map and of vdp is a label: an int or a text string (RFC 9052 section 1.5).
+
+    A float, a boolean or any other key is refused before a label is looked up. In Python 1.0 == 1 and
+    True == 1 with equal hashes, so a lookup by an int label would otherwise find such a key and read a
+    receipt outside the CDDL as if it were inside it.
+    """
+    for k in m:
+        if type(k) is not int and type(k) is not str:
+            raise _Refused("malformed", f"{where} carries the key {k!r}, which is not an int or text label")
+    return m
+
+
 def _sign1(receipt: Any) -> tuple:
     """(protected bytes, protected map, unprotected map, payload, signature) of a COSE_Sign1."""
     if type(receipt) is not bytes:
@@ -380,7 +396,8 @@ def _sign1(receipt: Any) -> tuple:
         raise _Refused("malformed", "COSE_Sign1 element of the wrong type")
     if payload is not None and type(payload) is not bytes:
         raise _Refused("malformed", "payload is neither bytes nor nil")
-    prot = _protected(prot_raw)
+    prot = _labels(_protected(prot_raw), "protected header")
+    _labels(unprot, "unprotected header")
     both = sorted(set(prot) & set(unprot), key=repr)
     if both:
         raise _Refused("malformed", f"label(s) {both!r} in both header buckets")
@@ -411,7 +428,7 @@ def _common(prot: dict, payload: Any, processed: tuple, vds_mmr_sha256: int) -> 
 
 def _proofs(unprot: dict, label: int) -> list:
     vdp = unprot.get(_VDP)
-    if type(vdp) is not dict or label not in vdp:
+    if type(vdp) is not dict or label not in _labels(vdp, "vdp (396)"):
         raise _Refused("proof_missing", f"vdp (396) does not carry {label}")
     proofs = vdp[label]
     if type(proofs) is not list or not proofs:
