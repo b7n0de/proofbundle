@@ -17,6 +17,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -280,7 +281,13 @@ class WritingIsUnchanged(unittest.TestCase):
                 rc, text = _cli("intoto", "receipt.json", "--out", "out.json", "--subject-profile", spelling)
                 self.assertEqual(rc, 2, text)
                 self.assertIn("invalid choice", text)
-                self.assertIn("'receipt', 'public-model', 'release-gate'", text)
+                # argparse lists the choices bare under Python 3.12 (3.12.16 on the runner, 2026-11-26) and quoted
+                # under the other versions, as tests/test_cli_top_help_grouped.py measured; both styles must offer
+                # exactly the hyphen forms, in this order.
+                offered = re.search(r"\(choose from ([^)]*)\)", text)
+                self.assertIsNotNone(offered, text)
+                self.assertEqual([c.strip().strip("'") for c in offered.group(1).split(",")], list(I.SUBJECT_PROFILES),
+                                 text)
 
 
 if __name__ == "__main__":
