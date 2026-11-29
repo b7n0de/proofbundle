@@ -513,3 +513,19 @@ def test_consistency_sizes_hold_the_bound_62():
     r = _cons(b.consistency_receipt(KEY, DB, [0, largest], contents=[[0, largest, [], right]],
                                     payload=b"".join(right)), 0)
     assert r.ok and r.tree_size == largest, r
+
+
+
+def test_crit_in_the_unprotected_header_is_refused():
+    """RFC 9052 section 3.1: crit MUST be in the protected bucket; the sibling reader scitt_ccf refuses it there too.
+    Without crit the same unknown unprotected label is ignored, as any unknown label."""
+    c = b.inclusion_content(DB, 0, 26)
+    peak = oracle.included_root(0, DB[0], c[1])
+    r = _incl(b.sign1(KEY, {1: -7, 395: b.VDS}, {2: [99], 99: 0, 396: {-1: [b.enc(c)]}}, peak), 0)
+    assert not r.ok and r.status == "malformed", r
+    content = b.consistency_content(DB, 4, 26)
+    acc = b"".join(b.accumulator(DB, 26))
+    r = _cons(b.sign1(KEY, {1: -7, 395: b.VDS, b.TS2: 26}, {2: [99], 99: 0, 396: {-2: [b.enc(content)]}}, acc), 4)
+    assert not r.ok and r.status == "malformed", r
+    assert _incl(b.sign1(KEY, {1: -7, 395: b.VDS}, {99: 0, 396: {-1: [b.enc(c)]}}, peak), 0).ok
+    assert _cons(b.sign1(KEY, {1: -7, 395: b.VDS, b.TS2: 26}, {99: 0, 396: {-2: [b.enc(content)]}}, acc), 4).ok

@@ -398,6 +398,8 @@ def _sign1(receipt: Any) -> tuple:
         raise _Refused("malformed", "payload is neither bytes nor nil")
     prot = _labels(_protected(prot_raw), "protected header")
     _labels(unprot, "unprotected header")
+    if _CRIT in unprot:       # RFC 9052 section 3.1: crit MUST be in the protected bucket, as scitt_ccf._receipt_crit holds
+        raise _Refused("malformed", "crit in the unprotected header")
     both = sorted(set(prot) & set(unprot), key=repr)
     if both:
         raise _Refused("malformed", f"label(s) {both!r} in both header buckets")
