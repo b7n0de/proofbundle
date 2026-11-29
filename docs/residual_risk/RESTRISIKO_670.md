@@ -59,6 +59,10 @@ A second re-reading of the documents of 6.6.1 ran on 2026-11-22 at f170c168, the
 
 The same re-reading noted, without a script, that the sentence of RESTRISIKO_661.md line 59 on every bundle with such an integer would not hold for a bundle whose audit path has more than 256 steps. It is read, not measured.
 
+### main may fail the plugin pin case from the tag until the pin commit
+
+Expected from the rule the test states, not measured. `tests/test_plugin_pin_is_the_newest_release.py` accepts pins to the preceding release only while the clone holds no tag of the version of the tree (lines 16 to 22). The plugins pin 6.6.1 in the tree of this release (plugins/proofbundle/server/proofbundle_mcp.py line 3 and plugins/proofbundle-guard/hooks/proofbundle_gate.py line 23070, landed with pull request 558). Once the tag v6.7.0 stands, the same window as in RESTRISIKO_661.md line 93 opens until the commit that moves the pins, a pull request of its own after 6.7.0 is on PyPI. Register entry `PIN-CASE-RED-FROM-TAG-UNTIL-PIN-COMMIT-04`.
+
 ### Repository tools
 
 - The `pypi` environment admits only tags `v*` and has no required reviewer, so no further approval stands between the push of the tag and the upload: the tag push is the release decision (RELEASE.md lines 116 to 120).
