@@ -99,6 +99,14 @@ def _korpus() -> list[tuple[str, object]]:
     for name, wert in (("float_eins", 1.0), ("float_hundert", 1e2), ("float_minusnull", -0.0),
                        ("float_klein", 1e-7), ("float_gross", 1e21)):
         faelle.append((name, {"x": wert}))
+    # AXIS 3b — integral doubles that RFC 8785 writes as an integer LITERAL (pull request 570, Codex thread
+    # 4717077816, P1). Above 2^53 - 1 and below 1e21 both canonicalizations refuse; the boundary itself is
+    # accepted. `json.dump` writes them as a float literal (`9007199254740992.0`, `1e+20`) that both parsers read.
+    for name, wert in (("float_zwei_hoch_53", 2.0**53), ("float_minus_zwei_hoch_53", -(2.0**53)),
+                       ("float_zwei_hoch_68", 2.0**68), ("float_1e20", 1e20),
+                       ("float_zwei_hoch_53_minus_1", 2.0**53 - 1)):
+        faelle.append((name, {"x": wert}))
+    faelle.append(("float_zwei_hoch_53_als_v_wie_im_faden", {"v": 9007199254740992.0}))
 
     # ACHSE 4 — Fluchtschreibweisen und Steuerzeichen, in WERTEN und in SCHLUESSELN. Als Escapes
     # geschrieben, nicht als Literale: eine Quelldatei mit rohen Steuerzeichen ist beim Lesen und
