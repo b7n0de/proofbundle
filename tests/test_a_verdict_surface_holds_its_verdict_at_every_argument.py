@@ -497,6 +497,7 @@ def _flaechen_vier() -> "tuple[list, Callable[[], None]]":
         f += _flaechen_vier_ots()
     if _backend_da("scitt"):
         f += _flaechen_vier_scitt()
+    f += _flaechen_vier_mmr()
     return f, aufraeumen
 
 
@@ -590,6 +591,27 @@ def _flaechen_vier_ots() -> list:
     ]
     assert tuple(name for name, _ in f) == _OTS_GRUNDFAELLE, "_OTS_GRUNDFAELLE names what is built here"
     return f
+
+
+def _flaechen_vier_mmr() -> list:
+    """The two surfaces of the reader of draft-ietf-scitt-receipts-mmr-profile-00, each on a receipt signed once here
+    over a tree the draft's own python blocks grow (tests/_mmr_receipt_builder.py, as tests/test_mmr_profile.py
+    builds them). No optional backend: the reader needs only the core ``cryptography``."""
+    import _mmr_receipt_builder as mb
+    from proofbundle import mmr_receipt as mr
+
+    schluessel = mb.Key()
+    baum, _ = mb.grow(13)
+    einschluss = mb.inclusion_receipt(schluessel, baum, 3, 22)
+    konsistenz = mb.consistency_receipt(schluessel, baum, [4, 22])
+    return [
+        ("mmr_receipt.verify_consistency_receipt", lambda w: mr.verify_consistency_receipt(
+            w(konsistenz), trusted_keys=w([schluessel.spki]), vds_mmr_sha256=w(mb.VDS), trusted_size=w(4),
+            trusted_accumulator=w(mb.accumulator(baum, 4)), trusted_vds=w(mb.VDS))),
+        ("mmr_receipt.verify_inclusion_receipt", lambda w: mr.verify_inclusion_receipt(
+            w(einschluss), trusted_keys=w([schluessel.spki]), vds_mmr_sha256=w(mb.VDS), entry=w(mb.entry(2)),
+            trusted_size=w(22), trusted_accumulator=w(mb.accumulator(baum, 22)), trusted_vds=w(mb.VDS))),
+    ]
 
 
 def _flaechen_vier_scitt() -> list:

@@ -496,6 +496,21 @@ def _scitt_consistency(tmp: Path):
              {"older_root": older.merkle_root, "older_issuer": older.issuer, "rp_trust": rp})]
 
 
+def _mmr_calls(kind: str):
+    """A receipt of the MMR profile signed at run time over a tree grown by the draft's own code
+    (`tests/_mmr_receipt_builder.py`), as `tests/test_mmr_profile.py` builds them."""
+    import _mmr_receipt_builder as mb
+    key = mb.Key()
+    db, _ = mb.grow(13)
+    if kind == "inclusion":
+        return [((mb.inclusion_receipt(key, db, 3, 22),),
+                 {"trusted_keys": [key.spki], "vds_mmr_sha256": mb.VDS, "entry": mb.entry(2),
+                  "trusted_size": 22, "trusted_accumulator": mb.accumulator(db, 22), "trusted_vds": mb.VDS})]
+    return [((mb.consistency_receipt(key, db, [4, 22]),),
+             {"trusted_keys": [key.spki], "vds_mmr_sha256": mb.VDS, "trusted_size": 4,
+              "trusted_accumulator": mb.accumulator(db, 4), "trusted_vds": mb.VDS})]
+
+
 def _scitt_match(tmp: Path):
     """A reference and a candidate of draft-gruszka-scitt-statement-identification-03 that MATCH under ToBeSigned
     with SHA-256, written here in bytes rather than read from interop/, which the sdist does not ship: tag 18 over
@@ -674,6 +689,9 @@ _HAND_SEEDS = {
         {"statement_keys": _scitt_control()[1]["scitt_statement_keys"]})],
     "proofbundle.scitt_ccf.verify_transparent_statement": _scitt_statement,
     "proofbundle.scitt_statement_id.match_statement": _scitt_match,
+    # The reader of COSE Receipts of draft-ietf-scitt-receipts-mmr-profile-00 (2026-11-28).
+    "proofbundle.mmr_receipt.verify_consistency_receipt": lambda tmp: _mmr_calls("consistency"),
+    "proofbundle.mmr_receipt.verify_inclusion_receipt": lambda tmp: _mmr_calls("inclusion"),
 
     # The TRACE v0.2 verifier and its ES384 primitive, public since they were cut from main before this
     # file seeded every family member; a signed record and a P-384 signature need a key at run time.

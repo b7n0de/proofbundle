@@ -86,6 +86,9 @@ _MODULES = [
     # FOREIGN format. The population guard reported `verify_sigstore_bundle`; the bundle, the trusted root
     # and the registry keys document all arrive as bytes we did not write.
     "adapters.sigstore_bundle",
+    # 2026-11-28: the reader of COSE Receipts of draft-ietf-scitt-receipts-mmr-profile-00. Its two verify_
+    # surfaces read receipts from a Transparency Service we do not run and return a status for every input.
+    "mmr_receipt",
 ]
 # Broadened name family (round 8): the predicate-validation surfaces a relying party actually calls
 # (validate_*/require_valid_*/require_derived_*/classify_*/derive_*) were entirely outside the old pattern.
