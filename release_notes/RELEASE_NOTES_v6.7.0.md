@@ -13,7 +13,7 @@ python -m pip install --upgrade proofbundle==6.7.0
 
 ## Verify this release yourself
 
-Use the checksums and build provenance to check the downloaded files. To check the signed pre-tag audit receipt, use a clone at the source commit identified by the build attestation. The commands, prerequisites and limits are in [Verifying a published release](https://github.com/b7n0de/proofbundle/blob/b7f3fb8d78904c0fc3eb31aebf182979e698999e/RELEASE.md#verifying-a-published-release-anyone).
+Use the checksums and build provenance to check the downloaded files. To check the signed pre-tag audit receipt, use a clone at the source commit identified by the build attestation. The commands, prerequisites and limits are in [Verifying a published release](https://github.com/b7n0de/proofbundle/blob/1a71fa907bcbdca9e66ab38b92c3139fcca3035f/RELEASE.md#verifying-a-published-release-anyone).
 
 ## What a receipt still does not prove
 
@@ -21,7 +21,7 @@ A valid signature binds the signed content to the signing key. It does not make 
 
 The signature of a bundle covers its payload; the root, the tree size and the leaf index of its `merkle` block are not under it. A bundle that passes the other checks still passes without an `--expected-tree-size` and without a `--trusted-checkpoint`; its pass then says that the key signed this payload and that the payload hashes to a leaf under the stated root. It does not say that the size or the index is that of a log.
 
-The negative list of [What proofbundle does not claim](https://github.com/b7n0de/proofbundle/blob/b7f3fb8d78904c0fc3eb31aebf182979e698999e/docs/NON_CLAIMS.md) stands for this release with one item more than for 6.6.1: a trusted timestamp does not show from when a revocation takes effect. A receipt does not prove the semantic truth of a result, fairness, safety, generalization, the right threshold or metric, or that a model or dataset is what its name suggests, and it does not replace an audit, in-toto, SLSA or a transparency log. A verified decision receipt is not an authorization token and does not prove that a decision was correct or that an action happened.
+The negative list of [What proofbundle does not claim](https://github.com/b7n0de/proofbundle/blob/1a71fa907bcbdca9e66ab38b92c3139fcca3035f/docs/NON_CLAIMS.md) stands for this release with one item more than for 6.6.1: a trusted timestamp does not show from when a revocation takes effect. A receipt does not prove the semantic truth of a result, fairness, safety, generalization, the right threshold or metric, or that a model or dataset is what its name suggests, and it does not replace an audit, in-toto, SLSA or a transparency log. A verified decision receipt is not an authorization token and does not prove that a decision was correct or that an action happened.
 
 The experimental module `proofbundle.renewal` still departs from RFC 4998 in two points, and in a third it follows it only under a stamp policy. `renew_hashtree` does not hash the data again under the new hash algorithm (Section 5.2, step 2); it covers the earlier timestamps and the data digests as the caller supplies them. `verify_sequence` does not check that all timestamps of a chain use the same hash algorithm (Section 5.1). That each earlier timestamp was valid at the time of the next one (Section 5.3, step 2) is checked only with a `stamp_policy`; without one, `verify_sequence` checks at most the signature of the newest timestamp, as before, and says so in `renewal:older_stamps_unchecked`. A sequence verified without a stamp policy is not evidence that every earlier timestamp was valid at its time, and no verified sequence is evidence that the data is bound under the newest hash algorithm.
 
@@ -66,7 +66,7 @@ Two limits of this release stand beside these. Conformance to the test package o
 
 </details>
 
-[Full changelog](https://github.com/b7n0de/proofbundle/blob/b7f3fb8d78904c0fc3eb31aebf182979e698999e/CHANGELOG.md) · [Known limitations for 6.7.0](https://github.com/b7n0de/proofbundle/blob/b7f3fb8d78904c0fc3eb31aebf182979e698999e/docs/residual_risk/RESTRISIKO_670.md) · [Earlier risk record](https://github.com/b7n0de/proofbundle/blob/b7f3fb8d78904c0fc3eb31aebf182979e698999e/docs/residual_risk/RESTRISIKO_661.md) · [Release scope](https://github.com/b7n0de/proofbundle/blob/b7f3fb8d78904c0fc3eb31aebf182979e698999e/docs/release_scope/6.7.0.md) · [proofbundle.dev](https://proofbundle.dev)
+[Full changelog](https://github.com/b7n0de/proofbundle/blob/1a71fa907bcbdca9e66ab38b92c3139fcca3035f/CHANGELOG.md) · [Known limitations for 6.7.0](https://github.com/b7n0de/proofbundle/blob/1a71fa907bcbdca9e66ab38b92c3139fcca3035f/docs/residual_risk/RESTRISIKO_670.md) · [Earlier risk record](https://github.com/b7n0de/proofbundle/blob/1a71fa907bcbdca9e66ab38b92c3139fcca3035f/docs/residual_risk/RESTRISIKO_661.md) · [Release scope](https://github.com/b7n0de/proofbundle/blob/1a71fa907bcbdca9e66ab38b92c3139fcca3035f/docs/release_scope/6.7.0.md) · [proofbundle.dev](https://proofbundle.dev)
 
 The plugins under `plugins/` are not part of this package. They are released on their own, with release notes of their own.
 

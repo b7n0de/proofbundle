@@ -5,7 +5,7 @@
   "version": "6.7.0",
   "vorheriger_tag": "v6.6.1",
   "tag": "v6.7.0",
-  "release_commit": "b7f3fb8d78904c0fc3eb31aebf182979e698999e",
+  "release_commit": "1a71fa907bcbdca9e66ab38b92c3139fcca3035f",
   "kopfsatz": "**A feature release following 6.6.1 for relying parties that check a log's consistency, a renewal sequence or a DSSE envelope.** `evaluate_public_transparency` reports CONSISTENCY under `requireConsistencyProof` as PASS only for a consistency proof it verified on that call, and a statement of the caller alone is no longer a PASS. `renewal.verify_sequence` takes a `stamp_policy` under which every ArchiveTimeStamp of a sequence is authenticated, not only the newest. `decision verify`, `outcome verify`, `relation-statement verify`, `intoto --verify` and `svr --verify` end an envelope they cannot decode with exit 2 instead of 1, and so does `pb_verify_rs`, the Rust cross-verifier under `tools/` that the package does not install. A producer refuses an integral double outside the I-JSON range before it signs, and an eval-result statement may spell `subjectProfile` as `public_model` or `release_gate`. Some calls that passed with 6.6.1 now fail, and some exit codes change; the CHANGELOG names each of these answers.",
   "highlights": [
     {
