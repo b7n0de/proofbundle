@@ -1,6 +1,6 @@
 {
   "schema": "b7n0de.release_scope_landed_before_the_rule.v1",
-  "why": "The scope file of 6.6.1 was opened as not started after the tag v6.6.0, so these pull requests landed before their rows existed and carry no row identifier in their titles. A merged title is not rewritten; the landing card reads the assignment here.",
+  "why": "The scope files of 6.6.1 and 6.7.0 were opened as not started after the tags v6.6.0 and v6.6.1, so these pull requests landed before their rows existed and carry no row identifier in their titles. A merged title is not rewritten; the landing card reads the assignment here.",
   "zuordnungen": [
     {
       "kennung": "PR544",
@@ -33,6 +33,30 @@
     {
       "kennung": "PR520",
       "pr": 520
+    },
+    {
+      "kennung": "PR559",
+      "pr": 559
+    },
+    {
+      "kennung": "PR560",
+      "pr": 560
+    },
+    {
+      "kennung": "PR556",
+      "pr": 556
+    },
+    {
+      "kennung": "PR563",
+      "pr": 563
+    },
+    {
+      "kennung": "PR570",
+      "pr": 570
+    },
+    {
+      "kennung": "PR569",
+      "pr": 569
     }
   ]
 }
