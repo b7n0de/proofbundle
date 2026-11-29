@@ -8,6 +8,24 @@ Each line names where it comes from, a file and its lines in the tree of this re
 
 The findings that stay open after 6.6.1 are listed in [the 6.6.1 record](RESTRISIKO_661.md), and this record does not measure them again. Each keeps the state that record gives it until a measurement on the tree of a later release changes it. The residual-risk records moved from the repository root to this folder with pull request 561; their text is unchanged by the move.
 
+### What the 6.6.1 record names for 6.7.0
+
+By the owner's choice of 2026-11-21 the first finding of the reading of tree size and consistency is closed first in 6.7.0 (RESTRISIKO_661.md line 34): CONSISTENCY is PASS only for a consistency proof verified on that call (CHANGELOG.md line 19).
+
+Three items that owner choices place in 6.7.0 are not part of this tree: that `proofbundle scitt match` reads the algorithm of the protected header (RESTRISIKO_661.md line 51, the owner's choice of 2026-11-21), the two caller flags that put a property into a signed SVR (line 55, the owner's choice of 2026-11-22), and the four surfaces at which an integer that cannot be written raises where a result is promised, as one property over every surface that returns a result (line 61, the owner's choice of 2026-11-22). Measured from v6.6.1 to this tree: `src/proofbundle/scitt_statement_id.py`, `src/proofbundle/persample.py`, `src/proofbundle/evalclaim.py`, `src/proofbundle/policy.py` and `src/proofbundle/evidence_pack.py` are unchanged, and no changed line of `src/proofbundle/intoto.py` names `prereg_verified` or `anchor_verified`. `src/proofbundle/public_transparency.py` changes for the entry of CHANGELOG.md line 19, and since then a policy with a witness-quorum threshold past the integer budget is refused (src/proofbundle/public_transparency.py lines 287 to 294); whether a threshold of 10**700 still raises under the limit 640 is not measured here.
+
+The other items that record names for 6.7.0 are not closed in this release, and its CHANGELOG section names no change for them: the three open points of the readings of the `cnf` fix (RESTRISIKO_661.md line 26), four findings of the reading of tree size and consistency (lines 37 to 40), the SD-JWT issuer with ES256 in the Rust verifier (line 50; tools/pb_verify_rs/src/main.rs line 1106 still accepts only `EdDSA`) and the ten findings of the readings of the release candidate at bcdb8146 (lines 74 to 83). Of the files they name, `src/proofbundle/cli.py`, `src/proofbundle/intoto.py`, `src/proofbundle/trust_pack.py` and `tools/pb_verify_rs/src/main.rs` change in this release for other entries of CHANGELOG.md, and the others are unchanged since v6.6.1; the items are not measured again here. The CHANGELOG section names no change either for the items the 6.6.0 record assigns to the first cycle after its tag (RESTRISIKO_660.md lines 43, 57, 70 and 82).
+
+### Corrections to the wording of the 6.6.1 record
+
+A comparison of the 6.6.1 record with the protocols of its probes on 2026-11-22, at f170c168, the head 6.6.1 landed from, found five sentences whose wording says more or other than the protocols show. None of them concerns a behaviour. By the owner's choice of 2026-11-22 they are corrected here, and the tree of 6.6.1 keeps them as they are. The line numbers are those of [the 6.6.1 record](RESTRISIKO_661.md) in this tree; the lines of `src/proofbundle/trust_pack.py` are those of the tree of 6.6.1.
+
+- Line 76 says that an SVR written with the exporter's own clock verified at both heads. The control passed `time_created="2026-11-20T09:00:00Z"` itself, and no probe called `export_svr_dsse` without `time_created`. Measured is a passed time with `Z`; that the exporter's own clock writes the same form is read, not measured.
+- Line 81 names, for 257 root keyIds, only the form in which one of them is no key id. The form with 257 known key ids was measured in the same readings, with exit 2 and the budget text of the Rust verifier, at v6.6.0 as well (the second finding of the section "Two findings of the second re-reading of 6.6.1" below).
+- Line 81 names `src/proofbundle/trust_pack.py` lines 160 to 165 for the rules Python reads before the root role. Those lines carry two of the five measured forms, an unknown top-level field and a missing required field; `expires`, the version chain and the key of 31 bytes are read between lines 166 and 313.
+- Line 81 says "version 2 without `prevVersionDigest`". Measured was version 2 with `prevVersionDigest` set to null: the member is present, and the text of Python reads "requires a non-null prevVersionDigest".
+- Line 61 speaks of four modules and four files. The four surfaces lie in five files, `persample.py`, `evalclaim.py`, `policy.py`, `evidence_pack.py` and `public_transparency.py`, and `git diff --stat v6.6.0 034c7fba` over all five printed nothing: the statement holds, the count does not.
+
 ## Open after this release
 
 ### Releases through 6.6.1 report CONSISTENCY as PASS on a statement of the caller
@@ -20,7 +38,7 @@ With a `stamp_policy`, 6.7.0 authenticates every ArchiveTimeStamp of a sequence 
 
 ### An envelope the DSSE verify commands cannot decode ends with exit 2
 
-`decision verify`, `outcome verify`, `relation-statement verify`, `intoto --verify` and `svr --verify` end an envelope refused before any signature check with exit 2, where releases through 6.6.1 ended it with exit 1 (CHANGELOG.md lines 56 and 58). A caller that read exit 1 as a failed signature reads exit 2 for these envelopes now. A signature that was checked and does not verify stays exit 1.
+`decision verify`, `outcome verify`, `relation-statement verify`, `intoto --verify` and `svr --verify` end an envelope refused before any signature check with exit 2, where releases through 6.6.1 ended it with exit 1 (CHANGELOG.md lines 42 and 44). A caller that read exit 1 as a failed signature reads exit 2 for these envelopes now. A signature that was checked and does not verify stays exit 1.
 
 ### The receipt format of draft -04 is in the package, in no release scope
 
@@ -31,6 +49,15 @@ With a `stamp_policy`, 6.7.0 authenticates every ArchiveTimeStamp of a sequence 
 - No option of `cli.py` binds `evidenceRefs` to the evidence bytes on the command line (docs/release_scope/6.7.0.md line 84).
 - Regression tests for fifteen findings of an earlier review and its 58 counter-cases are not measured for this release; a search of `tests/` found none, and a search alone does not show that all are missing (line 85).
 - Conformance to the test package of draft-gruszka-audit-decision-receipts-11 is not part of this release: `decision.py` and `outcome.py` carry the identifiers of revision -10 (line 86).
+
+### Two findings of the second re-reading of 6.6.1
+
+A second re-reading of the documents of 6.6.1 ran on 2026-11-22 at f170c168, the head 6.6.1 landed from, with 034c7fba as a control. By the owner's choice of 2026-11-22, a finding below the line that it made against a sentence of 6.6.1 goes into this record and not into a further commit of 6.6.1. The sentences stand in the tree of 6.6.1 as they were. Both findings are P3 by the reader and by the builder.
+
+- The 6.6.1 entry of CHANGELOG.md on `treeSizeExpectation.actualSource` (line 65) names `checkpoint` for a policy `merkle.trusted_checkpoints` entry that names the root and the tree size of the bundle. Measured at f170c168 with `--verification-time` two days back and a `validUntil` one day back: exit 0, `historical_policy_status: PASS` and `actualSource: stated`; the control without both gave `checkpoint`. SPEC.md line 518 says "at the current time", and the CHANGELOG entry does not.
+- Row PR551 of docs/release_scope/6.6.1.md (line 33) says that `pb_verify_rs verify-trust-pack-threshold` gives exit 2 with the first error of Python. For a pack with a root threshold of 0 and 257 root keyIds that are all known key ids, Python reports `roles.root: keyIds has 257 entries (> budget.witnesses=256)` and Rust `verification budget exceeded: witnesses = 257 > limit 256`, each with exit 2. RESTRISIKO_661.md line 81 names only the form in which one of the 257 is no key id.
+
+The same re-reading noted, without a script, that the sentence of RESTRISIKO_661.md line 59 on every bundle with such an integer would not hold for a bundle whose audit path has more than 256 steps. It is read, not measured.
 
 ### Repository tools
 
