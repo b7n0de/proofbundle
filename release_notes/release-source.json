@@ -1,7 +1,7 @@
 {
   "schema": "b7n0de.release_source.v1",
   "form": "zwei_ebenen",
-  "warum_diese_datei": "The grouping of a release comes from a versioned content source, not from the title prefix of a pull request. 6.7.0 is a feature release in the form of 6.6.1: on top one sentence, the install line, highlights, how to verify the release yourself and what a receipt does not prove, then every entry of the CHANGELOG section 6.7.0 as one line, byte for byte, under Security, Added, Changed and Fixed. The content comes from the CHANGELOG section 6.7.0, docs/release_scope/6.7.0.md and docs/residual_risk/RESTRISIKO_670.md in the tree of release_commit. The last paragraph of nicht_bewiesen names the points of RFC 4998 that proofbundle.renewal does not follow in this tree, read in src/proofbundle/renewal.py (lines 876 to 907, 1066 to 1169 and 1397 to 1445). The source carries no reference measurement yet: the budget axis on the reference machine is not measured at this snapshot (docs/residual_risk/RESTRISIKO_670.md), and referenzmessung is added from its record once it is. release_commit names the commit whose tree these notes describe, the last commit before these notes on the branch chore/prepare-6.7.0; between it and the tag only release_notes/ and audit_artifacts/ are to change.",
+  "warum_diese_datei": "The grouping of a release comes from a versioned content source, not from the title prefix of a pull request. 6.7.0 is a feature release in the form of 6.6.1: on top one sentence, the install line, highlights, how to verify the release yourself and what a receipt does not prove, then every entry of the CHANGELOG section 6.7.0 as one line, byte for byte, under Security, Added, Changed and Fixed. The content comes from the CHANGELOG section 6.7.0, docs/release_scope/7.0.0.md and docs/residual_risk/RESTRISIKO_700.md in the tree of release_commit. The last paragraph of nicht_bewiesen names the points of RFC 4998 that proofbundle.renewal does not follow in this tree, read in src/proofbundle/renewal.py (lines 876 to 907, 1066 to 1169 and 1397 to 1445). The source carries no reference measurement yet: the budget axis on the reference machine is not measured at this snapshot (docs/residual_risk/RESTRISIKO_700.md), and referenzmessung is added from its record once it is. release_commit names the commit whose tree these notes describe, the last commit before these notes on the branch chore/prepare-6.7.0; between it and the tag only release_notes/ and audit_artifacts/ are to change.",
   "version": "6.7.0",
   "vorheriger_tag": "v6.6.1",
   "tag": "v6.7.0",
@@ -75,7 +75,7 @@
       ]
     }
   ],
-  "restrisiko": "docs/residual_risk/RESTRISIKO_670.md",
+  "restrisiko": "docs/residual_risk/RESTRISIKO_700.md",
   "frueherer_risikobericht": "docs/residual_risk/RESTRISIKO_661.md",
   "weitere_links": [
     {

@@ -72,7 +72,7 @@ Three limits of this release stand beside these. The dependency audit of the Rus
 
 </details>
 
-[Full changelog](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/CHANGELOG.md) · [Known limitations for 6.7.0](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/docs/residual_risk/RESTRISIKO_670.md) · [Earlier risk record](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/docs/residual_risk/RESTRISIKO_661.md) · [Release scope](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/docs/release_scope/6.7.0.md) · [proofbundle.dev](https://proofbundle.dev)
+[Full changelog](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/CHANGELOG.md) · [Known limitations for 6.7.0](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/docs/residual_risk/RESTRISIKO_700.md) · [Earlier risk record](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/docs/residual_risk/RESTRISIKO_661.md) · [Release scope](https://github.com/b7n0de/proofbundle/blob/937a1303f17a145c1d0d90e00a126e2088d7521b/docs/release_scope/7.0.0.md) · [proofbundle.dev](https://proofbundle.dev)
 
 The plugins under `plugins/` are not part of this package. They are released on their own, with release notes of their own.
 
