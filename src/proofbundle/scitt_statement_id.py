@@ -46,6 +46,13 @@ reported as not evaluated, with the reason, and the result carries a separate ax
 supplies, which also refuses a malformed, non-canonical or small-order key (SPEC.md section 4b). On the 14 cases of
 the draft ``signature`` equals the draft's ``sig_valid``; a signature whose R is the neutral point, and a key of mixed
 order, are inputs where they differ, and the tests keep both.
+
+THE ALGORITHM OF THE PROTECTED HEADER. The supplied key is an Ed25519 key, so a signature is checked only when label 1
+(alg) of the protected header names Ed25519: -19 (RFC 9864), or -8 (EdDSA, RFC 9053), which under an Ed25519 key is
+Ed25519, as :mod:`proofbundle.receipt_cose` reads it. A protected header that names another algorithm, or none, gives
+``signature`` False with the reason, with or without a ToBeSigned; the unprotected header is not authenticated and is
+not read for it. Only an integer key 1 is label 1, and only an integer value names an algorithm: a CBOR true or 1.0
+is another key, and -19.0 is not -19, though Python finds and compares them as equal.
 """
 from __future__ import annotations
 
@@ -82,6 +89,32 @@ SIG_VALID_NOT_EVALUATED = ("rule 2 of Section 6 (A and R of order L) is not appl
                            "signature, which follows the Ed25519 profile of SPEC.md section 4a")
 
 _INDETERMINATE, _MATCH, _NO_MATCH = "INDETERMINATE", "MATCH", "NO_MATCH"
+
+#: The COSE algorithms of the protected header under which a signature is checked with the supplied Ed25519 key: -19
+#: (Ed25519, RFC 9864) and -8 (EdDSA, RFC 9053). The same pair as ``receipt_cose.ALGS``; a test holds them equal.
+_ED25519_ALGS = (-19, -8)
+
+_ABSENT = object()
+
+
+def _header_alg(header: dict) -> Any:
+    """Label 1 (alg) of a protected header, or ``_ABSENT``. Only an integer key 1 is label 1: a CBOR true or 1.0 is
+    another key, though a Python dict finds it under 1."""
+    for key, value in header.items():
+        if type(key) is int and key == 1:
+            return value
+    return _ABSENT
+
+
+def _alg_refusal(header: dict) -> str | None:
+    """Why the supplied Ed25519 key does not check a signature under this protected header, or None when it does."""
+    alg = _header_alg(header)
+    if alg is _ABSENT:
+        return "the protected header names no algorithm (label 1), so the supplied Ed25519 key checks no signature"
+    if type(alg) is int and is_member(alg, _ED25519_ALGS):
+        return None
+    return (f"the protected header names alg {render_safe(alg)}, not Ed25519 (-19) or EdDSA (-8), so the supplied "
+            "Ed25519 key checks no signature")
 
 
 class NoVerdict(BundleFormatError):
@@ -153,7 +186,8 @@ def _reference_usable(reference: bytes, scheme: str, alg: int) -> tuple:
 
 
 def _read_candidate(candidate: bytes):
-    """(tagged with 18, body_protected, payload or None for nil, signature), or None when it is not a statement."""
+    """(tagged with 18, body_protected, the protected header map, payload or None for nil, signature), or None when it
+    is not a statement. An empty protected header is the empty map."""
     top = _read(candidate, "candidate")
     tagged = type(top) is Tag
     if tagged:
@@ -167,9 +201,10 @@ def _read_candidate(candidate: bytes):
         return None
     if not (type(payload) is bytes or payload is None):
         return None
-    if protected and type(_read(protected, "protected header")) is not dict:
+    header = _read(protected, "protected header") if protected else {}
+    if type(header) is not dict:
         return None
-    return tagged, protected, payload, signature
+    return tagged, protected, header, payload, signature
 
 
 @_ein_stand(fehler=ValueError)
@@ -179,7 +214,8 @@ def match_statement(reference: bytes, candidate: bytes, *, scheme: str, alg: int
     """The axes of Section 6 for ``reference`` and ``candidate`` under the named scheme.
 
     ``external_aad`` and ``detached_payload`` are None when not supplied; an empty byte string is a supplied empty
-    value. ``public_key`` is the 32-byte raw Ed25519 key for the ``signature`` axis, or None. Raises ValueError for a
+    value. ``public_key`` is the 32-byte raw Ed25519 key for the ``signature`` axis, or None; it checks a signature
+    only under a protected header that names Ed25519 (THE ALGORITHM OF THE PROTECTED HEADER above). Raises ValueError for a
     scheme or algorithm this reader does not know or an input that is not bytes, and :class:`NoVerdict` for input it
     does not read. Every argument is read once at the call (``canonical._ein_stand``) before the body reads it, and
     only an exact ``bytes`` is taken as bytes, so a subclass of bytes is refused as an input that is not bytes; a
@@ -204,7 +240,7 @@ def match_statement(reference: bytes, candidate: bytes, *, scheme: str, alg: int
         reasons.append("the candidate is not a statement under the read check of Section 6")
         result["match"] = _NO_MATCH if usable else _INDETERMINATE
         return result
-    tagged, protected, payload, signature = read
+    tagged, protected, header, payload, signature = read
     result["is_scitt"] = tagged
     if not tagged:
         reasons.append("the candidate carries no tag 18")
@@ -219,8 +255,12 @@ def match_statement(reference: bytes, candidate: bytes, *, scheme: str, alg: int
         result["digest"] = _digest(alg, covered).hex()
     if usable and covered is not None:
         result["match"] = _MATCH if bytes.fromhex(result["digest"]) == ref_digest else _NO_MATCH
+    refused = _alg_refusal(header)
     if public_key is None:
         reasons.append("signature is not evaluated: no public key is supplied")
+    elif refused is not None:
+        reasons.append(refused)
+        result["signature"] = False
     elif len(signature) != 64:
         result["signature"] = False
     elif tbs is not None:
