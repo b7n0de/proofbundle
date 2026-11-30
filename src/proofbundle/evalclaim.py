@@ -1177,9 +1177,13 @@ def check_freshness(claim: dict, max_age_seconds: Optional[int] = None, now=None
     if max_age_seconds is None:
         return {"parsed": True, "age_seconds": age, "fresh": None, "reason": f"age {age}s (no bound given)"}
     fresh = delta >= timedelta(0) and delta.total_seconds() <= max_age_seconds
+    # THE BOUND IS WRITTEN BOUNDED (6.7.0, the first item by the owner's choice of 2026-11-22): this function
+    # bounds no magnitude, and `{max_age_seconds}` raised ValueError for an integer of 701 digits under the lowest
+    # int-to-str limit and for one of 5001 digits under the default. The verdict was computed before the text.
+    bound = render_safe(max_age_seconds, quote=False)
     return {"parsed": True, "age_seconds": age, "fresh": fresh,
-            "reason": (f"age {age}s within {max_age_seconds}s" if fresh
-                       else f"age {age}s outside [0, {max_age_seconds}]s — possible replay or clock skew")}
+            "reason": (f"age {age}s within {bound}s" if fresh
+                       else f"age {age}s outside [0, {bound}]s — possible replay or clock skew")}
 
 
 @_ein_stand

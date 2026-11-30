@@ -1383,17 +1383,20 @@ def evaluate_policy(bundle: dict, result, policy: dict, *, now=None) -> dict:
     allowed_schemas = _as_list(policy.get("allowed_schema_versions"))
     if allowed_schemas:
         got = bundle.get("schema")
+        # THE BUNDLE'S VALUES ARE WRITTEN BOUNDED (6.7.0, the first item by the owner's choice of 2026-11-22):
+        # with `{got!r}` a schema, alg or hash_alg that is an integer of 701 digits raised ValueError out of
+        # this verdict surface under the lowest int-to-str limit, and one of 5001 digits under the default.
         add("policy:schema_version", got in allowed_schemas,
-            f"schema {got!r} not in allowed {allowed_schemas}" if got not in allowed_schemas
-            else f"schema {got!r} allowed")
+            f"schema {render_safe(got)} not in allowed {render_safe(allowed_schemas, quote=False)}"
+            if got not in allowed_schemas else f"schema {render_safe(got)} allowed")
 
     # 2. signature algorithm
     allowed_algs = _as_list(_as_dict(policy.get("signature")).get("allowed_algs"))
     if allowed_algs:
         got = sig.get("alg")
         add("policy:signature_alg", got in allowed_algs,
-            f"alg {got!r} not in allowed {allowed_algs}" if got not in allowed_algs
-            else f"alg {got!r} allowed")
+            f"alg {render_safe(got)} not in allowed {render_safe(allowed_algs, quote=False)}"
+            if got not in allowed_algs else f"alg {render_safe(got)} allowed")
 
     # 3. issuer / signer — matched by PUBLIC KEY (kid is a hint only)
     allowed_issuers = _as_list(policy.get("allowed_issuers"))
@@ -1419,8 +1422,8 @@ def evaluate_policy(bundle: dict, result, policy: dict, *, now=None) -> dict:
     if required_hash is not None:
         got = _as_dict(bundle.get("merkle")).get("hash_alg")
         add("policy:merkle_hash_alg", got == required_hash,
-            f"merkle.hash_alg {got!r} != required {required_hash!r}" if got != required_hash
-            else f"merkle.hash_alg {got!r} matches")
+            f"merkle.hash_alg {render_safe(got)} != required {render_safe(required_hash)}" if got != required_hash
+            else f"merkle.hash_alg {render_safe(got)} matches")
 
     root_authenticated = None
 

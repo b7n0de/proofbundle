@@ -114,7 +114,9 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     items (``[0, 1, 2, 3, 4, 5, 6, 7, ...]``) and the nesting at most 4 levels, and the whole at most
     512 characters (``_MAX_RENDER_CHARS``, then ``...``). With ``quote=False`` a top-level string is
     itself up to 512 characters. A top-level int within the budget (8,192 bits) is written in full,
-    up to 2,467 digits; it is the one rendering longer than 512 characters. A value past these bounds
+    up to 2,467 digits, under the default int-to-str limit of 4,300 digits; it is the one rendering
+    longer than 512 characters. Under a limit a host has lowered (down to 640 digits), an int that
+    CPython cannot write there renders as ``<unrenderable int>``. A value past these bounds
     is a long value, not a different one: its message is shorter than before, and says where it was
     cut. Where the text is data rather than a diagnostic (a subject name, a key that is looked up),
     :func:`render_text` keeps a ``str`` whole.
