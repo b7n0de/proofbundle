@@ -2883,20 +2883,27 @@ class TestACallerAttestedFlagIsABoolean(_Basis):
                         self.assertIn(f"{flagge} must be a bool (True or False), not a value of type "
                                       f"{type(wert).__name__}", str(ctx.exception))
 
-    def test_control_true_and_false_attest_as_before(self):
+    def test_control_false_is_accepted_and_true_is_refused_since_6_7_0(self):
+        """6.7.0, Owner choice A on OA-e4409dda67: the flags are retired. False attests nothing, as before; True no
+        longer attests on the caller's word and is refused with the argument that replaces it (the package checks
+        both properties itself, tests/test_an_svr_property_is_checked_by_the_package.py)."""
         from _svr_binding import bound_svr_result  # type: ignore  # noqa: PLC0415
         buendel = emit_eval_receipt(self.basis, self.signer)
         mit_prereg = dict(self.basis, prereg_sha256="a" * 64)
-        # Nachtrag 48/48b (F3): the caller-attested flags still ride on a result bound to exactly this claim.
+        # Nachtrag 48/48b (F3): on a result bound to exactly this claim.
         result, claim = bound_svr_result(mit_prereg, self.signer)
-        for wert in (True, False):
-            with self.subTest(wert=wert):
-                props = intoto.svr_properties(result, claim, prereg_verified=wert,
-                                              anchor_verified=wert)
-                self.assertEqual("PROOFBUNDLE_PREREG_BOUND" in props, wert)
-                self.assertEqual("PROOFBUNDLE_ANCHOR_VALID" in props, wert)
-                signiert = _nutzlast(intoto.export_svr_dsse(buendel, self.signer, anchor_verified=wert))
-                self.assertEqual("PROOFBUNDLE_ANCHOR_VALID" in signiert["predicate"]["properties"], wert)
+        props = intoto.svr_properties(result, claim, prereg_verified=False, anchor_verified=False)
+        self.assertNotIn("PROOFBUNDLE_PREREG_BOUND", props)
+        self.assertNotIn("PROOFBUNDLE_ANCHOR_VALID", props)
+        signiert = _nutzlast(intoto.export_svr_dsse(buendel, self.signer, anchor_verified=False))
+        self.assertNotIn("PROOFBUNDLE_ANCHOR_VALID", signiert["predicate"]["properties"])
+        for flagge in ("prereg_verified", "anchor_verified"):
+            with self.subTest(flagge=flagge):
+                for aufruf in (lambda: intoto.svr_properties(result, claim, **{flagge: True}),
+                               lambda: intoto.export_svr_dsse(buendel, self.signer, **{flagge: True})):
+                    with self.assertRaises(BundleFormatError) as ctx:
+                        aufruf()
+                    self.assertIn(f"{flagge}=True is no longer accepted", str(ctx.exception))
 
 
 class TestAnOrderedDictIsReadInItsOwnOrder(_Basis):

@@ -43,8 +43,8 @@ from ._verdict import require_bool_verdict, require_eval_claim
 from ._wire_b64 import decode_b64
 from ._strict_json import loads_strict
 from .budget import render_safe
-from .canonical import (CONTENT_ROOT_ALG, CanonicalizerUnavailable, _ein_stand, _plain_for_jcs,
-                        _type_name, _zeichen_von, canonicalize_statement)
+from .canonical import (CONTENT_ROOT_ALG, CanonicalizerUnavailable, _abbild_stand, _bytes_von, _ein_stand,
+                        _plain_for_jcs, _type_name, _zeichen_von, canonicalize_statement)
 from .errors import BundleFormatError, ProofBundleError, SwitchTypeError
 
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
@@ -201,6 +201,86 @@ def _eigene_flagge(wert: Any, name: str) -> bool:
     with this module's own BundleFormatError; the flags now answer as every other switch does."""
     require_switch(wert, name)
     return wert
+
+
+#: What each retired caller-attested flag is replaced by (6.7.0, Owner choice A on OA-e4409dda67).
+_ERSATZ_DER_FLAGGE = {
+    ("svr_properties", "prereg_verified"): (
+        "pass the preregistration document itself as prereg_document=<its bytes>; PROOFBUNDLE_PREREG_BOUND is "
+        "earned when its sha256 equals the receipt's signed prereg_sha256"),
+    ("svr_properties", "anchor_verified"): (
+        "svr_properties does not see the receipt's anchors; call export_svr_dsse(bundle, signer, "
+        "rp_trust=<the relying party's trust material>), which verifies every anchor of the receipt itself"),
+    ("export_svr_dsse", "prereg_verified"): (
+        "pass the preregistration document itself as prereg_document=<its bytes>; PROOFBUNDLE_PREREG_BOUND is "
+        "earned when its sha256 equals the receipt's signed prereg_sha256"),
+    ("export_svr_dsse", "anchor_verified"): (
+        "pass rp_trust=<the relying party's trust material> (TSA roots, Bitcoin block headers); "
+        "PROOFBUNDLE_ANCHOR_VALID is earned when every anchor of the receipt verifies against it"),
+}
+
+
+def _alte_flagge(wert: Any, wo: str, name: str) -> None:
+    """A retired caller-attested flag: False, the default, is accepted as before, and True is refused with
+    the argument that replaces it (6.7.0, Owner choice A on OA-e4409dda67).
+
+    Until 6.6.x ``prereg_verified=True`` and ``anchor_verified=True`` put PROOFBUNDLE_PREREG_BOUND and
+    PROOFBUNDLE_ANCHOR_VALID into a signed SVR on the caller's word; nothing in the package checked either
+    (RESTRISIKO_661, "Two caller flags put a property into a signed SVR"). Since 6.7.0 the package checks both
+    itself, and a True is refused rather than ignored, so a caller who relied on it learns that the property is
+    no longer granted that way. A value that is no bool is refused first, by `_eigene_flagge`."""
+    if _eigene_flagge(wert, name):
+        raise BundleFormatError(f"{wo}: {name}=True is no longer accepted, because the package does not sign a "
+                                f"property on the caller's word (6.7.0); {_ERSATZ_DER_FLAGGE[(wo, name)]}")
+
+
+def _eigenes_dokument(wert: Any, wo: str) -> Optional[bytes]:
+    """``prereg_document`` as the bytes it holds, or None when it is absent. A ``bytes`` or ``bytearray`` is read
+    by its own type (`canonical._bytes_von`, no code of the caller runs) and a ``memoryview`` by the bytes it
+    views. Any other value, a ``str`` and a path among them, is BundleFormatError: the sha256 that binds the
+    preregistration is taken over the exact bytes of the document, and only the caller knows which encoding a
+    text was meant to have or what a path held when the receipt was made."""
+    if wert is None:
+        return None
+    roh = _bytes_von(wert)
+    if roh is None and issubclass(type(wert), memoryview):
+        roh = memoryview.tobytes(wert)
+    if roh is None:
+        raise BundleFormatError(f"{wo}: prereg_document must be the document's bytes, got a value of type "
+                                f"{_type_name(type(wert))}")
+    return roh
+
+
+def _vorregistrierung_gebunden(claim: dict, dokument: Optional[bytes]) -> bool:
+    """True when the receipt names a preregistration (``prereg_sha256``) and ``dokument`` is it: the sha256 of
+    the document's exact bytes equals that signed hash, read by the one rule for it
+    (`anchors.prereg_canonical_root`) and compared in constant time. A hash the rule refuses binds nothing."""
+    from .anchors import prereg_canonical_root  # noqa: PLC0415 - local import avoids an import cycle
+    if dokument is None or not claim.get("prereg_sha256"):
+        return False
+    try:
+        erwartet = prereg_canonical_root(claim["prereg_sha256"])
+    except BundleFormatError:
+        return False
+    return hmac.compare_digest(erwartet, hashlib.sha256(dokument).digest())
+
+
+def _anker_gelten(bundle: dict, claim: dict, rp_trust: Any) -> bool:
+    """True when the receipt carries at least one anchor and EVERY anchor verifies against the relying party's
+    trust material: ``anchors.verify_anchors`` answers PASS, and each result is ``ok`` True, ``warn`` False and
+    ``rp_trusted`` True. A pending anchor, a failed one, an unknown type, an anchor confirmed without the relying
+    party's material and a receipt without anchors earn nothing. The roots come from the one place the CLI reads
+    them from too (`anchors._receipt_target_roots`). A malformed ``anchors`` list or an ``rp_trust`` that is no
+    JSON object is the anchor layer's BundleFormatError."""
+    from .anchors import _receipt_target_roots, verify_anchors  # noqa: PLC0415 - local import, as above
+    anker = bundle.get("anchors")
+    if not anker:
+        return False
+    urteil = verify_anchors(anker, target_roots=_receipt_target_roots(bundle, claim), rp_trust=rp_trust)
+    ergebnisse = urteil.get("results") or []
+    return (urteil.get("status") == "PASS" and bool(ergebnisse)
+            and all(r.get("ok") is True and r.get("warn") is False and r.get("rp_trusted") is True
+                    for r in ergebnisse))
 
 
 def _claim_once(claim: Any) -> Any:
@@ -1952,19 +2032,24 @@ def _now_rfc3339z() -> str:
 
 
 @_ein_stand(fehler=(BundleFormatError, SwitchTypeError))
-def svr_properties(result, claim: dict, *, prereg_verified: bool = False,
-                   anchor_verified: bool = False) -> list:
+def svr_properties(result, claim: dict, *, prereg_document: Optional[bytes] = None,
+                   prereg_verified: bool = False, anchor_verified: bool = False) -> list:
     """Map a real VerificationResult + claim to the SVR property strings — ONLY the checks that genuinely
     passed. A missing optional check produces NO property (never a placeholder).
 
-    **No-Overclaim scope (6-lens review):** `PROOFBUNDLE_SIGNATURE_VALID` / `PROOFBUNDLE_RECEIPT_UNCHANGED`
-    / `PROOFBUNDLE_THRESHOLD_MET` / `PROOFBUNDLE_SAMPLE_ROOT_VALID` are derived from the passed
-    `VerificationResult`/`claim` here. But `PROOFBUNDLE_PREREG_BOUND` and `PROOFBUNDLE_ANCHOR_VALID` are
-    emitted PURELY from the caller's `prereg_verified` / `anchor_verified` flags — this function does NOT
-    call `anchors.verify_anchors()` and does not check the anchor itself. They are CALLER-ATTESTED: the
-    caller MUST have run a real offline anchor verification before passing the flag, or the signed SVR
-    asserts a property it did not verify. A present prereg hash or an `anchors[]` block alone is NOT a
-    verified binding.
+    `PROOFBUNDLE_SIGNATURE_VALID` / `PROOFBUNDLE_RECEIPT_UNCHANGED` / `PROOFBUNDLE_THRESHOLD_MET` /
+    `PROOFBUNDLE_SAMPLE_ROOT_VALID` are derived from the passed `VerificationResult`/`claim` here.
+    `PROOFBUNDLE_PREREG_BOUND` is earned only when ``prereg_document`` holds the preregistration's exact bytes
+    and their sha256 equals the claim's signed ``prereg_sha256``; this function computes that itself (6.7.0).
+    ``prereg_document`` is bytes, a bytearray or a memoryview, or None; a ``str`` or any other value is a
+    BundleFormatError. `PROOFBUNDLE_ANCHOR_VALID` is never earned here, because this function does not see the
+    receipt's anchors: :func:`export_svr_dsse` verifies them with the relying party's trust material
+    (``rp_trust``) and adds the property itself.
+
+    ``prereg_verified`` and ``anchor_verified`` are retired (6.7.0, Owner choice A on OA-e4409dda67). Until
+    6.6.x either flag put its property into the signed SVR on the caller's word, and nothing checked it. False,
+    the default, is accepted as before; True is a BundleFormatError that names the argument replacing it, and a
+    value that is no bool is a :class:`~proofbundle.errors.SwitchTypeError`.
 
     A check of `result` earns its property only when its `ok` is True itself; any other value earns
     none (round 10, R-B4 at the checks: `ok` was read by its truth, and "false" earned it). When a
@@ -1994,8 +2079,11 @@ def svr_properties(result, claim: dict, *, prereg_verified: bool = False,
         _claim_digest = hashlib.sha256(_jcs(claim)).hexdigest() if _jcs_ok() else None
     except Exception:   # noqa: BLE001 - a non-canonicalizable claim is simply not bound (fail-closed below)
         _claim_digest = None
-    prereg_verified = _eigene_flagge(prereg_verified, "prereg_verified")
-    anchor_verified = _eigene_flagge(anchor_verified, "anchor_verified")
+    # 6.7.0 (Owner choice A on OA-e4409dda67): the two caller-attested flags are retired. A value that is no bool
+    # is refused as before (`_eigene_flagge`, round 9), and True now too, with the argument that replaces it.
+    _alte_flagge(prereg_verified, "svr_properties", "prereg_verified")
+    _alte_flagge(anchor_verified, "svr_properties", "anchor_verified")
+    prereg_document = _eigenes_dokument(prereg_document, "svr_properties")
     require_bool_verdict(claim, wo="svr_properties")
     claim = require_eval_claim(claim, wo="svr_properties")
     verdikt = require_bool_verdict(claim, wo="svr_properties")
@@ -2054,16 +2142,16 @@ def svr_properties(result, claim: dict, *, prereg_verified: bool = False,
         props.append("PROOFBUNDLE_THRESHOLD_MET")
     if claim.get("samples"):
         props.append("PROOFBUNDLE_SAMPLE_ROOT_VALID")
-    if prereg_verified and claim.get("prereg_sha256"):
+    # Checked here since 6.7.0: the document's sha256 against the hash the receipt signed.
+    if _vorregistrierung_gebunden(claim, prereg_document):
         props.append("PROOFBUNDLE_PREREG_BOUND")
-    if anchor_verified:
-        props.append("PROOFBUNDLE_ANCHOR_VALID")
     return props
 
 
-@_ein_stand(aussen={"signer": "signierer"}, fehler=(BundleFormatError, SwitchTypeError))
+@_ein_stand(aussen={"signer": "signierer"}, fehler=(BundleFormatError, SwitchTypeError), rp_trust=_abbild_stand)
 def export_svr_dsse(bundle: dict, signer, *, time_created: Optional[str] = None,
-                    policy: Optional[dict] = None, prereg_verified: bool = False,
+                    policy: Optional[dict] = None, prereg_document: Optional[bytes] = None,
+                    rp_trust: Optional[dict] = None, prereg_verified: bool = False,
                     anchor_verified: bool = False, keyid: Optional[str] = None,
                     content_root_alg: str = CONTENT_ROOT_ALG) -> dict:
     """Emit an in-toto SVR (svr/v0.1) for a receipt — after a real, passing signature/merkle/threshold
@@ -2074,11 +2162,19 @@ def export_svr_dsse(bundle: dict, signer, *, time_created: Optional[str] = None,
     (that would be a VSA with a PASSED|FAILED verdict — deliberately NOT implemented here, see docs). The
     subject is the receipt digest; no secrets ever enter the statement.
 
-    **Caller-attested properties (No-Overclaim, 6-lens review):** `prereg_verified` / `anchor_verified`
-    are NOT verified by this function — it does not call `anchors.verify_anchors()`. If you pass them, the
-    signed SVR asserts `PROOFBUNDLE_PREREG_BOUND` / `PROOFBUNDLE_ANCHOR_VALID` on your word; run a real
-    offline anchor verification first, or leave them False. Each flag must be True or False; any other
-    value, the string "false" among them, is a :class:`~proofbundle.errors.SwitchTypeError` (round 9,
+    **Preregistration and anchors, checked here (6.7.0, Owner choice A on OA-e4409dda67):**
+    `PROOFBUNDLE_PREREG_BOUND` is earned when ``prereg_document`` holds the preregistration's exact bytes and
+    their sha256 equals the receipt's signed ``prereg_sha256`` (:func:`svr_properties`).
+    `PROOFBUNDLE_ANCHOR_VALID` is earned when ``rp_trust``, the relying party's trust material (TSA roots,
+    Bitcoin block headers, read as by :func:`proofbundle.anchors.verify_anchors`), is given, the receipt
+    carries at least one anchor, and every anchor verifies against it: no anchor pending or failed, and each
+    confirmed with that material. The roots the anchors are judged against are the ones ``proofbundle verify
+    --require-anchor`` uses. A malformed ``anchors`` list or an ``rp_trust`` that is no JSON object is a
+    BundleFormatError. Without the argument, or when the check does not pass, the property is absent.
+
+    ``prereg_verified`` and ``anchor_verified`` are retired: until 6.6.x each put its property into the signed
+    SVR on the caller's word. False is accepted as before; True is a BundleFormatError naming the argument
+    that replaces it, and a value that is no bool is a :class:`~proofbundle.errors.SwitchTypeError` (round 9,
     R-B4; `_membership.require_switch`).
 
     ``time_created`` and ``keyid`` must be strings or None and ``content_root_alg`` a string, and a
@@ -2132,8 +2228,9 @@ def export_svr_dsse(bundle: dict, signer, *, time_created: Optional[str] = None,
         raise BundleFormatError(f"{wo}: time_created must be an RFC 3339 date-time in UTC with Z, "
                                 f"got {render_safe(time_created)}")
     policy = _eigen(policy, wo, "policy")
-    prereg_verified = _eigene_flagge(prereg_verified, "prereg_verified")
-    anchor_verified = _eigene_flagge(anchor_verified, "anchor_verified")
+    _alte_flagge(prereg_verified, wo, "prereg_verified")
+    _alte_flagge(anchor_verified, wo, "anchor_verified")
+    prereg_document = _eigenes_dokument(prereg_document, wo)
     keyid = _eigener_text(keyid, wo, "keyid")
     content_root_alg = _eigener_pflichttext(content_root_alg, wo, "content_root_alg")
     result = verify_bundle(bundle)
@@ -2145,7 +2242,12 @@ def export_svr_dsse(bundle: dict, signer, *, time_created: Optional[str] = None,
         raise BundleFormatError(
             "refusing to emit SVR: the eval did not pass its threshold — SVR summarizes a PASS, a failed "
             "eval has no positive summary")
-    props = svr_properties(result, claim, prereg_verified=prereg_verified, anchor_verified=anchor_verified)
+    props = svr_properties(result, claim, prereg_document=prereg_document)
+    # The receipt's own anchors, verified here against the relying party's material (6.7.0). `props` is empty
+    # only for a result not bound to this claim, which cannot happen for the result verified just above; the
+    # guard keeps an anchor property from standing alone in that case all the same.
+    if props and rp_trust is not None and _anker_gelten(bundle, claim, rp_trust):
+        props.append("PROOFBUNDLE_ANCHOR_VALID")
     subject = resolve_subject("receipt", claim, root_b64=recompute_merkle_root_b64(bundle).get("stated_b64"))
     verifier: dict[str, Any] = {"id": VERIFIER_ID}
     if policy:

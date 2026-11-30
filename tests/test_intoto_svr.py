@@ -116,13 +116,17 @@ class TestSVRShape(unittest.TestCase):
         with self.assertRaises(BundleFormatError):
             garbage = dict(base, samples={"root_b64": "x", "n": 5, "leaf_alg": "sha256"})
             svr_properties(svr_result_for(garbage), garbage)
-        # prereg/anchor only when the caller confirms a real offline verification happened
-        with_prereg = dict(base, prereg_sha256="e5" * 32)
+        # prereg only for the document whose sha256 the claim signed (6.7.0); the package checks it itself, and
+        # svr_properties never earns ANCHOR_VALID (export_svr_dsse verifies the anchors with rp_trust)
+        import hashlib  # noqa: PLC0415
+        dokument = b"the preregistration"
+        with_prereg = dict(base, prereg_sha256=hashlib.sha256(dokument).hexdigest())
         self.assertNotIn("PROOFBUNDLE_PREREG_BOUND", svr_properties(svr_result_for(with_prereg), with_prereg))
         self.assertIn("PROOFBUNDLE_PREREG_BOUND",
-                      svr_properties(svr_result_for(with_prereg), with_prereg, prereg_verified=True))
-        self.assertIn("PROOFBUNDLE_ANCHOR_VALID",
-                      svr_properties(svr_result_for(base), base, anchor_verified=True))
+                      svr_properties(svr_result_for(with_prereg), with_prereg, prereg_document=dokument))
+        self.assertNotIn("PROOFBUNDLE_PREREG_BOUND",
+                         svr_properties(svr_result_for(with_prereg), with_prereg, prereg_document=b"another"))
+        self.assertNotIn("PROOFBUNDLE_ANCHOR_VALID", svr_properties(svr_result_for(base), base))
         # a failing signature check → no SIGNATURE_VALID property (result bound to base, signature check False)
         self.assertNotIn("PROOFBUNDLE_SIGNATURE_VALID",
                          svr_properties(svr_result_for(base, checks=(("ed25519-signature", False),)), base))
