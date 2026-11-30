@@ -32,6 +32,7 @@ from typing import Optional
 
 from .anchors_ots import (OtsProofTooLarge, _calendar_uris_of, _classify, _deserialize_detached,
                           calendar_operators, verify_opentimestamps)
+from .budget import render_safe
 from .canonical import _abbild_stand, _ein_stand, _plain_for_jcs
 from ._wire_b64 import decode_b64
 
@@ -215,14 +216,17 @@ def verify_evidence_pack(pack: dict, *, rp_trust: Optional[dict] = None,
     if not isinstance(pack, dict):
         return {"ok": False, "warn": False, "status": "malformed_pack",
                 "detail": f"evidence pack must be a JSON object, got {type(pack).__name__}"}
+    # The pack's own values are written bounded (6.7.0, the first item by the owner's choice of 2026-11-22):
+    # with `!r` a `type` or a `packVersion` that is an integer of 701 digits raised ValueError out of this
+    # dict-returning surface under the lowest int-to-str limit.
     if pack.get("type") != _PACK_TYPE:
         return {"ok": False, "warn": False, "status": "malformed_pack",
-                "detail": f"evidence pack type is {pack.get('type')!r}, not {_PACK_TYPE!r}"}
+                "detail": f"evidence pack type is {render_safe(pack.get('type'))}, not {_PACK_TYPE!r}"}
     version = pack.get("packVersion")
     erlaubt = next((mitglieder for v, mitglieder in _PACK_FORMATS if v == version), None)
     if erlaubt is None:
         return {"ok": False, "warn": False, "status": "malformed_pack",
-                "detail": f"evidence pack packVersion is {version!r}, not one of "
+                "detail": f"evidence pack packVersion is {render_safe(version)}, not one of "
                           f"{sorted(v for v, _m in _PACK_FORMATS)!r}"}
     fremd = sorted((k for k in pack if k not in erlaubt), key=repr)
     if fremd:

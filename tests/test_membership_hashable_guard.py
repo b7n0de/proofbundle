@@ -1161,6 +1161,10 @@ _LOOKUPS_CLASSIFIED = {
         (1, "guarded: a value that is not a str returns None before it"),
     ("proofbundle/intoto.py", "to_test_result_statement", "_RESULT_ENUM", "verdikt"):
         (1, "own value: require_bool_verdict returns a bool or raises"),
+    # 6.7.0, owner item 3 (the retired SVR flags, OA-e4409dda67 A): read at its source.
+    ("proofbundle/intoto.py", "_alte_flagge", "_ERSATZ_DER_FLAGGE", "(wo, name)"):
+        (1, "own value: the four callers pass string literals for wo and name (svr_properties and, through "
+            "wo = \"export_svr_dsse\", export_svr_dsse)"),
     ("proofbundle/kbjwt.py", "verify_key_binding", "_HASH_ALG", "sd_alg"):
         (2, "guarded: is_member(sd_alg, _HASH_ALG) returns before both"),
     # 6.6.1, the rule for a cnf the verifier cannot read: read at its source. An `_sd_alg` that cannot be hashed
