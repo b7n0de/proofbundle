@@ -1153,10 +1153,10 @@ FINDINGS = [
              "of its own, outside 6.7.0, after 6.7.0 is on PyPI. Expected from the rule the test "
              "states, not measured. Severity P3 is a triage of a known window in which a "
              "repository test is red, not of a defect in the shipped package. Open by design"},
-    # Owner item 1 of the 6.7.0 release plan, closed by pull request 573. The 6.6.1 record names the
-    # finding without a register entry; the entries of owner items 2 and 3 (pull requests 575 and
-    # 574) follow with the severity a reading of the release pull request assigns, because no
-    # source states one and the register admits no entry without a known severity.
+    # Owner items 1 to 3 of the 6.7.0 release plan, closed by pull requests 573, 575 and 574. The 6.6.1
+    # record names item 1 with the stages of its readers and items 2 and 3 without one; the entries of
+    # items 2 and 3 carry the severity a reading of the release pull request assigned on 2026-11-30,
+    # because no earlier source states one and the register admits no entry without a known severity.
     {"id": "UNWRITABLE-INTEGER-ESCAPES-A-RESULT-SURFACE-01", "severity": "P2", "status": "closed",
      "note": "Recorded in RESTRISIKO_661.md, section 'An integer that cannot be written raises "
              "where a result is promised'. One re-reading of the 6.6.1 fix found the class at "
@@ -1171,6 +1171,41 @@ FINDINGS = [
              "surfaces and a fifth it found, the producer sdjwt_issue.present_with_key_binding; "
              "the verdict surfaces write such an integer through budget.render_safe, and the "
              "producer refuses it with its own ValueError"},
+    {"id": "SCITT-MATCH-SIGNATURE-CHECKED-UNDER-ANY-HEADER-ALG-01", "severity": "P2", "status": "closed",
+     "note": "Recorded in RESTRISIKO_661.md, section 'Findings of a reading of the signature verification "
+             "paths at bb018ea6'. The signature axis of the EXPERIMENTAL proofbundle scitt match checked a "
+             "candidate's signature with Ed25519 under the supplied key, whatever algorithm label 1 of its "
+             "protected header named (src/proofbundle/scitt_statement_id.py lines 224 to 231 at v6.6.1); the "
+             "module says that nothing in it is a verify path (lines 1 and 5 to 6 at v6.6.1). Measured at "
+             "bb018ea6: a candidate whose header named -7 or -35 and whose signature was an Ed25519 signature "
+             "under the supplied key reported signature true, and a candidate with a real ES256 signature "
+             "reported it false. Severity P2 by a reading of the release pull request on 2026-11-30, below the "
+             "line that reserves P0 and P1 for the shipped verifier (RESTRISIKO_661.md line 72): the output of a "
+             "shipped module could mislead, and the module is no verify path of the package and no trust "
+             "decision. Not changed in 6.6.1 by the owner's choice of 2026-11-21. Closed in 6.7.0 by pull "
+             "request 575 (RESTRISIKO_670.md line 15, CHANGELOG.md line 43): signature is the library's result "
+             "only where label 1 of the protected header names -19 or -8 "
+             "(src/proofbundle/scitt_statement_id.py lines 93 to 117 and 258 to 271); ref_usable, match, "
+             "is_scitt and the exit code are unchanged"},
+    {"id": "SVR-CALLER-FLAGS-SIGNED-AS-CHECKED-PROPERTIES-01", "severity": "P2", "status": "closed",
+     "note": "Recorded in RESTRISIKO_661.md, section 'Two caller flags put a property into a signed SVR', "
+             "which named the finding without a register entry by the owner's choice of 2026-11-22. "
+             "intoto.svr_properties and export_svr_dsse took prereg_verified and anchor_verified from the "
+             "caller and verified neither an anchor nor a preregistration (src/proofbundle/intoto.py lines "
+             "1997 to 2000 and 2088 at v6.6.1); both docstrings called the properties caller-attested. "
+             "Measured on 2026-11-22: for a receipt whose claim carries no anchor, export_svr_dsse with "
+             "anchor_verified=True signed an SVR with PROOFBUNDLE_ANCHOR_VALID, and prereg_verified=True "
+             "signed PROOFBUNDLE_PREREG_BOUND where the claim carried a prereg_sha256, without checking that "
+             "hash against a preregistration. Severity P2 by a reading of the release pull request on "
+             "2026-11-30, below the line that reserves P0 and P1 for the shipped verifier (RESTRISIKO_661.md "
+             "line 72): an overstatement in a signed artifact the package produces, not a security property of "
+             "the shipped verifier; the docstrings named the caller's responsibility and did not keep a later "
+             "reader of the signed SVR from taking the properties as checked. Closed in 6.7.0 by pull request "
+             "574 (RESTRISIKO_670.md lines 15 and 45, CHANGELOG.md lines 21 and 22): the package checks both "
+             "properties itself, against prereg_document and rp_trust, and both functions reject either True "
+             "flag with a BundleFormatError when execution reaches the flag check (src/proofbundle/intoto.py "
+             "lines 223 to 234, 2084 to 2085 and 2231 to 2232). A previously successful caller passing True "
+             "must change its call to use the replacement arguments in 6.7.0"},
 ]
 
 
