@@ -46,6 +46,12 @@ _NOTICE = {"kind": "notice", "package": {"name": "personnummer", "version": "0.1
 _RSA = {"advisory": {"id": "RUSTSEC-2023-0071"}, "package": {"name": "rsa", "version": "0.9.10"}}
 
 
+#: The exceptions the checked-in tools/pb_verify_rs/.cargo/audit.toml lists, stated here apart from the
+#: reader, in the order of the file. Three cases below hold the file to this list; a new exception changes
+#: it here, in one place, and nowhere else in this file.
+_COMMITTED_IDS = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0620"]
+
+
 _SETTINGS = {"target_arch": [], "target_os": [], "severity": None, "ignore": [],
              "informational_warnings": ["unmaintained", "unsound", "notice"]}
 
@@ -128,10 +134,10 @@ class TheListedIds(unittest.TestCase):
                 with self.assertRaises(g.GateError):
                     g.listed_ids(_report(settings={"ignore": ignore}))
 
-    def test_the_checked_in_audit_toml_lists_the_one_exception(self) -> None:
-        # The step's cargo-audit reads this file; its text names the one exception the report must carry.
+    def test_the_checked_in_audit_toml_lists_its_exceptions(self) -> None:
+        # The step's cargo-audit reads this file; its text names the exceptions the report must carry.
         text = (REPO / "tools" / "pb_verify_rs" / ".cargo" / "audit.toml").read_text(encoding="utf-8")
-        self.assertIn('ignore = ["RUSTSEC-2023-0071"]', text)
+        self.assertIn("ignore = [" + ", ".join(f'"{i}"' for i in _COMMITTED_IDS) + "]", text)
 
 
 _GIT = shutil.which("git")
@@ -335,7 +341,7 @@ def _run_gate(lock: str, spec: dict, audit_toml: str | None = None, config_toml:
 
 
 _COMMITTED_TOML = (REPO / "tools" / "pb_verify_rs" / ".cargo" / "audit.toml").read_text(encoding="utf-8")
-_LISTED = {"settings": {"ignore": ["RUSTSEC-2023-0071"]}}
+_LISTED = {"settings": {"ignore": list(_COMMITTED_IDS)}}
 
 
 @unittest.skipIf(_NO_STAND_IN, _WHY_NO_STAND_IN)
@@ -399,7 +405,7 @@ class TheAuditTomlReader(unittest.TestCase):
     """`audit_toml_ignore` reads the list and refuses everything else, line by line."""
 
     def test_the_committed_file(self) -> None:
-        self.assertEqual(g.audit_toml_ignore(_COMMITTED_TOML), (["RUSTSEC-2023-0071"], []))
+        self.assertEqual(g.audit_toml_ignore(_COMMITTED_TOML), (_COMMITTED_IDS, []))
 
     def test_a_list_over_several_lines_with_comments(self) -> None:
         text = ('# head\n[advisories]\nignore = [\n  "RUSTSEC-2023-0071", # rsa\n  "RUSTSEC-2020-0166",\n]\n'
