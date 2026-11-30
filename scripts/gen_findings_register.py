@@ -1153,6 +1153,24 @@ FINDINGS = [
              "of its own, outside 6.7.0, after 6.7.0 is on PyPI. Expected from the rule the test "
              "states, not measured. Severity P3 is a triage of a known window in which a "
              "repository test is red, not of a defect in the shipped package. Open by design"},
+    # Owner item 1 of the 6.7.0 release plan, closed by pull request 573. The 6.6.1 record names the
+    # finding without a register entry; the entries of owner items 2 and 3 (pull requests 575 and
+    # 574) follow with the severity a reading of the release pull request assigns, because no
+    # source states one and the register admits no entry without a known severity.
+    {"id": "UNWRITABLE-INTEGER-ESCAPES-A-RESULT-SURFACE-01", "severity": "P2", "status": "closed",
+     "note": "Recorded in RESTRISIKO_661.md, section 'An integer that cannot be written raises "
+             "where a result is promised'. One re-reading of the 6.6.1 fix found the class at "
+             "four more surfaces, each called directly with a dict or an argument: "
+             "persample.verify_sample_opening, evalclaim.check_freshness with the values "
+             "policy.evaluate_policy hands it and writes with repr, evidence_pack."
+             "verify_evidence_pack, each P2, and public_transparency.evaluate_public_transparency, "
+             "P3; a third reader confirmed P2 for the first three, and this entry carries the "
+             "higher. Not changed in 6.6.1 by the owner's choice of 2026-11-22. Closed in 6.7.0 by "
+             "pull request 573 (RESTRISIKO_670.md line 15): a property over every base case of "
+             "tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py holds the four "
+             "surfaces and a fifth it found, the producer sdjwt_issue.present_with_key_binding; "
+             "the verdict surfaces write such an integer through budget.render_safe, and the "
+             "producer refuses it with its own ValueError"},
 ]
 
 
