@@ -287,6 +287,36 @@ def prereg_canonical_root(prereg_sha256_hex: str) -> bytes:
         raise BundleFormatError("prereg_sha256 is not valid hex") from exc
 
 
+def _receipt_target_roots(bundle: dict, claim: Optional[dict] = None) -> dict:
+    """The roots a receipt's own ``anchors`` are judged against, computed in this one place (6.7.0).
+
+    ``receipt`` is the canonical root of the bundle WITHOUT its ``anchors``, because an anchor is detached
+    evidence that stamps the bundle before it was anchored. ``preRegistration`` is the receipt's signed
+    ``prereg_sha256``. ``claim`` is the eval claim the caller already decoded from this bundle, or None to decode
+    it here. A root that cannot be computed is left out, so an anchor for that target fails closed with its own
+    reason and never passes silently. That happens when the RFC 8785 canonicalizer of the ``[anchors]`` or
+    ``[eval]`` extra is absent, when the bundle holds a value it cannot write, or when the claim does not decode.
+
+    ``cli verify --require-anchor`` and ``intoto.export_svr_dsse(..., rp_trust=...)`` both read it. Before 6.7.0
+    the computation stood inline in the CLI, and the SVR exporter verified no anchor at all."""
+    wurzeln: dict = {}
+    try:
+        wurzeln["receipt"] = receipt_canonical_root({k: v for k, v in bundle.items() if k != "anchors"})
+    except (ProofBundleError, ValueError, RecursionError):
+        # The canonicalizer extra is absent or the bundle holds a value it cannot write (adversarial re-audit
+        # round 6: the rfc8785 ValueError family too): no receipt target, so a receipt anchor fails closed.
+        pass
+    try:
+        if claim is None:
+            from .evalclaim import decode_eval_claim  # noqa: PLC0415 - local import avoids an import cycle
+            claim = decode_eval_claim(bundle)
+        if claim and claim.get("prereg_sha256"):
+            wurzeln["preRegistration"] = prereg_canonical_root(claim["prereg_sha256"])
+    except (ProofBundleError, ValueError):
+        pass
+    return wurzeln
+
+
 @_ein_stand
 def statement_content_root(payload_bytes: bytes) -> bytes:
     """The content root a ``statement`` anchor stamps: SHA-256 over the EXACT DSSE payload bytes of an
