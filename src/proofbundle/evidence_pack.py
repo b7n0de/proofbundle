@@ -216,7 +216,7 @@ def verify_evidence_pack(pack: dict, *, rp_trust: Optional[dict] = None,
     if not isinstance(pack, dict):
         return {"ok": False, "warn": False, "status": "malformed_pack",
                 "detail": f"evidence pack must be a JSON object, got {type(pack).__name__}"}
-    # The pack's own values are written bounded (6.7.0, the first item by the owner's choice of 2026-11-22):
+    # The pack's own values are written bounded (7.0.0, the first item by the owner's choice of 2026-11-22):
     # with `!r` a `type` or a `packVersion` that is an integer of 701 digits raised ValueError out of this
     # dict-returning surface under the lowest int-to-str limit.
     if pack.get("type") != _PACK_TYPE:

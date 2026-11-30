@@ -1,5 +1,5 @@
 """An SVR property about the preregistration or the anchors is checked by the package, never taken on the
-caller's word (6.7.0, Owner choice A on OA-e4409dda67).
+caller's word (7.0.0, Owner choice A on OA-e4409dda67).
 
 THE DEFECT, named in RESTRISIKO_661 ("Two caller flags put a property into a signed SVR"): until 6.6.x
 ``svr_properties`` and ``export_svr_dsse`` took ``prereg_verified`` and ``anchor_verified`` from the caller, and

@@ -3,7 +3,7 @@
 THE FINDING. docs/residual_risk/RESTRISIKO_661.md line 51: the reader checked the signature of a candidate with
 Ed25519 under the supplied key, whatever algorithm its protected header named. A candidate whose header named -7
 (ES256) or -35 (ES384) and whose signature was an Ed25519 signature under the key reported ``signature`` true. By the
-owner's choice of 2026-11-21 the fix is part of 6.7.0: the algorithm of the protected header has to match the key.
+owner's choice of 2026-11-21 the fix is part of 7.0.0: the algorithm of the protected header has to match the key.
 
 THE RULE HELD HERE. The supplied key is an Ed25519 key. ``signature`` is the library's result only when label 1 of
 the protected header is the integer -19 (Ed25519, RFC 9864) or -8 (EdDSA, RFC 9053); for any other algorithm, and for

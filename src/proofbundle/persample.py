@@ -347,7 +347,7 @@ def verify_sample_opening(opening: dict, root_b64: str, n: int) -> dict:
         result["detail"] = "disclosure must decode to [salt_b64, record]"
         return result
     salt_b64, record = parsed
-    # THE PROVEN POSITION IS WRITTEN BOUNDED (6.7.0, the first item by the owner's choice of 2026-11-22): an
+    # THE PROVEN POSITION IS WRITTEN BOUNDED (7.0.0, the first item by the owner's choice of 2026-11-22): an
     # inclusion holds under an index of 663 digits (the last leaf of a tree of 2**2200 + 1 entries has an audit
     # path of one step), and `{index}` raised ValueError out of this verdict surface under the lowest int-to-str
     # limit. The passing line is written the same way, so no message of this function writes an integer raw.

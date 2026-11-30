@@ -203,7 +203,7 @@ def _eigene_flagge(wert: Any, name: str) -> bool:
     return wert
 
 
-#: What each retired caller-attested flag is replaced by (6.7.0, Owner choice A on OA-e4409dda67).
+#: What each retired caller-attested flag is replaced by (7.0.0, Owner choice A on OA-e4409dda67).
 _ERSATZ_DER_FLAGGE = {
     ("svr_properties", "prereg_verified"): (
         "pass the preregistration document itself as prereg_document=<its bytes>; PROOFBUNDLE_PREREG_BOUND is "
@@ -222,16 +222,16 @@ _ERSATZ_DER_FLAGGE = {
 
 def _alte_flagge(wert: Any, wo: str, name: str) -> None:
     """A retired caller-attested flag: False, the default, is accepted as before, and True is refused with
-    the argument that replaces it (6.7.0, Owner choice A on OA-e4409dda67).
+    the argument that replaces it (7.0.0, Owner choice A on OA-e4409dda67).
 
     Until 6.6.x ``prereg_verified=True`` and ``anchor_verified=True`` put PROOFBUNDLE_PREREG_BOUND and
     PROOFBUNDLE_ANCHOR_VALID into a signed SVR on the caller's word; nothing in the package checked either
-    (RESTRISIKO_661, "Two caller flags put a property into a signed SVR"). Since 6.7.0 the package checks both
+    (RESTRISIKO_661, "Two caller flags put a property into a signed SVR"). Since 7.0.0 the package checks both
     itself, and a True is refused rather than ignored, so a caller who relied on it learns that the property is
     no longer granted that way. A value that is no bool is refused first, by `_eigene_flagge`."""
     if _eigene_flagge(wert, name):
         raise BundleFormatError(f"{wo}: {name}=True is no longer accepted, because the package does not sign a "
-                                f"property on the caller's word (6.7.0); {_ERSATZ_DER_FLAGGE[(wo, name)]}")
+                                f"property on the caller's word (7.0.0); {_ERSATZ_DER_FLAGGE[(wo, name)]}")
 
 
 def _eigenes_dokument(wert: Any, wo: str) -> Optional[bytes]:
@@ -2040,13 +2040,13 @@ def svr_properties(result, claim: dict, *, prereg_document: Optional[bytes] = No
     `PROOFBUNDLE_SIGNATURE_VALID` / `PROOFBUNDLE_RECEIPT_UNCHANGED` / `PROOFBUNDLE_THRESHOLD_MET` /
     `PROOFBUNDLE_SAMPLE_ROOT_VALID` are derived from the passed `VerificationResult`/`claim` here.
     `PROOFBUNDLE_PREREG_BOUND` is earned only when ``prereg_document`` holds the preregistration's exact bytes
-    and their sha256 equals the claim's signed ``prereg_sha256``; this function computes that itself (6.7.0).
+    and their sha256 equals the claim's signed ``prereg_sha256``; this function computes that itself (7.0.0).
     ``prereg_document`` is bytes, a bytearray or a memoryview, or None; a ``str`` or any other value is a
     BundleFormatError. `PROOFBUNDLE_ANCHOR_VALID` is never earned here, because this function does not see the
     receipt's anchors: :func:`export_svr_dsse` verifies them with the relying party's trust material
     (``rp_trust``) and adds the property itself.
 
-    ``prereg_verified`` and ``anchor_verified`` are retired (6.7.0, Owner choice A on OA-e4409dda67). Until
+    ``prereg_verified`` and ``anchor_verified`` are retired (7.0.0, Owner choice A on OA-e4409dda67). Until
     6.6.x either flag put its property into the signed SVR on the caller's word, and nothing checked it. False,
     the default, is accepted as before; True is a BundleFormatError that names the argument replacing it, and a
     value that is no bool is a :class:`~proofbundle.errors.SwitchTypeError`.
@@ -2079,7 +2079,7 @@ def svr_properties(result, claim: dict, *, prereg_document: Optional[bytes] = No
         _claim_digest = hashlib.sha256(_jcs(claim)).hexdigest() if _jcs_ok() else None
     except Exception:   # noqa: BLE001 - a non-canonicalizable claim is simply not bound (fail-closed below)
         _claim_digest = None
-    # 6.7.0 (Owner choice A on OA-e4409dda67): the two caller-attested flags are retired. A value that is no bool
+    # 7.0.0 (Owner choice A on OA-e4409dda67): the two caller-attested flags are retired. A value that is no bool
     # is refused as before (`_eigene_flagge`, round 9), and True now too, with the argument that replaces it.
     _alte_flagge(prereg_verified, "svr_properties", "prereg_verified")
     _alte_flagge(anchor_verified, "svr_properties", "anchor_verified")
@@ -2142,7 +2142,7 @@ def svr_properties(result, claim: dict, *, prereg_document: Optional[bytes] = No
         props.append("PROOFBUNDLE_THRESHOLD_MET")
     if claim.get("samples"):
         props.append("PROOFBUNDLE_SAMPLE_ROOT_VALID")
-    # Checked here since 6.7.0: the document's sha256 against the hash the receipt signed.
+    # Checked here since 7.0.0: the document's sha256 against the hash the receipt signed.
     if _vorregistrierung_gebunden(claim, prereg_document):
         props.append("PROOFBUNDLE_PREREG_BOUND")
     return props
@@ -2162,7 +2162,7 @@ def export_svr_dsse(bundle: dict, signer, *, time_created: Optional[str] = None,
     (that would be a VSA with a PASSED|FAILED verdict — deliberately NOT implemented here, see docs). The
     subject is the receipt digest; no secrets ever enter the statement.
 
-    **Preregistration and anchors, checked here (6.7.0, Owner choice A on OA-e4409dda67):**
+    **Preregistration and anchors, checked here (7.0.0, Owner choice A on OA-e4409dda67):**
     `PROOFBUNDLE_PREREG_BOUND` is earned when ``prereg_document`` holds the preregistration's exact bytes and
     their sha256 equals the receipt's signed ``prereg_sha256`` (:func:`svr_properties`).
     `PROOFBUNDLE_ANCHOR_VALID` is earned when ``rp_trust``, the relying party's trust material (TSA roots,
@@ -2243,7 +2243,7 @@ def export_svr_dsse(bundle: dict, signer, *, time_created: Optional[str] = None,
             "refusing to emit SVR: the eval did not pass its threshold — SVR summarizes a PASS, a failed "
             "eval has no positive summary")
     props = svr_properties(result, claim, prereg_document=prereg_document)
-    # The receipt's own anchors, verified here against the relying party's material (6.7.0). `props` is empty
+    # The receipt's own anchors, verified here against the relying party's material (7.0.0). `props` is empty
     # only for a result not bound to this claim, which cannot happen for the result verified just above; the
     # guard keeps an anchor property from standing alone in that case all the same.
     if props and rp_trust is not None and _anker_gelten(bundle, claim, rp_trust):
