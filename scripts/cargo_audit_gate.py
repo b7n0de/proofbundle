@@ -50,8 +50,8 @@ the same number, from that path. Each is exit 2 with its reason, never 0.
 
 `--self-test` proves each of these with lock files it writes into temporary directories (so the
 repository carries no fixture), through the gate itself: a lock holding personnummer 0.1.0 fails the
-gate although `--deny warnings` exits 0; a lock holding rsa 0.9.10 (RUSTSEC-2023-0071, the one listed
-exception, which PR 290 brings into Cargo.lock) passes next to the checked-in audit.toml with
+gate although `--deny warnings` exits 0; a lock holding rsa 0.9.10 (RUSTSEC-2023-0071, one of the listed
+exceptions, which PR 290 brings into Cargo.lock) passes next to the checked-in audit.toml with
 vulnerabilities.count 0 and no warning, and fails without it; smallvec 1.6.0 in the sparse spelling
 fails naming RUSTSEC-2021-0003; a git source fails; an audit.toml with a `[target]` table is refused; a
 yanked lookup that fails (a crate the index does not carry) is exit 2; curve25519-dalek 4.1.2 fails

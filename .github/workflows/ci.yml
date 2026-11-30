@@ -252,6 +252,13 @@ jobs:
         run: PYTHONPATH=src python tools/pb_verify_rs/crosscheck.py
       - name: Rust parity report (advisory — PENDING is the expected, honest majority state)
         run: python scripts/rust_parity_gate.py --strict --json
+      # The audit exception for RUSTSEC-2026-0620 (tools/pb_verify_rs/.cargo/audit.toml) rests on one fact:
+      # the AVX-512 backend of curve25519-dalek is not compiled into this build. This step checks that fact
+      # on the rlib the build step left (exact stable toolchain, no avx512ifma symbol, AVX2 present as counter-check,
+      # the lock still below 5.1.0, the review date not passed), so the exception does not justify itself. It
+      # stands right before the audit, so a red premise skips only the audit that relies on it.
+      - name: Premise of the RUSTSEC-2026-0620 audit exception (no AVX-512 backend built)
+        run: python scripts/rust_audit_premise.py --dir tools/pb_verify_rs
       # Owner decision of 2026-09-27 (option A): the locked Rust dependencies are audited against the
       # RustSec advisory database, warnings (unmaintained, unsound, yanked) included. The step runs in
       # tools/pb_verify_rs because cargo-audit reads its exceptions from .cargo/audit.toml in the
