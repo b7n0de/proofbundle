@@ -399,7 +399,16 @@ def present_with_key_binding(compact: str, holder_signer: Ed25519PrivateKey, *,
     sd_hash = _b64url(_HASH_BY_SD_ALG[sd_alg](compact.encode("ascii")).digest())
     header = {"alg": "EdDSA", "typ": "kb+jwt"}
     payload = {"iat": iat, "aud": aud, "nonce": nonce, "sd_hash": sd_hash}
-    kb_payload_b64 = _b64url(json.dumps(payload).encode("utf-8"))
+    # A VALUE WITHOUT A JSON FORM IS REFUSED WITH THIS FUNCTION'S OWN REASON (6.7.0, the first item by the
+    # owner's choice of 2026-11-22). An `iat`, `aud` or `nonce` that is an integer of 701 digits under the lowest
+    # int-to-str limit, or of 5001 digits under the default, made `json.dumps` raise CPython's own ValueError out
+    # of this producer, whose refusals name what they refuse; the KB-JWT would not have been signed either way.
+    try:
+        kb_payload_json = json.dumps(payload)
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ValueError(f"the KB-JWT payload has a value without a JSON form ({type(exc).__name__}), so it is "
+                         f"not signed") from None
+    kb_payload_b64 = _b64url(kb_payload_json.encode("utf-8"))
     # THE HOLDER SIGNS ONLY WHAT verify_key_binding READS (the neighbour of the 6.5.0 SD-JWT finding): the
     # verifier reads this segment with `kbjwt._b64url_decode` and the strict reader under DEFAULT_BUDGET.
     # Measured at ac4129f7: an `aud` or a `nonce` of 1,000,001 characters was signed, and verify_key_binding

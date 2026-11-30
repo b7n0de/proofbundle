@@ -241,6 +241,11 @@ include scripts/release_text_hygiene.py
 # The tool reads public keys, signed evidence and dist/ and holds no key.
 include scripts/release_dist_matches_signed_candidate.py
 include scripts/render_demo.py
+# IN, decided the way its reader is (2026-11-30): scripts/rust_audit_premise.py, beside cargo_audit_gate.py.
+# The shipped test tests/test_rust_audit_premise.py loads it with spec_from_file_location, so left out it
+# would fail from the sdist with FileNotFoundError. It reads rust-toolchain.toml, Cargo.lock and nm output
+# of a built crate and holds no key.
+include scripts/rust_audit_premise.py
 include scripts/rust_parity_gate.py
 include scripts/shipped_docs_check.py
 include scripts/sign_readiness_artifact.py

@@ -1338,8 +1338,11 @@ _TIGHTENING = ("tightening: default False, and True only adds a check or a refus
 _VERDICT_INPUT = ("verdict input, not a switch: a verdict the caller reports, default None, counted only as "
                   "the exact bool since round 2 (a value that is not a bool blocks and is named)")
 _PRESENTATION = "presentation only: decides how a message or a demo prints, no verdict, check or signed byte"
-_EXCLUDED = ("excluded here: intoto.py is closed on its own branch (the commit pattern at the verify "
-             "boundary), not changed in this one")
+#: 6.7.0, Owner choice A on OA-e4409dda67: the caller-attested SVR flags. True put a property into a signed SVR
+#: on the caller's word; now only False is accepted, True is refused and names the argument with which the
+#: package checks the property itself (tests/test_an_svr_property_is_checked_by_the_package.py).
+_RETIRED = ("retired caller attestation: default False, which stays accepted; True is refused and names the "
+            "argument that checks the property in the package")
 _RELAXING = "relaxing"
 _RELAXING_VERDICT = "relaxing, refused in the verdict"
 _EXACT_TRUE = "exact True only"
@@ -1399,8 +1402,8 @@ _SWITCHES = {
     # presentation
     ("proofbundle.budget", "render_safe", "quote"): _PRESENTATION,
     ("proofbundle.demo", "run_demo", "as_json"): _PRESENTATION,
-    # excluded
-    **{("proofbundle.intoto", f, k): _EXCLUDED for f in ("svr_properties", "export_svr_dsse")
+    # retired (6.7.0)
+    **{("proofbundle.intoto", f, k): _RETIRED for f in ("svr_properties", "export_svr_dsse")
        for k in ("anchor_verified", "prereg_verified")},
     # tightening
     **{k: _TIGHTENING for k in (
@@ -1741,6 +1744,8 @@ class TestEverySwitchOfThePublicApiHoldsItsClass(unittest.TestCase):
                     self.assertIs(self.found[key], False, "a tightening switch must default to False")
                 elif cls == _VERDICT_INPUT:
                     self.assertIsNone(self.found[key], "a verdict input defaults to None (not evaluated)")
+                elif cls == _RETIRED:
+                    self.assertIs(self.found[key], False, "a retired flag defaults to False, its accepted value")
 
     def test_every_relaxing_switch_refuses_a_value_that_is_not_a_bool(self):
         import warnings  # noqa: PLC0415

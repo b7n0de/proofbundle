@@ -221,6 +221,12 @@ def test_wholebytes_reads_the_candidate_before_it_hashes(tmp_path):
     assert (code, res["ref_usable"], res["match"], res["is_scitt"], res["digest"]) == (1, True, "NO_MATCH", False, None)
 
 
+#: The protected header {1: -19}. Since 6.7.0 a signature is checked only under a header that names Ed25519
+#: (tests/test_scitt_match_reads_the_algorithm_of_the_protected_header.py), so the cases below that hold another rule
+#: of the signature axis carry it.
+ED25519_HEADER = b"\xa1\x01\x32"
+
+
 def _tagged(protected: bytes, unprotected: bytes, payload: bytes, signature: bytes) -> bytes:
     def bstr(b):
         return (bytes([0x40 + len(b)]) if len(b) < 24 else b"\x58" + bytes([len(b)])) + b
@@ -244,7 +250,7 @@ def test_a_signature_that_is_not_64_bytes_is_false_even_without_a_tobesigned(aad
     """Section 6: after the read check, a signature that is not 64 bytes gives sig_valid False; the ToBeSigned is not
     needed for that, so a missing external_aad does not make it null."""
     i = _c("C1")
-    candidate = _tagged(b"", b"\xa0", b"review", b"\x01" * 63)
+    candidate = _tagged(ED25519_HEADER, b"\xa0", b"review", b"\x01" * 63)
     res = match_statement(_bytes(i["reference"]), candidate, scheme="ToBeSigned", alg=-16, external_aad=aad,
                           public_key=_bytes(i["stated_key"]["public_key"]))
     assert res["signature"] is False
@@ -300,10 +306,10 @@ def _reference_for(tbs: bytes) -> bytes:
 def test_an_r_at_the_neutral_point_verifies_in_the_library_and_not_under_section_6():
     a = _secret_scalar(_issuer_seed())
     public = ORACLE._encode_point(ORACLE._mul(a, ORACLE.BASE))
-    tbs = ORACLE.to_be_signed(b"", b"", b"review")
+    tbs = ORACLE.to_be_signed(ED25519_HEADER, b"", b"review")
     neutral = (1).to_bytes(32, "little")
     signature, _k = _sign(a, public, tbs, r_bytes=neutral)
-    candidate = _tagged(b"", b"\xa0", b"review", signature)
+    candidate = _tagged(ED25519_HEADER, b"\xa0", b"review", signature)
     res = match_statement(_reference_for(tbs), candidate, scheme="ToBeSigned", alg=-16, external_aad=b"",
                           public_key=public)
     assert (res["match"], res["signature"]) == ("MATCH", True)
@@ -315,14 +321,14 @@ def test_a_key_of_mixed_order_verifies_in_the_library_and_not_under_section_6():
     a = _secret_scalar(_issuer_seed())
     order_two = o._decode_point(((o.P - 1)).to_bytes(32, "little"))     # (0, -1), the point of order 2
     mixed = o._encode_point(o._add(o._mul(a, o.BASE), order_two))
-    tbs = o.to_be_signed(b"", b"", b"review")
+    tbs = o.to_be_signed(ED25519_HEADER, b"", b"review")
     for r in range(1, 64):                                               # until k is even, k*T is the neutral point
         signature, k = _sign(a, mixed, tbs, r_scalar=r)
         if k % 2 == 0:
             break
     else:
         pytest.fail("no even k in 63 nonces")
-    candidate = _tagged(b"", b"\xa0", b"review", signature)
+    candidate = _tagged(ED25519_HEADER, b"\xa0", b"review", signature)
     res = match_statement(_reference_for(tbs), candidate, scheme="ToBeSigned", alg=-16, external_aad=b"",
                           public_key=mixed)
     assert (res["match"], res["signature"]) == ("MATCH", True)

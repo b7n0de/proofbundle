@@ -771,28 +771,12 @@ def _evaluate_anchor_requirement(bundle: dict, *, require: str, allow_pending: b
     root is the receipt's signed ``prereg_sha256``. If a needed root cannot be computed (e.g. the
     RFC 8785 canonicalizer from the ``[anchors]``/``[eval]`` extra is absent), that target is simply
     omitted → an anchor for it fails closed with a clear reason, never a silent pass."""
-    from .anchors import (  # noqa: PLC0415
-        prereg_canonical_root, receipt_canonical_root, verify_anchors,
-    )
+    from .anchors import _receipt_target_roots, verify_anchors  # noqa: PLC0415
     anchors_list = bundle.get("anchors")
-    target_roots: dict = {}
-    if anchors_list:
-        try:
-            receipt_only = {k: v for k, v in bundle.items() if k != "anchors"}
-            target_roots["receipt"] = receipt_canonical_root(receipt_only)
-        except (ProofBundleError, ValueError, RecursionError):
-            # canonicalizer extra absent → no receipt target; a receipt anchor then fails closed.
-            # adversarial re-audit round 6: also catch the rfc8785 ValueError family (a non-JCS number in an
-            # attacker bundle) — the sibling decision/outcome/relation verify blocks already `except ValueError`;
-            # this block was the lone `verify` path that let it escape as a raw IntegerDomainError traceback.
-            pass
-        try:
-            from .evalclaim import decode_eval_claim  # noqa: PLC0415
-            claim = decode_eval_claim(bundle)
-            if claim and claim.get("prereg_sha256"):
-                target_roots["preRegistration"] = prereg_canonical_root(claim["prereg_sha256"])
-        except (ProofBundleError, ValueError):
-            pass
+    # The roots come from the one place that computes them (`anchors._receipt_target_roots`, 6.7.0), which
+    # `intoto.export_svr_dsse(rp_trust=...)` reads too. A root it cannot compute is left out, and an anchor for
+    # it then fails closed (adversarial re-audit round 6: the rfc8785 ValueError family included).
+    target_roots: dict = _receipt_target_roots(bundle) if anchors_list else {}
     try:
         res = verify_anchors(anchors_list, target_roots=target_roots, require=require,
                              require_target=require_target, allow_pending=allow_pending,

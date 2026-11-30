@@ -41,7 +41,7 @@ SHA-384, -44 SHA-512, -17 SHA-512/256, -15 SHA-256/64, -18 SHAKE128, -45 SHAKE25
 | `match` | MATCH or NO_MATCH when the comparison is made, INDETERMINATE when the reference is not usable or a needed input is not supplied |
 | `is_scitt` | the candidate passes the read check below and carries tag 18; a structural check, not conformance to the SCITT envelope profile |
 | `sig_valid` | always `null`, with `sig_valid_reason`: see Signature below |
-| `signature` | Ed25519 over the ToBeSigned under `--pub`, as proofbundle checks it, decided in this order once the candidate passes the read check: `null` without `--pub`; `false` for a signature that is not 64 bytes, with or without a ToBeSigned; `null` for a 64-byte signature when there is no ToBeSigned; otherwise the library's result |
+| `signature` | Ed25519 over the ToBeSigned under `--pub`, as proofbundle checks it, decided in this order once the candidate passes the read check: `null` without `--pub`; `false` when the protected header names no algorithm or one that is not Ed25519, with or without a ToBeSigned (see Signature below); `false` for a signature that is not 64 bytes, with or without a ToBeSigned; `null` for a 64-byte signature when there is no ToBeSigned; otherwise the library's result |
 | `digest` | the digest of the scheme's bytes, hex, or `null` |
 | `reasons` | why an axis is what it is |
 
@@ -79,6 +79,12 @@ therefore does not report `sig_valid`; `signature` carries the result under that
 and their variants, `signature` equals the draft's `sig_valid`. Two kinds of input are known where they differ, and
 `tests/test_scitt_match_reader.py` keeps both: a signature whose R is the neutral point, and a key of mixed order, each
 with a signature its key holder made. Under Section 6 both are `false`; `signature` is `true`.
+
+`--pub` is an Ed25519 key, so a signature is checked only when label 1 (alg) of the protected header names Ed25519:
+-19 (RFC 9864), or -8 (EdDSA, RFC 9053), which under an Ed25519 key is Ed25519. A protected header that names another
+algorithm, such as -7 (ES256) or -35 (ES384), or names none, gives `signature` false with the reason, even when the
+bytes are an Ed25519 signature under `--pub`. The unprotected header is not authenticated and is not read for this.
+Only an integer key 1 is label 1, and only an integer value names an algorithm. All 14 cases of the draft name -19.
 
 ## What a match is not
 

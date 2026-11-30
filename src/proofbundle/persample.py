@@ -347,13 +347,17 @@ def verify_sample_opening(opening: dict, root_b64: str, n: int) -> dict:
         result["detail"] = "disclosure must decode to [salt_b64, record]"
         return result
     salt_b64, record = parsed
+    # THE PROVEN POSITION IS WRITTEN BOUNDED (6.7.0, the first item by the owner's choice of 2026-11-22): an
+    # inclusion holds under an index of 663 digits (the last leaf of a tree of 2**2200 + 1 entries has an audit
+    # path of one step), and `{index}` raised ValueError out of this verdict surface under the lowest int-to-str
+    # limit. The passing line is written the same way, so no message of this function writes an integer raw.
     if record.get("idx") != index:
-        result["detail"] = (f"replay guard: record idx {record.get('idx')!r} does not match the "
-                            f"proven position {index}")
+        result["detail"] = (f"replay guard: record idx {render_safe(record.get('idx'))} does not match the "
+                            f"proven position {render_safe(index)}")
         return result
 
     result.update(ok=True, record=record, salt_b64=salt_b64,
-                  detail=f"sample {index} of {n} opens against the committed root")
+                  detail=f"sample {render_safe(index)} of {render_safe(n)} opens against the committed root")
     return result
 
 
