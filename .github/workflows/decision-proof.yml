@@ -46,6 +46,13 @@ jobs:
           cd formal/z381_pruefentscheidung
           cargo test --release --locked -- --nocapture
           echo "| D1-D6, real_binary, closed list, lock parity (with build) | $((SECONDS - start)) s |" >> "$GITHUB_STEP_SUMMARY"
+      # The audit exception for RUSTSEC-2026-0620 in formal/z381_pruefentscheidung/.cargo/audit.toml rests on the
+      # same fact as the one of tools/pb_verify_rs: the AVX-512 backend of curve25519-dalek is not compiled into
+      # this build. The step above left the release rlibs under target/release/deps; this step checks the fact
+      # on them (exact stable toolchain, no avx512ifma symbol, AVX2 present as counter-check, the lock still
+      # below 5.1.0, the review date not passed), so the exception does not justify itself.
+      - name: Premise of the RUSTSEC-2026-0620 audit exception of the proof harness (no AVX-512 backend built)
+        run: python3 scripts/rust_audit_premise.py --dir formal/z381_pruefentscheidung
       - name: The five enumeration mutants, each must build and turn D3/D4 red
         run: |
           set -euo pipefail
@@ -68,3 +75,17 @@ jobs:
             echo "mutant $m: red, $n violation lines"
             echo "| mutant $m: red, $n violation lines | $((SECONDS - start)) s |" >> "$GITHUB_STEP_SUMMARY"
           done
+      # The locked Rust dependencies of the proof harness are audited the way the rust-parity job of ci.yml
+      # audits tools/pb_verify_rs: cargo-audit 0.22.2 in the directory that holds the checked-in
+      # .cargo/audit.toml, --deny warnings, and scripts/cargo_audit_gate.py on `cargo audit --json`, which fails
+      # on any advisory or warning whose ID that audit.toml does not list; its --self-test proves both directions
+      # on every run against the same audit.toml. Each exception stands in audit.toml with its reason and a
+      # review date, never as a flag here. It is the last step, so a red audit does not skip the proof.
+      - name: Rust dependency audit of the proof harness (cargo audit, deny warnings, every unlisted warning)
+        run: |
+          set -euo pipefail
+          cd formal/z381_pruefentscheidung
+          cargo install --locked cargo-audit --version 0.22.2
+          cargo audit --file Cargo.lock --deny warnings
+          python3 ../../scripts/cargo_audit_gate.py --dir . --no-fetch
+          python3 ../../scripts/cargo_audit_gate.py --dir . --no-fetch --self-test

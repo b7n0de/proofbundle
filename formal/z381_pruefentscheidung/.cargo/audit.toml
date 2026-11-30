@@ -1,0 +1,49 @@
+# cargo-audit configuration of formal/z381_pruefentscheidung, read by the "Rust dependency audit of the proof
+# harness" step of .github/workflows/decision-proof.yml. cargo-audit reads .cargo/audit.toml from the directory it
+# runs in, not from the directory of --file (measured with cargo-audit 0.22.2), so that step runs in this directory,
+# as the rust-parity job of ci.yml does for tools/pb_verify_rs.
+#
+# Exceptions are listed here and nowhere else: never as an --ignore flag in a workflow.
+#
+# This crate is the proof harness of the decision function of pb_verify_rs. It builds the bytes of
+# tools/pb_verify_rs/src/main.rs at build time (build.rs), carries the same dependency lines, and
+# tests/lock_parity.rs holds its Cargo.lock to the same versions. No binary of it ships: Cargo.toml sets
+# publish = false, and no release step builds or uploads it; its source is in the sdist through `graft formal`
+# (measured 2026-11-30). Each entry below is the entry of tools/pb_verify_rs/.cargo/audit.toml, with what was
+# measured for this crate.
+#
+# RUSTSEC-2023-0071, rsa, "Marvin Attack: potential key recovery through timing sidechannels".
+#   What it says: the timing of operations with an RSA PRIVATE key leaks information about that key.
+#   No patched version exists (see the entry in tools/pb_verify_rs/.cargo/audit.toml).
+#   Why it does not apply here: the verifier source this crate builds uses rsa for verification only.
+#   - Source: this crate's own files (src/, tests/, examples/, build.rs) name no item of the rsa crate; the one
+#     match of "rsa" there is the algorithm name "rsa-pss-sha256" as test data in tests/common/domains.rs.
+#   - Binary: in the release test binaries built by `cargo test --release --locked`, nm -C finds rsa symbols only
+#     in decision and real_binary, and each is public-key verification (emsa_pss_verify, emsa_pss_verify_pre,
+#     emsa_pss_verify_salt, mgf1_xor, PublicKeyParts::size); no symbol naming RsaPrivateKey, decrypt or sign
+#     (measured 2026-11-30 with rustc 1.95.0).
+#   Review by 2026-12-27, the date of the verifier's entry, or earlier when rsa publishes a fix or the verifier
+#   starts to use an rsa private key: then this entry is wrong and goes.
+#
+# RUSTSEC-2026-0620, curve25519-dalek, "Scalar Multiplication Arithmetic Bug in AVX-512 Backend".
+#   What it says: the AVX-512 (IFMA) backend of curve25519-dalek before 5.1.0 computes some scalar
+#   multiplications wrongly. Published 2026-11-29; patched in 5.1.0. The upgrade needs ed25519-dalek 3, a major
+#   version change (see the entry in tools/pb_verify_rs/.cargo/audit.toml).
+#   Why it does not apply here: this build does not compile the AVX-512 backend.
+#   - Toolchain: rust-toolchain.toml here pins the stable release 1.95.0; curve25519-dalek 4.1.3 builds its IFMA
+#     module only under cfg(nightly), which its build.rs sets only for a nightly rustc.
+#   - Binary: on the release build that `cargo test --release --locked` leaves, scripts/rust_audit_premise.py
+#     found no avx512ifma symbol and the AVX2 symbols present (measured 2026-11-30).
+#   The premise is not taken from this comment: decision-proof.yml runs scripts/rust_audit_premise.py --dir
+#   formal/z381_pruefentscheidung right after that build, on every pull request, and fails the job when the
+#   toolchain is no exact stable release, when an avx512ifma symbol is built, when the AVX2 counter-check finds
+#   nothing, when the lock no longer needs the entry, or when the review date has passed.
+#   A named limit: kani-nightly.yml builds this crate under the nightly toolchain that `cargo kani setup` installs
+#   (nightly-2025-11-21). There build.rs of curve25519-dalek sets cfg(nightly), so the premise does not hold for
+#   that build. The harnesses it runs, k5 and k6 and their two counter-checks (src/kani_inner.rs), call only
+#   root_from_inclusion with node_hash stubbed and reach no scalar multiplication, and no artifact of that run
+#   ships.
+#   Review by 2026-12-29, or earlier when ed25519-dalek 3 is taken up or the pinned toolchain becomes a nightly:
+#   then this entry is wrong and goes.
+[advisories]
+ignore = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0620"]
