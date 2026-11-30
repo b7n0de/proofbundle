@@ -2,7 +2,7 @@
 
 ## Purpose and status
 
-This page identifies the audit records for 6.7.0 and explains their limits. It describes the preparation snapshot of the branch `chore/prepare-6.7.0`, not a completed audit of the final release tree. The final pre-tag audit and its signed receipt are pending at this snapshot. Records for release 6.6.1 remain in [the 6.6.1 audit directory](../661/).
+This page identifies the audit records for 6.7.0 and explains their limits. It describes the preparation snapshot of the branch `release/prepare-6.7.0`, not a completed audit of the final release tree. The final pre-tag audit and its signed receipt are pending at this snapshot. Records for release 6.6.1 remain in [the 6.6.1 audit directory](../661/).
 
 ## Records
 

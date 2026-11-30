@@ -10,9 +10,9 @@ _Editorial 2026-07-20: internal gate codename replaced by its external name thro
 
 ## [6.7.0] - 2026-12-03
 
-6.7.0 is a feature release following 6.6.1. `evaluate_public_transparency` reports CONSISTENCY as PASS only for a consistency proof it verified, `renewal.verify_sequence` can authenticate every ArchiveTimeStamp under a stamp policy, the DSSE verify commands end an envelope they cannot decode with exit 2, an eval-result statement may spell `subjectProfile` in snake_case, and a producer refuses an integral double outside the I-JSON range before signing.
+6.7.0 is a feature release following 6.6.1. `evaluate_public_transparency` reports CONSISTENCY as PASS only for a consistency proof it verified, `renewal.verify_sequence` can authenticate every ArchiveTimeStamp under a stamp policy, the DSSE verify commands end an envelope they cannot decode with exit 2, an eval-result statement may spell `subjectProfile` in snake_case, and a producer refuses an integral double outside the I-JSON range before signing. A signed SVR carries a property about the preregistration or the anchors only when the package checked it, `scitt match` checks a signature only under a protected header that names Ed25519, and every surface that promises a result answers for an integer that cannot be written in decimal.
 
-When upgrading from 6.6.1, review the entries below: semantics change in the places they name, among them CONSISTENCY under `requireConsistencyProof`, the exit code for an envelope that the DSSE verify commands cannot decode (2 instead of 1), and two spellings of `subjectProfile` that now verify.
+When upgrading from 6.6.1, review the entries below: semantics change in the places they name, among them CONSISTENCY under `requireConsistencyProof`, `prereg_verified=True` and `anchor_verified=True` of `svr_properties` and `export_svr_dsse`, which are now refused, the exit code for an envelope that the DSSE verify commands cannot decode (2 instead of 1), and two spellings of `subjectProfile` that now verify.
 
 ### Security
 
