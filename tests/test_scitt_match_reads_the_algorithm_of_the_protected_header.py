@@ -12,10 +12,15 @@ read for it. Only an integer key 1 is label 1 and only an integer value names an
 gives a CBOR true as the Python key True and a float as a float, and Python finds True under 1 and calls -19.0 equal
 to -19.
 
-Every candidate below carries a real Ed25519 signature under the issuer key of the interop folder, over its own
-ToBeSigned as the oracle of that folder builds it (``interop/scitt-statement-identification-03/check_cases.py``),
-so that only the header decides. Each refusal case is red on main at 746c68db, where the same candidate reported
-``signature`` true, or null without a ToBeSigned.
+Every candidate below carries a real Ed25519 signature under a throwaway key, over its own ToBeSigned as the oracle
+of the interop folder builds it (``interop/scitt-statement-identification-03/check_cases.py``), so that only the
+header decides. Each refusal case is red on main at 746c68db, where the same candidate reported ``signature`` true,
+or null without a ToBeSigned.
+
+THE KEY IS A LITERAL SEED, NOT THE ISSUER KEY OF THE INTEROP FOLDER. This file ships in the sdist, and
+``tests/test_sdist_ohne_signierwerkzeug.py`` refuses a shipped file that loads key material from outside its own
+source: a seed read from ``test_keys.json`` made that guard red. Which key signs does not matter here, because the
+reader is given the public half of the same key.
 """
 from __future__ import annotations
 
@@ -45,8 +50,7 @@ def _oracle():
 
 
 ORACLE = _oracle()
-_SEED = bytes.fromhex(json.loads((FOLDER / "test_keys.json").read_text(encoding="utf-8"))["keys"]["issuer"]
-                      ["ed25519_seed_hex"])
+_SEED = bytes(range(32))    # a throwaway seed written out in the source; see the module docstring
 _KEY = Ed25519PrivateKey.from_private_bytes(_SEED)
 PUBLIC = _KEY.public_key().public_bytes_raw()
 PAYLOAD = b"review"
