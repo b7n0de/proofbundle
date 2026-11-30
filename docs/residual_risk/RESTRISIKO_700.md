@@ -82,7 +82,7 @@ This record was written before the release candidate existed. The following are 
 
 - the canonical mutation run over the full operator list of `scripts/mutation_check.py` at the release candidate;
 - the adversarial deep-gate run on the release candidate;
-- the budget axis on the reference machine (`audit_artifacts/360/budget_axis_latest.json`);
+- the budget axis on the reference machine (`audit_artifacts/360/budget_axis_latest.json`); a counter-check without gate value ran in a cloud session at 0b2db1a25a00f44047bf4094dda09996eb920f9b under a build-host mark, so it is no reference measurement, and recorded 0 axes passed, 12 skipped and none broken, each skip for the case on cost at the limit, with a largest memory peak of 20926468 of 33554432 bytes;
 - the 24-hour fuzz soak, which runs in parallel to the release and is named as a residual risk until its result is recorded;
 - an external audit, which has not taken place.
 
