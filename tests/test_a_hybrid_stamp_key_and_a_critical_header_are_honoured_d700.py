@@ -20,8 +20,9 @@ admits Ed25519 stamps. Under `scitt match` a crit that is a non-empty array of l
 reader processes keeps the signature axis, and every other crit turns it False.
 
 LIMITS, said here. The hybrid cases need ML-DSA-65 from `cryptography` and are skipped where it is absent, as the
-neighbouring stamp-policy tests are; a skip there is NOT MEASURED. The crit cases sign with a throwaway seed written
-in this file, as tests/test_scitt_match_reads_the_algorithm_of_the_protected_header.py does.
+neighbouring stamp-policy tests are; a skip there is NOT MEASURED. Both parts sign with a throwaway Ed25519 seed
+written out in this file, as tests/test_scitt_match_reads_the_algorithm_of_the_protected_header.py does; the sdist
+guard in tests/test_sdist_ohne_signierwerkzeug.py admits no other form of seed.
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ REPO = Path(__file__).resolve().parents[1]
 # C700-L2-04 -----------------------------------------------------------------------------------------------
 
 DATA = [hashlib.sha256(b"archived object").hexdigest()]
-ED = Ed25519PrivateKey.from_private_bytes(hashlib.sha256(b"C700-L2-04 ed").digest())
+ED = Ed25519PrivateKey.from_private_bytes(bytes(range(64, 96)))    # a throwaway seed written out in the source
 ED_PUB = ED.public_key().public_bytes_raw()
 
 
