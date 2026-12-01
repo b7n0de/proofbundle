@@ -17,9 +17,9 @@ the budget admits, and an envelope that is no JSON object.
 THE PROPERTY: an envelope refused before any signature is checked ends with exit 2, prints
 "CRYPTO: NOT_EVALUATED" and no crypto-failure line, and `--json` reports `crypto_ok` null. A signature that
 was checked and does not verify stays a crypto failure (exit 1). Two cases stay one as well although no
-signature is checked in either, a `sig` in another base64 form, which the verifier cannot decode and skips,
-and a payloadType other than the one pinned, which it answers before it reads any signature. The controls
-below pin both as they are; whether they belong to malformed input is not decided here.
+signature is checked in either, an envelope whose one `sig` neither base64 alphabet decodes with its padding,
+which the verifier skips, and a payloadType other than the one pinned, which it answers before it reads any
+signature. The controls below pin both as they are; whether they belong to malformed input is not decided here.
 """
 from __future__ import annotations
 

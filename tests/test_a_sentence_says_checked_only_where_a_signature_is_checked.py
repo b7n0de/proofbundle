@@ -2,25 +2,28 @@
 
 Finding C700-L3-05 of deep gate D for 7.0.0. The 7.0.0 entry of CHANGELOG.md counted a `sig` in another base64
 form among the signatures that are "checked and does not verify". Measured on main c8fabf2c, `dsse._verify_body`
-runs no Ed25519 check for such a `sig`. The strict decoder refuses it and the loop skips it, so the envelope has
-no signature that verifies and the commands end with exit 1. A payloadType other than the pinned one is answered
-before any signature is read, with no check either. Four more places said the same of one or both cases, the
-next entry of the changelog, the docstring of tests/test_a_malformed_dsse_envelope_is_malformed_input.py, a
-comment in tests/test_rust_reads_a_malformed_dsse_envelope_as_python_does.py and a comment of the pilot profile
-in tools/pilot/github_write_profile.py, which read `crypto_ok` False as "a signature was checked and failed".
+runs no Ed25519 check for a `sig` that neither alphabet decodes in its canonical padded form (one without its
+padding, or one that mixes the two alphabets). The strict decoder refuses it and the loop skips it, so an envelope
+whose one signature it is has none that verifies, and the commands end with exit 1. A payloadType other than the
+pinned one is answered before any signature is read, with no check either. Four more places said the same of one
+or both cases, the next entry of the changelog, the docstring of
+tests/test_a_malformed_dsse_envelope_is_malformed_input.py, a comment in
+tests/test_rust_reads_a_malformed_dsse_envelope_as_python_does.py and a comment of the pilot profile in
+tools/pilot/github_write_profile.py, which read `crypto_ok` False as "a signature was checked and failed".
 
 THE PROPERTY, in two parts. The count, for each case, of the Ed25519 checks the verifier runs, measured by
-wrapping `dsse.verify_ed25519_pinned`, and the `crypto_ok` the decision verifier reports for the two cases. And
-the text, at every place above. A sentence that names one of the two cases says that no signature is checked
-for it and calls nothing checked, and a comment that introduces them does the same. Each place has to name the
-cases at least once, so a place that loses them fails instead of passing with nothing to judge.
+wrapping `dsse.verify_ed25519_pinned`, with the verdict beside it, and the `crypto_ok` the decision verifier
+reports for the two cases. And the text, at every place above. Each place names both cases. A sentence that names
+one of them says that no signature is checked for it, calls nothing checked, and when it names the `sig` it names
+it as the envelope's one signature, because an envelope with a further signature that verifies still verifies.
+A comment that introduces the cases is judged the same way as a whole.
 
 LIMITS, said here. The text part reads the sentences of these five places and no others, and it recognises the
-cases and a claim of a check by their wording, so a sentence that says the same in other words is not caught.
-The count part is what keeps the wording honest over time, since a verifier that starts to check such a `sig`
-changes the count and fails this file. The Rust verifier skips the same entries (`signatur_passt` in
-tools/pb_verify_rs/src/main.rs) and answers another payloadType before the loop (`dsse_bestandteile`), read in
-the source and not counted here.
+cases, the scope of one signature and a claim of a check by their wording, so a sentence that says the same in
+other words is not caught. The count part is what keeps the wording honest over time, since a verifier that
+starts to check such a `sig` changes the count and fails this file. The Rust verifier skips the same entries
+(`signatur_passt` in tools/pb_verify_rs/src/main.rs) and answers another payloadType before the loop
+(`dsse_bestandteile`), read in the source and not counted here.
 """
 from __future__ import annotations
 
@@ -44,13 +47,14 @@ OTHER = generate_signer().public_key().public_bytes_raw()
 
 
 def _envelope() -> dict:
-    """A signed envelope whose `sig` ends in padding and carries a "+" or "/", so every other form differs."""
+    """A signed envelope whose `sig` ends in padding and carries at least two characters of "+" and "/", so that
+    replacing the first of them leaves a value with characters of both alphabets (the reproducer's precondition)."""
     for i in range(1000):
         env = dsse.sign_envelope(b'{"a":%d}' % i, SIGNER, payload_type=PAYLOAD_TYPE, keyid="")
         sig = env["signatures"][0]["sig"]
-        if sig.endswith("=") and any(c in sig for c in "+/"):
+        if sig.endswith("=") and sum(sig.count(c) for c in "+/") >= 2:
             return env
-    raise AssertionError("no envelope with a padded sig that differs between the alphabets")
+    raise AssertionError("no envelope with a padded sig that carries two characters of the standard alphabet")
 
 
 ENV = _envelope()
@@ -63,27 +67,37 @@ def _mixed(sig: str) -> str:
     return sig[:first] + {"+": "-", "/": "_"}[sig[first]] + sig[first + 1:]
 
 
-def _with_sig(sig: str) -> dict:
-    return dict(ENV, signatures=[{"sig": sig}])
+MIXED = _mixed(SIG)
+URLSAFE = base64.urlsafe_b64encode(RAW).decode()
 
 
-# (case, envelope, key, Ed25519 checks the verifier runs). The first three are controls, one check each.
+def test_precondition_the_mixed_form_carries_both_alphabets_and_the_urlsafe_form_differs():
+    assert any(c in "+/" for c in MIXED) and any(c in "-_" for c in MIXED), MIXED
+    assert URLSAFE != SIG and URLSAFE.endswith("=")
+
+
+def _with_sigs(*sigs: str) -> dict:
+    return dict(ENV, signatures=[{"sig": s} for s in sigs])
+
+
+# (case, envelope, key, Ed25519 checks the verifier runs, verdict). The controls run one check each.
 CASES = {
-    "control, the intact envelope": (ENV, PUB, 1),
-    "control, a flipped bit in the signature": (_with_sig(base64.b64encode(bytes([RAW[0] ^ 1]) + RAW[1:]).decode()),
-                                                PUB, 1),
-    "control, another key": (ENV, OTHER, 1),
-    "a sig in the standard alphabet without its padding": (_with_sig(SIG.rstrip("=")), PUB, 0),
-    "a sig in the URL-safe alphabet without its padding": (
-        _with_sig(base64.urlsafe_b64encode(RAW).decode().rstrip("=")), PUB, 0),
-    "a sig that mixes the two alphabets": (_with_sig(_mixed(SIG)), PUB, 0),
-    "a payloadType other than the pinned one": (dict(ENV, payloadType="application/json"), PUB, 0),
+    "control, the intact envelope": (ENV, PUB, 1, True),
+    "control, a flipped bit in the signature": (
+        _with_sigs(base64.b64encode(bytes([RAW[0] ^ 1]) + RAW[1:]).decode()), PUB, 1, False),
+    "control, another key": (ENV, OTHER, 1, False),
+    "control, the URL-safe alphabet with its padding, which the decoder accepts": (_with_sigs(URLSAFE), PUB, 1, True),
+    "a sig in the standard alphabet without its padding": (_with_sigs(SIG.rstrip("=")), PUB, 0, False),
+    "a sig in the URL-safe alphabet without its padding": (_with_sigs(URLSAFE.rstrip("=")), PUB, 0, False),
+    "a sig that mixes the two alphabets": (_with_sigs(MIXED), PUB, 0, False),
+    "a payloadType other than the pinned one": (dict(ENV, payloadType="application/json"), PUB, 0, False),
+    "an unreadable sig beside a second sig that verifies": (_with_sigs(SIG.rstrip("="), SIG), PUB, 1, True),
 }
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_the_count_of_ed25519_checks_for_each_case(monkeypatch, case):
-    env, key, expected = CASES[case]
+    env, key, expected, verdict_expected = CASES[case]
     calls = []
     real = dsse.verify_ed25519_pinned
 
@@ -94,7 +108,7 @@ def test_the_count_of_ed25519_checks_for_each_case(monkeypatch, case):
     monkeypatch.setattr(dsse, "verify_ed25519_pinned", counting)
     verdict = dsse.verify_envelope(env, key, payload_type=PAYLOAD_TYPE)
     assert len(calls) == expected, (case, len(calls))
-    assert verdict is (case == "control, the intact envelope"), (case, verdict)
+    assert verdict is verdict_expected, (case, verdict)
 
 
 def _decision() -> dict:
@@ -116,11 +130,15 @@ def test_the_decision_verifier_reports_crypto_ok_false_for_the_two_cases_with_no
     assert verify_decision_receipt(dict(env, payloadType="application/json"), PUB)["crypto_ok"] is False
 
 
-# The text part. A claim that a signature was checked, a case with no check, and the words that say so.
+# The text part. A claim that a signature was checked, the two cases, the scope of one signature, and the words
+# that say no signature is checked.
 CLAIM = re.compile(r"\b(?:is|was|are|were) checked and (?:does|do|did) not verify|\bchecked and failed\b", re.I)
 NO_CHECK = "no signature is checked"
-SIG_CASE = re.compile(r"`sig`|\bsig without its padding\b", re.I)
-TYPE_CASE = re.compile(r"\b(?:another|other) `?payloadType`?|`?payloadType`? other than", re.I)
+CASE_PATTERNS = {
+    "sig": re.compile(r"`sig`|\bsig without its padding\b", re.I),
+    "payloadType": re.compile(r"\b(?:another|other) `?payloadType`?|`?payloadType`? other than", re.I),
+}
+ONE_SIGNATURE = re.compile(r"\bone (?:`sig`|sig\b|signature\b)", re.I)
 SENTENCE_END = re.compile(r"(?<=[.])\s+(?=[A-Z`])")
 
 ENTRIES = (
@@ -164,18 +182,39 @@ def _comment_above(rel: str, anchor: str) -> str:
     return " ".join(block)
 
 
+def _unit_problems(place: str, unit: str) -> "tuple[list, set]":
+    """The problems of one sentence or comment, and the cases it names."""
+    named = {name for name, pattern in CASE_PATTERNS.items() if pattern.search(unit)}
+    problems = []
+    if named:
+        if NO_CHECK not in unit:
+            problems.append(f"{place}: names a case with no check and does not say so: {unit[:200]}")
+        if CLAIM.search(unit):
+            problems.append(f"{place}: calls a case with no check checked: {unit[:200]}")
+        if "sig" in named and not ONE_SIGNATURE.search(unit):
+            problems.append(f"{place}: names the sig case without the scope of the envelope's one signature: "
+                            f"{unit[:200]}")
+    return problems, named
+
+
 def _sentence_problems(place: str, text: str) -> list:
-    problems, named = [], 0
+    problems, named = [], set()
     for sentence in _sentences(text):
-        if not (SIG_CASE.search(sentence) or TYPE_CASE.search(sentence)):
-            continue
-        named += 1
-        if NO_CHECK not in sentence:
-            problems.append(f"{place}: names a case with no check and does not say so: {sentence[:200]}")
-        if CLAIM.search(sentence):
-            problems.append(f"{place}: calls a case with no check checked: {sentence[:200]}")
-    if not named:
-        problems.append(f"{place}: names neither case, so there is nothing to judge")
+        found, cases = _unit_problems(place, sentence)
+        problems += found
+        named |= cases
+    missing = sorted(set(CASE_PATTERNS) - named)
+    if missing:
+        problems.append(f"{place}: does not name the case(s) {missing}")
+    return problems
+
+
+def _comment_problems(place: str, comment: str) -> list:
+    """A comment over the cases is judged as a whole: it names both, and that whole follows the sentence rule."""
+    problems, named = _unit_problems(place, comment)
+    missing = sorted(set(CASE_PATTERNS) - named)
+    if missing:
+        problems.append(f"{place}: does not name the case(s) {missing}")
     return problems
 
 
@@ -189,35 +228,38 @@ def test_a_docstring_says_no_signature_is_checked_for_the_two_cases(rel):
     assert _sentence_problems(rel, _docstring(rel)) == []
 
 
-def _comment_problems(place: str, comment: str) -> list:
-    """A comment over the cases names them by what follows it, so it is judged as a whole."""
-    problems = []
-    if NO_CHECK not in comment:
-        problems.append(f"{place}: introduces cases with no check and does not say so: {comment[:200]}")
-    if CLAIM.search(comment):
-        problems.append(f"{place}: calls a case with no check checked: {comment[:200]}")
-    return problems
-
-
 @pytest.mark.parametrize("rel,anchor", COMMENTS)
 def test_a_comment_over_the_cases_says_no_signature_is_checked(rel, anchor):
     assert _comment_problems(rel, _comment_above(rel, anchor)) == []
 
 
-def test_control_the_text_rule_fails_the_sentences_main_carried():
-    """The rule judged against the wording of main c8fabf2c, one sentence of each kind: each fails."""
-    old = [
-        "A signature that was checked and does not verify, a `sig` in another base64 form among them, stays exit 1, "
-        "and so does a `payloadType` other than the in-toto type.",
-        "A signature that is checked and does not verify, another key and another `payloadType` among them, stays "
-        "exit 1, and both alphabets with padding still verify.",
-        "A signature that was checked and does not verify stays a crypto failure (exit 1), and that includes a `sig` "
-        "in another base64 form, which is a signature that does not verify, and a payloadType other than the one "
-        "pinned.",
-    ]
-    for sentence in old:
-        assert _sentence_problems("old", sentence), sentence
-    for comment in ("Signatures that are checked and do not verify: a verification failure on both sides.",
-                    "crypto_ok is False when a signature was checked and failed, None when the envelope gave nothing "
-                    "to check; the second is input not in the profile's shape and stays a gap below."):
-        assert _comment_problems("old", comment), comment
+#: Wording each rule must refuse: what main c8fabf2c carried, and the forms the first version of this file let pass.
+OLD_SENTENCES = (
+    "A signature that was checked and does not verify, a `sig` in another base64 form among them, stays exit 1, "
+    "and so does a `payloadType` other than the in-toto type.",
+    "A signature that is checked and does not verify, another key and another `payloadType` among them, stays "
+    "exit 1, and both alphabets with padding still verify.",
+    "A signature that was checked and does not verify stays a crypto failure (exit 1), and that includes a `sig` "
+    "in another base64 form, which is a signature that does not verify, and a payloadType other than the one "
+    "pinned.",
+    "Two cases stay exit 1 as well although no signature is checked in either, namely a `sig` in another base64 "
+    "form, which the verifier cannot decode and so skips, and a `payloadType` other than the in-toto type.",
+)
+OLD_COMMENTS = (
+    "Signatures that are checked and do not verify: a verification failure on both sides.",
+    "crypto_ok is False when a signature was checked and failed, None when the envelope gave nothing to check; the "
+    "second is input not in the profile's shape and stays a gap below.",
+    "A verification failure on both sides. For another payloadType no signature is checked.",
+    "False also covers a `sig` the verifier cannot decode and another payloadType, for which no signature is "
+    "checked.",
+)
+
+
+@pytest.mark.parametrize("sentence", OLD_SENTENCES)
+def test_control_the_sentence_rule_refuses_the_old_wordings(sentence):
+    assert _sentence_problems("old", sentence), sentence
+
+
+@pytest.mark.parametrize("comment", OLD_COMMENTS)
+def test_control_the_comment_rule_refuses_the_old_wordings(comment):
+    assert _comment_problems("old", comment), comment
