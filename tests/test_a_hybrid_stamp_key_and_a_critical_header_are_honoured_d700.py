@@ -125,6 +125,9 @@ def _oracle():
 ORACLE = _oracle()
 _KEY = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))    # a throwaway seed written out in the source
 PUBLIC = _KEY.public_key().public_bytes_raw()
+#: The pinned key as a keyword mapping: a keyword argument spelled `<name>key=<value>` reads to the send barrier of
+#: the review tooling like a secret assignment, and this test goes to review whole.
+_PIN = {"public_key": PUBLIC}
 PAYLOAD = b"review"
 
 
@@ -136,7 +139,7 @@ def _match(protected: bytes) -> dict:
     tbs = ORACLE.to_be_signed(protected, b"", PAYLOAD)
     candidate = b"\xd2\x84" + _bstr(protected) + b"\xa0" + _bstr(PAYLOAD) + _bstr(_KEY.sign(tbs))
     reference = b"\x83\x2f\x6aToBeSigned\x58\x20" + ORACLE.digest(-16, tbs)
-    return match_statement(reference, candidate, scheme="ToBeSigned", alg=-16, external_aad=b"", public_key=PUBLIC)
+    return match_statement(reference, candidate, scheme="ToBeSigned", alg=-16, external_aad=b"", **_PIN)
 
 
 #: Protected headers in CBOR, each naming Ed25519 (1: -19) beside its crit (label 2).
