@@ -18,10 +18,13 @@ The deep gate of 7.0.0 (finding C700-L3-01, P1) measured one more form at bba68b
 object with a string `sig` (`[1]`, `[{}]`, `[{"sig": 5}]`, `[{"sig": null}]`). Every entry was skipped, no signature
 was checked, and the three commands ended with exit 1. Such a list holds no signature and is refused with the others.
 
-THE PROPERTY: an envelope refused before any signature is checked ends with exit 2, prints
-"CRYPTO: NOT_EVALUATED" and no crypto-failure line, and `--json` reports `crypto_ok` null. A signature that
-was checked and does not verify stays a crypto failure (exit 1), and that includes a `sig` in another
-base64 form, which is a signature that does not verify, and a payloadType other than the one pinned.
+THE PROPERTY: an envelope refused before any signature is checked ends with exit 2, prints "CRYPTO:
+NOT_EVALUATED" and no crypto-failure line, and `--json` reports `crypto_ok` null. A signature that was checked
+and does not verify stays a crypto failure (exit 1). Two cases are not refused and stay one as well when the
+envelope is otherwise readable, although no signature is checked in either, an envelope whose one `sig`
+neither base64 alphabet decodes with its padding, which the verifier skips, and a payloadType other than the
+one pinned, which it answers before it reads any signature. The controls below pin both as they are; whether
+they belong to malformed input is not decided here.
 """
 from __future__ import annotations
 

@@ -8,8 +8,8 @@ Spec verified 2026-07 against secure-systems-lab/dsse (protocol.md, envelope.md)
 where SP is a single ASCII space (0x20), LEN(s) is the ASCII decimal BYTE length of s with no leading
 zeros, `type` is the UTF-8 bytes of payloadType, and `body` is the RAW serialized payload bytes. The
 signature is computed over PAE(payloadType, RAW body) — **never over the base64 string** (the classic DSSE
-trap). Only the envelope's `payload` and each `signatures[].sig` are base64 (standard RFC 4648 §4, with
-padding, NOT base64url); `payloadType` and `keyid` are plaintext.
+trap). Only the envelope's `payload` and each `signatures[].sig` are base64 (we write standard RFC 4648 §4 with
+padding; the note below says what is read); `payloadType` and `keyid` are plaintext.
 
 Verification decodes `payload` and reconstructs PAE over the exact decoded bytes — it never re-serializes
 or re-canonicalizes the JSON (that would change bytes and break the signature). We never roll our own
@@ -45,7 +45,8 @@ def _b64decode_any(s: str) -> bytes:
 
 @_ein_stand
 def pae(payload_type: str, body: bytes) -> bytes:
-    """DSSEv1 Pre-Authentication Encoding. Signed/verified over the RAW body bytes, never base64.
+    """DSSEv1 Pre-Authentication Encoding of the type and the RAW body bytes, never their base64; the
+    signature is over it.
 
     Both inputs are read by what they hold (round 12): the type as its characters
     (`canonical._zeichen_von`), the body as its stored bytes (`canonical._puffer_von`: bytes, a
@@ -299,9 +300,9 @@ def verify_envelope(envelope: dict, public_key: bytes, *, payload_type: Optional
 
 
 def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: Optional[str]) -> bool:
-    """The judgment of `verify_envelope` over the decoded ``body``, reading ``payloadType`` and
-    ``signatures`` from ``envelope``, in the order and with the refusals `verify_envelope` has
-    always had."""
+    """The judgment of `verify_envelope` over ``envelope``, with ``body`` the payload decoded from the same
+    reading, reading ``payloadType`` and ``signatures`` from ``envelope``, in the order and with the refusals
+    `verify_envelope` has always had."""
     from .budget import DEFAULT_BUDGET  # noqa: PLC0415 - local import matches repo convention, avoids any cycle
     ptype = envelope.get("payloadType")
     if not isinstance(ptype, str) or not ptype:
@@ -386,7 +387,7 @@ def _read_once(envelope: Any) -> dict:
 
     Since round 12 `verify_envelope` and `load_payload` read through here as well, so a caller that
     pairs them reads the envelope's stored contents twice and no method of it; `_verify_and_load` is
-    still the one call that returns the verdict with the bytes it judged."""
+    still the one call that returns the verdict together with the payload of the same reading."""
     if not issubclass(type(envelope), dict):
         raise BundleFormatError("DSSE envelope must be a JSON object")
     _within_budget(envelope)
@@ -395,8 +396,8 @@ def _read_once(envelope: Any) -> dict:
 
 def _verify_and_load(envelope: Any, public_key: bytes, *,
                      payload_type: Optional[str] = None) -> tuple[bool, bytes]:
-    """``(verdict, body)`` from ONE reading of ``envelope`` (`_read_once`): ``body`` is the payload the
-    signature was checked over, and the caller parses exactly those bytes.
+    """``(verdict, body)`` from ONE reading of ``envelope`` (`_read_once`): ``body`` is the payload decoded
+    from that reading, and the caller parses exactly those bytes.
 
     The verdict is `verify_envelope`'s: the same reading and the same judgment (`_verify_body`), so
     the same refusals in the same order (lens run 11, F8: at cd5d39f4 this sentence was false,
