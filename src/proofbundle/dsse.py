@@ -380,10 +380,9 @@ def _read_once(envelope: Any) -> dict:
 
 def _verify_and_load(envelope: Any, public_key: bytes, *,
                      payload_type: Optional[str] = None) -> tuple[bool, bytes]:
-    """``(verdict, body)`` from ONE reading of ``envelope`` (`_read_once`): ``body`` is the payload the
-    verdict judged, the bytes a signature is checked over when one is checked, and the caller parses exactly
-    those bytes. No signature is checked for an envelope whose one ``sig`` the decoder refuses or for a
-    payload type other than the pinned one; the verdict is then False and the body is returned all the same.
+    """``(verdict, body)`` from ONE reading of ``envelope`` (`_read_once`): ``body`` is the payload decoded
+    from that reading, the caller parses exactly those bytes, and a signature check, where one runs, is over
+    them.
 
     The verdict is `verify_envelope`'s: the same reading and the same judgment (`_verify_body`), so
     the same refusals in the same order (lens run 11, F8: at cd5d39f4 this sentence was false,
