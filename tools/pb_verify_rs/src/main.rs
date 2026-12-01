@@ -1612,8 +1612,10 @@ fn verify_trust_pack_threshold(
         }
         if let Ok(arr) = <[u8; 32]>::try_from(roh.as_slice()) {
             if let Some(schwaeche) = schwaeche_eines_vertrauensankers(&arr) {
+                // The keyId as Python's `repr` writes it, as every other message here (review round 2
+                // of the fix): `keys["a'b"]`, not `keys['a'b']`.
                 return Err(format!(
-                    "keys['{kid}'].publicKey is a {schwaeche} {label} key \u{2014} {} (fail-closed)",
+                    "keys[{k}].publicKey is a {schwaeche} {label} key \u{2014} {} (fail-closed)",
                     grund_der_schwaeche(schwaeche)
                 ));
             }

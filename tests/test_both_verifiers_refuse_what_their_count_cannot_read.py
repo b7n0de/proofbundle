@@ -122,6 +122,26 @@ class TheKeyFormInBothVerifiers(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertEqual(out, f"MALFORMED: {py['errors'][0]}")
 
+    def test_a_weak_key_under_a_key_id_with_a_quote_is_named_alike(self):
+        # Review round 2 on the fix: the keyId of the weak-key message is written as Python's repr writes it
+        binary = _pb_verify_rs.binary_or_skip()
+        null_punkt = _b64(bytes([1]) + bytes(31))               # the identity point, a low-order key
+        env = _envelope({"publicKey": _D_PUB})
+        body = json.loads(base64.b64decode(env["payload"]))
+        body["predicate"]["keys"]["a'b"] = {"publicKey": null_punkt}
+        body["predicate"]["roles"]["root"]["keyIds"].append("a'b")
+        body["subject"][0]["digest"]["sha256"] = hashlib.sha256(tp._rfc8785_bytes(body["predicate"])).hexdigest()
+        roh = tp._rfc8785_bytes(body)
+        env = {"payload": _b64(roh), "payloadType": tp.INTOTO_STATEMENT_PAYLOAD_TYPE,
+               "signatures": [{"keyid": "r", "sig": _b64(_ROOT.sign(dsse.pae(tp.INTOTO_STATEMENT_PAYLOAD_TYPE, roh)))}]}
+        py = tp.verify_trust_pack(env, now=_NOW)
+        fehler = [e for e in py["errors"] if "low-order" in e]
+        self.assertEqual(len(fehler), 1, py["errors"])
+        self.assertTrue(fehler[0].startswith("keys[\"a'b\"].publicKey"), fehler[0])
+        code, out = _rust(binary, env)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out, f"MALFORMED: {fehler[0]}")
+
     def test_control_a_well_formed_key_meets_the_threshold_in_both(self):
         binary = _pb_verify_rs.binary_or_skip()
         for name, d_key in (("Ed25519", {"publicKey": _D_PUB}), ("ML-DSA-65", {"alg": "mldsa65", "publicKey": _PQ}),
