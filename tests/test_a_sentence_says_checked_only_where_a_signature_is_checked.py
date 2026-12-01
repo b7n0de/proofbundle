@@ -133,12 +133,15 @@ def test_the_decision_verifier_reports_crypto_ok_false_for_the_two_cases_with_no
 # The text part. A claim that a signature was checked, the two cases, the scope of one signature, and the words
 # that say no signature is checked.
 CLAIM = re.compile(r"\b(?:is|was|are|were) checked and (?:does|do|did) not verify|\bchecked and failed\b", re.I)
-NO_CHECK = "no signature is checked"
+NO_CHECK = re.compile(r"\bno signature is checked\b", re.I)
 CASE_PATTERNS = {
     "sig": re.compile(r"`sig`|\bsig without its padding\b", re.I),
     "payloadType": re.compile(r"\b(?:another|other) `?payloadType`?|`?payloadType`? other than", re.I),
 }
 ONE_SIGNATURE = re.compile(r"\bone (?:`sig`|sig\b|signature\b)", re.I)
+#: The forms of the sig case: the ones neither alphabet decodes with its padding. "Another base64 form" alone also
+#: names the URL-safe alphabet with its padding, which the decoder accepts (review round 2 of the class fix, P2).
+FORMS = re.compile(r"\bneither (?:base64 )?alphabet\b|\bwithout its padding\b|\bcannot decode\b", re.I)
 SENTENCE_END = re.compile(r"(?<=[.])\s+(?=[A-Z`])")
 
 ENTRIES = (
@@ -182,40 +185,49 @@ def _comment_above(rel: str, anchor: str) -> str:
     return " ".join(block)
 
 
-def _unit_problems(place: str, unit: str) -> "tuple[list, set]":
-    """The problems of one sentence or comment, and the cases it names."""
+def _unit_codes(unit: str) -> "tuple[set, set]":
+    """The rules one sentence or comment breaks, as codes, and the cases it names. ``no_check``: it names a case and
+    does not say that no signature is checked; ``claim``: it calls a case checked; ``scope``: it names the sig case
+    without the envelope's one signature; ``forms``: it names the sig case without the forms neither alphabet decodes."""
     named = {name for name, pattern in CASE_PATTERNS.items() if pattern.search(unit)}
-    problems = []
+    codes = set()
     if named:
-        if NO_CHECK not in unit:
-            problems.append(f"{place}: names a case with no check and does not say so: {unit[:200]}")
+        if not NO_CHECK.search(unit):
+            codes.add("no_check")
         if CLAIM.search(unit):
-            problems.append(f"{place}: calls a case with no check checked: {unit[:200]}")
+            codes.add("claim")
         if "sig" in named and not ONE_SIGNATURE.search(unit):
-            problems.append(f"{place}: names the sig case without the scope of the envelope's one signature: "
-                            f"{unit[:200]}")
-    return problems, named
+            codes.add("scope")
+        if "sig" in named and not FORMS.search(unit):
+            codes.add("forms")
+    return codes, named
+
+
+def _missing(named: set) -> set:
+    return {f"missing:{name}" for name in set(CASE_PATTERNS) - named}
+
+
+def _sentence_codes(text: str) -> set:
+    codes, named = set(), set()
+    for sentence in _sentences(text):
+        found, cases = _unit_codes(sentence)
+        codes |= found
+        named |= cases
+    return codes | _missing(named)
+
+
+def _comment_codes(comment: str) -> set:
+    """A comment over the cases is judged as a whole: it names both, and that whole follows the sentence rule."""
+    codes, named = _unit_codes(comment)
+    return codes | _missing(named)
 
 
 def _sentence_problems(place: str, text: str) -> list:
-    problems, named = [], set()
-    for sentence in _sentences(text):
-        found, cases = _unit_problems(place, sentence)
-        problems += found
-        named |= cases
-    missing = sorted(set(CASE_PATTERNS) - named)
-    if missing:
-        problems.append(f"{place}: does not name the case(s) {missing}")
-    return problems
+    return [f"{place}: {code}" for code in sorted(_sentence_codes(text))]
 
 
 def _comment_problems(place: str, comment: str) -> list:
-    """A comment over the cases is judged as a whole: it names both, and that whole follows the sentence rule."""
-    problems, named = _unit_problems(place, comment)
-    missing = sorted(set(CASE_PATTERNS) - named)
-    if missing:
-        problems.append(f"{place}: does not name the case(s) {missing}")
-    return problems
+    return [f"{place}: {code}" for code in sorted(_comment_codes(comment))]
 
 
 @pytest.mark.parametrize("start", ENTRIES)
@@ -263,3 +275,26 @@ def test_control_the_sentence_rule_refuses_the_old_wordings(sentence):
 @pytest.mark.parametrize("comment", OLD_COMMENTS)
 def test_control_the_comment_rule_refuses_the_old_wordings(comment):
     assert _comment_problems("old", comment), comment
+
+
+#: One wording per rule that keeps every other rule, so that each rule is shown to refuse on its own (review round 2
+#: of the class fix, P2): a rule that is dropped turns exactly its control green.
+ONE_RULE_EACH = {
+    "no_check": "An envelope whose one `sig` neither alphabet decodes with its padding, and another `payloadType`, "
+                "stay exit 1.",
+    "claim": "No signature is checked for another `payloadType`, and an envelope whose one `sig` neither alphabet "
+             "decodes with its padding is checked and does not verify.",
+    "scope": "Two cases stay exit 1 although no signature is checked, a `sig` that neither alphabet decodes with its "
+             "padding and another `payloadType`.",
+    "forms": "Two cases stay exit 1 although no signature is checked: an envelope whose one `sig` is in another "
+             "base64 form, and another `payloadType`.",
+    "missing:sig": "For another `payloadType` no signature is checked.",
+    "missing:payloadType": "For an envelope whose one `sig` neither alphabet decodes with its padding no signature is "
+                           "checked.",
+}
+
+
+@pytest.mark.parametrize("rule", sorted(ONE_RULE_EACH))
+def test_control_each_rule_refuses_on_its_own(rule):
+    assert _sentence_codes(ONE_RULE_EACH[rule]) == {rule}
+    assert _comment_codes(ONE_RULE_EACH[rule]) == {rule}
