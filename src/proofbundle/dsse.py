@@ -8,8 +8,8 @@ Spec verified 2026-07 against secure-systems-lab/dsse (protocol.md, envelope.md)
 where SP is a single ASCII space (0x20), LEN(s) is the ASCII decimal BYTE length of s with no leading
 zeros, `type` is the UTF-8 bytes of payloadType, and `body` is the RAW serialized payload bytes. The
 signature is computed over PAE(payloadType, RAW body) — **never over the base64 string** (the classic DSSE
-trap). Only the envelope's `payload` and each `signatures[].sig` are base64 (standard RFC 4648 §4, with
-padding, NOT base64url); `payloadType` and `keyid` are plaintext.
+trap). Only the envelope's `payload` and each `signatures[].sig` are base64 (we write standard RFC 4648 §4 with
+padding; the note below says what is read); `payloadType` and `keyid` are plaintext.
 
 Verification decodes `payload` and reconstructs PAE over the exact decoded bytes — it never re-serializes
 or re-canonicalizes the JSON (that would change bytes and break the signature). We never roll our own
@@ -45,7 +45,8 @@ def _b64decode_any(s: str) -> bytes:
 
 @_ein_stand
 def pae(payload_type: str, body: bytes) -> bytes:
-    """DSSEv1 Pre-Authentication Encoding. Signed/verified over the RAW body bytes, never base64.
+    """DSSEv1 Pre-Authentication Encoding of the type and the RAW body bytes, never their base64; the
+    signature is over it.
 
     Both inputs are read by what they hold (round 12): the type as its characters
     (`canonical._zeichen_von`), the body as its stored bytes (`canonical._puffer_von`: bytes, a

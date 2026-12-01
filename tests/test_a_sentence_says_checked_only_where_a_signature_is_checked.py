@@ -39,6 +39,7 @@ import pytest
 from proofbundle import dsse
 from proofbundle.decision import emit_decision_receipt, verify_decision_receipt
 from proofbundle.emit import generate_signer
+from proofbundle.errors import BundleFormatError
 
 REPO = Path(__file__).resolve().parent.parent
 PAYLOAD_TYPE = "application/vnd.in-toto+json"
@@ -129,6 +130,34 @@ def test_the_decision_verifier_reports_crypto_ok_false_for_the_two_cases_with_no
     assert verify_decision_receipt(env, PUB)["crypto_ok"] is True
     assert verify_decision_receipt(unpadded, PUB)["crypto_ok"] is False
     assert verify_decision_receipt(dict(env, payloadType="application/json"), PUB)["crypto_ok"] is False
+
+
+@pytest.mark.parametrize("case", ["a sig without its padding", "a payloadType other than the pinned one"])
+def test_with_a_payload_that_does_not_decode_both_cases_are_refused_before_any_check(monkeypatch, case):
+    """The two cases stay a verification failure only in an envelope that is otherwise readable (review round 9 of
+    the class fix): with a payload that does not decode, the envelope is refused before its type or any signature
+    is read, and the decision verifier reports ``crypto_ok`` None, the exit 2 of malformed input."""
+    if case == "a sig without its padding":
+        env = _with_sigs(SIG.rstrip("="))
+    else:
+        env = dict(ENV, payloadType="application/json")
+    calls = []
+    real = dsse.verify_ed25519_pinned
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(dsse, "verify_ed25519_pinned", counting)
+    with pytest.raises(BundleFormatError):
+        dsse.verify_envelope(dict(env, payload="@@@@"), PUB, payload_type=PAYLOAD_TYPE)
+    assert calls == []
+    dec = _decision()
+    if case == "a sig without its padding":
+        dec = dict(dec, signatures=[dict(dec["signatures"][0], sig=dec["signatures"][0]["sig"].rstrip("="))])
+    else:
+        dec = dict(dec, payloadType="application/json")
+    assert verify_decision_receipt(dict(dec, payload="@@@@"), PUB)["crypto_ok"] is None
 
 
 # The text part. A claim that a signature was checked, the two cases, the scope of one signature, and the words

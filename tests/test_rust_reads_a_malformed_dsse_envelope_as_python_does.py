@@ -123,7 +123,8 @@ ALPHABETE = {
 }
 
 # A verification failure on both sides, exit 1. Another key fails the one signature checked; for another
-# payloadType and for a sig without its padding, the envelope's one signature, no signature is checked, since
+# payloadType and for a sig without its padding, the envelope's one signature, in an envelope otherwise readable,
+# no signature is checked, since
 # the first is answered before any signature is read and the second is skipped as unreadable.
 KONTROLLEN = {
     "another key": (lambda g: g, _FREMD),
