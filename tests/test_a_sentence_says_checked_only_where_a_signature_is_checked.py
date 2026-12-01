@@ -21,7 +21,9 @@ is reached, and that it is not refused (review round 10 of the class fix, P2). A
 is judged the same way as a whole, except that it may give the verdict as exit 1 or False instead of "not
 refused".
 
-LIMITS, said here. The text part reads the sentences of these five places and no others, and it recognises the
+LIMITS, said here. The text part reads the sentences of these five places and no others; of the docstring it reads
+the THE PROPERTY paragraph alone, since another paragraph there may name a `sig` for another finding (C700-L3-01 in
+the integration of 7.0.0 did, and turned this case red at the integrated head). It recognises the
 cases, the scope of one signature and a claim of a check by their wording, so a sentence that says the same in
 other words is not caught. The scope is found anywhere in the unit: a comment, judged as a whole, meets it with
 "one signature" in another clause than the one naming the sig (review round 3 of the class fix, P2). The count part is what keeps the wording honest over time, since a verifier that
@@ -204,6 +206,13 @@ def _changelog_entry(start: str) -> str:
     return lines[0]
 
 
+def _property_paragraph(text: str) -> str:
+    """The paragraph of a docstring that begins with THE PROPERTY, up to the next blank line."""
+    absaetze = [a for a in re.split(r"\n\s*\n", text) if a.lstrip().startswith("THE PROPERTY")]
+    assert len(absaetze) == 1, ("one THE PROPERTY paragraph", len(absaetze))
+    return absaetze[0]
+
+
 def _docstring(rel: str) -> str:
     text = ast.get_docstring(ast.parse((REPO / rel).read_text(encoding="utf-8")))
     assert text, rel
@@ -281,7 +290,19 @@ def test_a_changelog_entry_says_no_signature_is_checked_for_the_two_cases(start)
 
 @pytest.mark.parametrize("rel", DOCSTRINGS)
 def test_a_docstring_says_no_signature_is_checked_for_the_two_cases(rel):
-    assert _sentence_problems(rel, _docstring(rel)) == []
+    assert _sentence_problems(rel, _property_paragraph(_docstring(rel))) == []
+
+
+def test_control_the_docstring_rule_reads_the_property_paragraph_alone():
+    """A paragraph about another finding that names a `sig` is not held to the two cases, and the old wording inside
+    THE PROPERTY still is (C700-L3-01 beside this fix at the integrated head of 7.0.0)."""
+    anderer = ("A list in which no entry is an object with a string `sig` holds no signature, and no signature was "
+               "checked.")
+    alt = "THE PROPERTY: " + OLD_SENTENCES[0]
+    assert _sentence_problems("d", _property_paragraph(anderer + "\n\n" + alt))
+    assert _sentence_problems("d", anderer)
+    neu = "THE PROPERTY: " + ONE_RULE_EACH["no_check"].replace("stay exit 1.", "stay exit 1, although no signature is checked.")
+    assert _sentence_problems("d", _property_paragraph(anderer + "\n\n" + neu)) == []
 
 
 @pytest.mark.parametrize("rel,anchor", COMMENTS)
