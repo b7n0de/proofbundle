@@ -22,8 +22,9 @@ and not one byte more, and both verifiers answer one content-root operation alik
 eval-result builders accept is one their verifier reads, and a statement built and signed with it verifies.
 
 LIMITS, said here. The bytes are measured after RFC 8785 wrote them, so writing them still costs what it cost;
-the budget bounds what is returned, not the work. The Rust parity is measured on one input shape that grows
-when written (numbers) and its control.
+the budget bounds what is returned, not the work. The Rust parity is measured on inputs that grow when written
+(numbers): one far past the bound with its control, and two at the bound itself, exactly `input_bytes` and one
+byte more.
 """
 from __future__ import annotations
 
@@ -111,6 +112,32 @@ def test_control_both_verifiers_give_one_root_for_the_same_shape_within_the_budg
     python = statement_content_root(loads_strict(document)).hex()
     rc, out = _rust_content_root(tmp_path, document)
     assert (rc, out) == (0, python)
+
+
+def _document_written_as(total: int) -> bytes:
+    """A JSON array whose JCS form is exactly ``total`` bytes and which is one byte shorter itself: eight strings of a
+    million characters, one of the rest and the number `1e3`, which RFC 8785 writes as `1000`."""
+    fixed = 8 * (MILLION + 2) + 2 + 3 + 9 + 2   # eight strings with quotes, the last quotes, "1e3", nine commas, brackets
+    document = ("[" + ",".join(['"' + "a" * MILLION + '"'] * 8 + ['"' + "a" * (total - 1 - fixed) + '"', "1e3"])
+                + "]").encode("ascii")
+    assert len(document) == total - 1
+    return document
+
+
+@pytest.mark.parametrize("over", [0, 1])
+def test_both_verifiers_hold_the_bound_at_exactly_input_bytes(tmp_path, over):
+    """Review round 1 of the class fix (P2): the Rust bound measured at the edge, with an input both parsers read."""
+    document = _document_written_as(LIMIT + over)
+    assert len(document) <= LIMIT
+    parsed = loads_strict(document)
+    rc, out = _rust_content_root(tmp_path, document)
+    if over:
+        with pytest.raises(BudgetExceeded, match="input_bytes"):
+            statement_content_root(parsed)
+        assert rc != 0 and "input_bytes" in out, (rc, out[-300:])
+    else:
+        assert len(canonicalize_statement(parsed)) == LIMIT
+        assert (rc, out) == (0, statement_content_root(parsed).hex())
 
 
 # C700-L3-04 -----------------------------------------------------------------------------------------------
