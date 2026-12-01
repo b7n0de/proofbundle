@@ -399,7 +399,7 @@ def present_with_key_binding(compact: str, holder_signer: Ed25519PrivateKey, *,
     sd_hash = _b64url(_HASH_BY_SD_ALG[sd_alg](compact.encode("ascii")).digest())
     header = {"alg": "EdDSA", "typ": "kb+jwt"}
     payload = {"iat": iat, "aud": aud, "nonce": nonce, "sd_hash": sd_hash}
-    # A VALUE WITHOUT A JSON FORM IS REFUSED WITH THIS FUNCTION'S OWN REASON (6.7.0, the first item by the
+    # A VALUE WITHOUT A JSON FORM IS REFUSED WITH THIS FUNCTION'S OWN REASON (7.0.0, the first item by the
     # owner's choice of 2026-11-22). An `iat`, `aud` or `nonce` that is an integer of 701 digits under the lowest
     # int-to-str limit, or of 5001 digits under the default, made `json.dumps` raise CPython's own ValueError out
     # of this producer, whose refusals name what they refuse; the KB-JWT would not have been signed either way.

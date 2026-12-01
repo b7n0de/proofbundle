@@ -288,7 +288,7 @@ def prereg_canonical_root(prereg_sha256_hex: str) -> bytes:
 
 
 def _receipt_target_roots(bundle: dict, claim: Optional[dict] = None) -> dict:
-    """The roots a receipt's own ``anchors`` are judged against, computed in this one place (6.7.0).
+    """The roots a receipt's own ``anchors`` are judged against, computed in this one place (7.0.0).
 
     ``receipt`` is the canonical root of the bundle WITHOUT its ``anchors``, because an anchor is detached
     evidence that stamps the bundle before it was anchored. ``preRegistration`` is the receipt's signed
@@ -297,7 +297,7 @@ def _receipt_target_roots(bundle: dict, claim: Optional[dict] = None) -> dict:
     reason and never passes silently. That happens when the RFC 8785 canonicalizer of the ``[anchors]`` or
     ``[eval]`` extra is absent, when the bundle holds a value it cannot write, or when the claim does not decode.
 
-    ``cli verify --require-anchor`` and ``intoto.export_svr_dsse(..., rp_trust=...)`` both read it. Before 6.7.0
+    ``cli verify --require-anchor`` and ``intoto.export_svr_dsse(..., rp_trust=...)`` both read it. Before 7.0.0
     the computation stood inline in the CLI, and the SVR exporter verified no anchor at all."""
     wurzeln: dict = {}
     try:

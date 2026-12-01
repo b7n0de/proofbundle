@@ -221,7 +221,7 @@ def test_wholebytes_reads_the_candidate_before_it_hashes(tmp_path):
     assert (code, res["ref_usable"], res["match"], res["is_scitt"], res["digest"]) == (1, True, "NO_MATCH", False, None)
 
 
-#: The protected header {1: -19}. Since 6.7.0 a signature is checked only under a header that names Ed25519
+#: The protected header {1: -19}. Since 7.0.0 a signature is checked only under a header that names Ed25519
 #: (tests/test_scitt_match_reads_the_algorithm_of_the_protected_header.py), so the cases below that hold another rule
 #: of the signature axis carry it.
 ED25519_HEADER = b"\xa1\x01\x32"

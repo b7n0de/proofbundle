@@ -1383,7 +1383,7 @@ def evaluate_policy(bundle: dict, result, policy: dict, *, now=None) -> dict:
     allowed_schemas = _as_list(policy.get("allowed_schema_versions"))
     if allowed_schemas:
         got = bundle.get("schema")
-        # THE BUNDLE'S VALUES ARE WRITTEN BOUNDED (6.7.0, the first item by the owner's choice of 2026-11-22):
+        # THE BUNDLE'S VALUES ARE WRITTEN BOUNDED (7.0.0, the first item by the owner's choice of 2026-11-22):
         # with `{got!r}` a schema, alg or hash_alg that is an integer of 701 digits raised ValueError out of
         # this verdict surface under the lowest int-to-str limit, and one of 5001 digits under the default.
         add("policy:schema_version", got in allowed_schemas,

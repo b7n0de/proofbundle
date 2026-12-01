@@ -564,7 +564,7 @@ def evaluate_public_transparency(
                 ok, _ = cp.witness_quorum(signed_note, witness_vkeys, th, log_key_material=log_km)
                 statuses["WITNESS_QUORUM"] = "PASS" if ok else "FAIL"
                 if not ok:
-                    # Bounded (6.7.0): a threshold within the integer budget can still have more digits than a
+                    # Bounded (7.0.0): a threshold within the integer budget can still have more digits than a
                     # lowered int-to-str limit lets CPython write; `{th}` raised ValueError for 10**700 there.
                     from .budget import render_safe  # noqa: PLC0415 - local import as at the policy check above
                     errors.append(f"witness quorum not met (need {render_safe(th)} distinct witnesses)")
