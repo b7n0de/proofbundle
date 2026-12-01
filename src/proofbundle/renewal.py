@@ -928,7 +928,10 @@ class StampKey:
     ``public_keys`` holds the raw public keys of the key, by signature part, in the form of
     ``verify_sequence(authority_keys=...)`` (``{"ed25519": bytes}``, ``{"mldsa65": bytes}`` or both for a hybrid
     key). ``not_before`` and ``not_after`` are integers in the unit of an ATS ``time`` and bound the window
-    inclusively. ``key_id`` names the key in diagnostics only; it is never read from the sequence."""
+    inclusively. ``key_id`` names the key in diagnostics only; it is never read from the sequence.
+
+    The parts decide what the key verifies (7.0.0): a key of one part only stamps of that part's algorithm, and a
+    hybrid key only ``hybrid-ed25519-mldsa65`` stamps with both legs, never a stamp of one of its legs alone."""
 
     key_id: str
     public_keys: dict
@@ -1058,9 +1061,29 @@ def _stamp_policy_once(policy) -> "_GelesenePolitik | str":
     return _GelesenePolitik(keys=tuple(keys), hash_horizons=horizonte, verification_time=v)
 
 
+def _alg_des_schluessels(teile: dict) -> Optional[str]:
+    """The signature algorithm a stamp key verifies, by the parts it holds: a key of both parts is a hybrid key.
+    ``teile`` is the key's parts as `_stamp_policy_once` read them, plain text of `_STAMP_KEY_PARTS` each."""
+    ed, ml = "ed25519" in teile, "mldsa65" in teile
+    if ed and ml:
+        return "hybrid-ed25519-mldsa65"
+    return "ed25519" if ed else ("mldsa65" if ml else None)
+
+
 def _signed_by_policy_key(a: ArchiveTimeStamp, pol: _GelesenePolitik) -> list:
-    """The policy keys under which ``a`` carries a valid signature (fail-closed: an unsigned stamp has none)."""
-    return [k for k in pol.keys if _verify_ats_signature(a, k[1])]
+    """The policy keys under which ``a`` carries a valid signature (fail-closed: an unsigned stamp has none).
+
+    A KEY VERIFIES A STAMP ONLY UNDER THE ALGORITHM ITS PARTS NAME (deep gate D for 7.0.0, finding C700-L2-04): a key
+    of one part the algorithm of that part, a key of both parts, a hybrid key, a hybrid stamp with both legs only.
+    Measured on main c8fabf2c: under a policy whose one key is hybrid, a sequence whose stamps were labelled
+    ``ed25519`` and signed with the classical leg alone verified with ``renewal:every_stamp`` passing, because
+    `_verify_ats_signature` checks the leg the stamp's own label names. So whoever could sign with, or forge, the
+    Ed25519 leg met a policy that names a hybrid key, and the ML-DSA leg was never used. The rule is the one
+    ``verify_trust_pack`` holds for a policy-declared hybrid key (docs/predicates/trust-pack.md: no downgrade)."""
+    alg = _zeichen_von(a.sig_alg)
+    return [k for k in pol.keys
+            if alg is not None and alg == _alg_des_schluessels(k[1])
+            and _verify_ats_signature(a, k[1])]
 
 
 def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, pol: _GelesenePolitik) -> None:
@@ -1101,7 +1124,8 @@ def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, p
                 broken += 1
                 result.checks.append(Check(
                     f"renewal:stamp:c{ci}a{ai}:signature", False,
-                    "no key of the stamp policy verifies this stamp's signature"))
+                    "no key of the stamp policy verifies this stamp's signature under the algorithm the key's parts "
+                    "name (a hybrid key is met only by a hybrid stamp, never by one of its legs)"))
             elif not any(nb <= a.time and ref <= na for (_kid, _pk, nb, na) in signers):
                 broken += 1
                 result.checks.append(Check(
