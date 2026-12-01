@@ -169,8 +169,9 @@ CLAIM = re.compile(r"\b(?:is|was|are|were) checked and (?:does|do|did) not verif
 NO_CHECK = re.compile(r"\bno signature is checked\b", re.I)
 READABLE = re.compile(r"\botherwise readable\b", re.I)
 NOT_REFUSED = re.compile(r"\bnot refused\b", re.I)
-#: Codes only a sentence is held to: a comment gives the verdict as exit 1 or False.
-SENTENCE_ONLY = {"refused"}
+#: A comment may give the verdict as exit 1 or False instead (review round 11 of the class fix, P2: the comment rule
+#: dropped the verdict and asked for nothing in its place).
+COMMENT_VERDICT = re.compile(r"\bnot refused\b|\bexit 1\b|\bFalse\b")
 CASE_PATTERNS = {
     "sig": re.compile(r"`sig`|\bsig without its padding\b", re.I),
     "payloadType": re.compile(r"\b(?:another|other) `?payloadType`?|`?payloadType`? other than", re.I),
@@ -222,12 +223,12 @@ def _comment_above(rel: str, anchor: str) -> str:
     return " ".join(block)
 
 
-def _unit_codes(unit: str) -> "tuple[set, set]":
+def _unit_codes(unit: str, verdict: "re.Pattern" = NOT_REFUSED) -> "tuple[set, set]":
     """The rules one sentence or comment breaks, as codes, and the cases it names. ``no_check``: it names a case and
     does not say that no signature is checked; ``claim``: it calls a case checked; ``scope``: it names the sig case
     without the envelope's one signature; ``forms``: it names the sig case without the forms neither alphabet decodes;
     ``readable``: it names a case without saying the envelope is otherwise readable; ``refused``: it names a case
-    without saying it is not refused (sentences only, see `SENTENCE_ONLY`)."""
+    without the verdict, "not refused" in a sentence and also exit 1 or False in a comment (``verdict``)."""
     named = {name for name, pattern in CASE_PATTERNS.items() if pattern.search(unit)}
     codes = set()
     if named:
@@ -241,7 +242,7 @@ def _unit_codes(unit: str) -> "tuple[set, set]":
             codes.add("forms")
         if not READABLE.search(unit):
             codes.add("readable")
-        if not NOT_REFUSED.search(unit):
+        if not verdict.search(unit):
             codes.add("refused")
     return codes, named
 
@@ -261,8 +262,8 @@ def _sentence_codes(text: str) -> set:
 
 def _comment_codes(comment: str) -> set:
     """A comment over the cases is judged as a whole: it names both, and that whole follows the sentence rule."""
-    codes, named = _unit_codes(comment)
-    return (codes - SENTENCE_ONLY) | _missing(named)
+    codes, named = _unit_codes(comment, COMMENT_VERDICT)
+    return codes | _missing(named)
 
 
 def _sentence_problems(place: str, text: str) -> list:
@@ -335,7 +336,7 @@ ONE_RULE_EACH = {
     "readable": "An envelope whose one `sig` neither alphabet decodes with its padding, and another `payloadType`, "
                 "are not refused and stay exit 1, although no signature is checked in either.",
     "refused": "In an otherwise readable envelope, one whose one `sig` neither alphabet decodes with its padding and "
-               "another `payloadType` stay exit 1, although no signature is checked in either.",
+               "another `payloadType` end with exit 2, although no signature is checked in either.",
     "missing:sig": "For another `payloadType` in an otherwise readable envelope, which is not refused, no signature "
                    "is checked.",
     "missing:payloadType": "For an otherwise readable envelope whose one `sig` neither alphabet decodes with its "
@@ -346,4 +347,4 @@ ONE_RULE_EACH = {
 @pytest.mark.parametrize("rule", sorted(ONE_RULE_EACH))
 def test_control_each_rule_refuses_on_its_own(rule):
     assert _sentence_codes(ONE_RULE_EACH[rule]) == {rule}
-    assert _comment_codes(ONE_RULE_EACH[rule]) == {rule} - SENTENCE_ONLY
+    assert _comment_codes(ONE_RULE_EACH[rule]) == {rule}
