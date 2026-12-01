@@ -53,6 +53,11 @@ Ed25519, as :mod:`proofbundle.receipt_cose` reads it. A protected header that na
 ``signature`` False with the reason, with or without a ToBeSigned; the unprotected header is not authenticated and is
 not read for it. Only an integer key 1 is label 1, and only an integer value names an algorithm: a CBOR true or 1.0
 is another key, and -19.0 is not -19, though Python finds and compares them as equal.
+
+THE CRITICAL HEADER PARAMETERS (7.0.0). A protected header that carries crit (label 2) gives ``signature`` False with
+the reason unless crit is a non-empty array whose every label is a label of the protected header that this reader
+processes, and it processes alg (label 1) alone: RFC 9052 section 3.1 asks a recipient to refuse a message that lists a
+label it does not understand, as `scitt_ccf` does (ADR 0009, Decision 7).
 """
 from __future__ import annotations
 
@@ -97,13 +102,47 @@ _ED25519_ALGS = (-19, -8)
 _ABSENT = object()
 
 
-def _header_alg(header: dict) -> Any:
-    """Label 1 (alg) of a protected header, or ``_ABSENT``. Only an integer key 1 is label 1: a CBOR true or 1.0 is
-    another key, though a Python dict finds it under 1."""
+def _header_label(header: dict, label: Any) -> Any:
+    """The value of ``label`` in a protected header, or ``_ABSENT``. A label is an integer or a text string (RFC 9052
+    section 3.1), and a key is that label only when it is of the same type and value: a CBOR true or 1.0 is another
+    key than 1, though a Python dict finds it under 1."""
     for key, value in header.items():
-        if type(key) is int and key == 1:
+        if type(key) is type(label) and type(key) in (int, str) and key == label:
             return value
     return _ABSENT
+
+
+def _header_alg(header: dict) -> Any:
+    """Label 1 (alg) of a protected header, or ``_ABSENT``."""
+    return _header_label(header, 1)
+
+
+#: The labels of the protected header this reader processes: alg (label 1) alone.
+_PROCESSED_LABELS = (1,)
+
+
+def _crit_refusal(header: dict) -> str | None:
+    """Why a protected header with crit (label 2) asks this reader to refuse the message, or None.
+
+    RFC 9052 section 3.1: crit is a non-empty array of labels, each a header parameter of the protected header that
+    the recipient must understand, and a recipient refuses a message that lists one it does not process. The house
+    reads crit so in `scitt_ccf._crit_ok` (ADR 0009, Decision 7). Deep gate D for 7.0.0, finding C700-L2-01, measured on
+    main c8fabf2c: this reader checked the signature, and reported it true, under a protected header whose crit listed
+    the unknown label 99 (present or absent) or was empty. This reader processes label 1 alone, and reads each label
+    as `_header_label` reads it."""
+    crit = _header_label(header, 2)
+    if crit is _ABSENT:
+        return None
+    if type(crit) is not list or not crit:
+        return "the protected header carries crit (label 2) that is not a non-empty array, so no signature is checked"
+    for label in crit:
+        if type(label) not in (int, str) or _header_label(header, label) is _ABSENT:
+            return (f"crit lists {render_safe(label)}, which is not a label of the protected header, so no signature "
+                    "is checked")
+        if not is_member(label, _PROCESSED_LABELS) or type(label) is not int:
+            return (f"crit lists {render_safe(label)}, which this reader does not process (it processes alg, label 1), "
+                    "so no signature is checked")
+    return None
 
 
 def _alg_refusal(header: dict) -> str | None:
@@ -255,7 +294,7 @@ def match_statement(reference: bytes, candidate: bytes, *, scheme: str, alg: int
         result["digest"] = _digest(alg, covered).hex()
     if usable and covered is not None:
         result["match"] = _MATCH if bytes.fromhex(result["digest"]) == ref_digest else _NO_MATCH
-    refused = _alg_refusal(header)
+    refused = _alg_refusal(header) or _crit_refusal(header)
     if public_key is None:
         reasons.append("signature is not evaluated: no public key is supplied")
     elif refused is not None:
