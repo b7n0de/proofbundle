@@ -166,7 +166,16 @@ def test_the_builders_refuse_a_profile_that_is_not_one_proofbundle_writes(profil
                                         subject_profile=profile)
 
 
-@pytest.mark.parametrize("profile", intoto.SUBJECT_PROFILES)
+#: The three profiles proofbundle writes, named here and not read from the module, so that a profile lost there
+#: fails this file instead of dropping its own case (review round 2 of the class fix, P2).
+WRITTEN_PROFILES = ("receipt", "public-model", "release-gate")
+
+
+def test_the_module_writes_exactly_the_three_profiles():
+    assert intoto.SUBJECT_PROFILES == WRITTEN_PROFILES
+
+
+@pytest.mark.parametrize("profile", WRITTEN_PROFILES)
 def test_every_profile_a_builder_writes_is_one_its_verifier_reads(profile):
     predicate = intoto.to_eval_result_predicate(CLAIM, subject_profile=profile)
     assert predicate["subjectProfile"] == profile
