@@ -43,8 +43,9 @@ except ImportError:  # pragma: no cover - run as a package
     from tests import _pb_verify_rs
 
 _NOW = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
-_ROOT = Ed25519PrivateKey.from_private_bytes(hashlib.sha256(b"C700 B root").digest())
-_D = Ed25519PrivateKey.from_private_bytes(hashlib.sha256(b"C700 B d").digest())
+# throwaway seeds written out in the source, the only form the sdist guard frees (test_sdist_ohne_signierwerkzeug)
+_ROOT = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+_D = Ed25519PrivateKey.from_private_bytes(bytes(range(32, 64)))
 
 
 def _b64(raw: bytes) -> str:
