@@ -156,10 +156,11 @@ def test_rfc6962_changed_early_entry_typed_result_alone_is_no_pass(n, k):
 _KEY = []
 
 
-def _ccf_receipt(leaves, m, n, txid, *, txid_unprotected=None):
+def _ccf_receipt(leaves, m, n, txid, *, txid_unprotected=None, ccf_v1_roh=None):
     """A CCF consistency receipt by -06 section 4: anchor, path with sides, signed over the newer root.
     CCF nodes are H(l || r) without a prefix, and the leaves are already hashes. ``txid=None`` leaves the
-    ccf.v1 map out of the protected header; ``txid_unprotected`` puts one in the unprotected header."""
+    ccf.v1 map out of the protected header; ``txid_unprotected`` puts one in the unprotected header;
+    ``ccf_v1_roh`` puts that value itself under ccf.v1, whatever its form (fix class C of 7.0.0)."""
     cbor2 = pytest.importorskip("cbor2")
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec, utils
@@ -193,6 +194,8 @@ def _ccf_receipt(leaves, m, n, txid, *, txid_unprotected=None):
     protected = {1: -35, 4: kid, 395: 2, 15: {1: "probe.example", 2: "scitt.ccf.signature.v1", 6: 1790000000}}
     if txid is not None:
         protected["ccf.v1"] = {"txid": txid}
+    if ccf_v1_roh is not None:
+        protected["ccf.v1"] = ccf_v1_roh
     prot = cbor2.dumps(protected)
     newer = node(0, n)
     tbs = cbor2.dumps(["Signature1", prot, b"", newer])
