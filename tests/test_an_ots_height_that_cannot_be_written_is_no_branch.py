@@ -160,6 +160,24 @@ class AnUnwritableBranchMasksNoGenuineOne(unittest.TestCase):
 
 
 @unittest.skipUnless(_HAS_OTS, "needs proofbundle[anchors] (opentimestamps)")
+class AnOrdinaryMessageStaysAsItWas(unittest.TestCase):
+    """Codex round 1 on the fix: the two messages naming `heights` must not change for a proof whose heights can all
+    be written. `budget.render_safe` elides a list wider than eight, so the plain text stays; `_classify` has made it
+    safe. Nine heights are named in full, without an elision."""
+
+    def test_nine_writable_heights_are_named_in_full(self):
+        from proofbundle.anchors_ots import verify_opentimestamps
+        heights = [100 + i for i in range(9)]
+        proof = _proof(heights)
+        for rp_trust in (None, {"bitcoin_block_headers": {"1": "00" * 32}}):
+            with self.subTest(rp=rp_trust is not None):
+                detail = verify_opentimestamps(proof, _ROOT, frozen={}, rp_trust=rp_trust)["detail"]
+                self.assertNotIn("...", detail)
+                for h in heights:
+                    self.assertIn(str(h), detail)
+
+
+@unittest.skipUnless(_HAS_OTS, "needs proofbundle[anchors] (opentimestamps)")
 class DescribeProofSaysHowManyHeightsItLeftOut(unittest.TestCase):
 
     def test_count_beside_the_writable_heights(self):

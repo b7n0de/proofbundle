@@ -247,7 +247,11 @@ def verify_evidence_pack(pack: dict, *, rp_trust: Optional[dict] = None,
 def describe_proof(proof: bytes) -> dict:
     """Lifecycle transparency for a raw OTS proof (WP-B1) — for ``proofbundle anchor inspect`` and the
     upgrade report. Returns ``{state, selfContained, bitcoinHeights, provenCalendars,
-    provenCalendarOperators, operatorRedundancy}`` where ``state`` is one of ``pending`` | ``upgraded`` |
+    provenCalendarOperators, operatorRedundancy}``, and ``unwritableBitcoinHeights`` only when it is not zero:
+    ``bitcoinHeights`` lists the heights `anchors_ots._height_writable` accepts, and ``unwritableBitcoinHeights``
+    counts the others, a height that cannot be written as decimal under the int-to-str limit and a height over the
+    integer budget of 8192 bits even where it could be written (deep gate of 7.0.0, C700-L1-01). ``state`` is one of
+    ``pending`` | ``upgraded`` |
     ``empty`` | ``malformed`` | ``over_budget`` | ``no_lib``. Every calendar figure here is read from the proof's own retained
     attestations — embedded IN the proof bytes but UNVERIFIED (a ``PendingAttestation`` URI is
     unauthenticated and offline-constructible), so ``operatorRedundancy`` is a transparency hint, NOT

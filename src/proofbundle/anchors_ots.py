@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ._membership import is_member   # an unhashable status is not bound, and does not raise
-from .budget import int_magnitude_ok, render_safe
+from .budget import int_magnitude_ok
 from .canonical import _abbild_stand, _ein_stand
 
 #: The largest serialized OTS proof this package deserializes, in bytes (deep gate Z195, finding
@@ -264,7 +264,9 @@ def verify_opentimestamps(proof: bytes, canonical_root: bytes, *, frozen: dict,
         # backdated header). Honest not-ok report; --require-anchor stays unmet (exit 3).
         return {"ok": False, "warn": False, "status": "needs_rp_trust", "needs_rp_trust": True,
                 "frozenEvidence": bool(frozen_headers),
-                "detail": f"OTS proof is upgraded (Bitcoin height {render_safe(heights)}) but confirming "
+                # `heights` holds only heights `_height_writable` accepted, so the plain text is safe and stays
+                # byte for byte what it was (render_safe would elide a list wider than eight, C700 fix A r1)
+                "detail": f"OTS proof is upgraded (Bitcoin height {heights}) but confirming "
                           "it needs a relying-party-supplied Bitcoin block header (--bitcoin-header / policy "
                           "anchors.bitcoin_block_headers). The bundle's own frozen header is producer-"
                           "controlled evidence, not trust; not claiming a pass"}
@@ -351,7 +353,7 @@ def verify_opentimestamps(proof: bytes, canonical_root: bytes, *, frozen: dict,
                           f"{sorted(bad_header_heights)}, and no other covered branch confirmed"}
     return {"ok": False, "warn": False, "status": "upgraded_unverified", "needs_rp_trust": True,
             "frozenEvidence": bool(frozen_headers),
-            "detail": f"OTS proof is upgraded (Bitcoin height {render_safe(heights)}) but the relying "
+            "detail": f"OTS proof is upgraded (Bitcoin height {heights}) but the relying "
                       "party supplied no block header for any attested height; not claiming a pass"}
 
 
