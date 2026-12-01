@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ._membership import is_member   # an unhashable status is not bound, and does not raise
+from .budget import int_magnitude_ok, render_safe
 from .canonical import _abbild_stand, _ein_stand
 
 #: The largest serialized OTS proof this package deserializes, in bytes (deep gate Z195, finding
@@ -97,18 +98,52 @@ def _deserialize_detached(proof):
     return DetachedTimestampFile.deserialize(BytesDeserializationContext(proof))
 
 
+def _height_writable(height) -> bool:
+    """True iff ``height`` is a Bitcoin height this package can write as decimal text and look up.
+
+    The proof sets the height (a varuint without an upper bound in the OpenTimestamps format), so the
+    attacker does. A height that CPython cannot write as decimal under ``sys.get_int_max_str_digits()``
+    (4300 digits by default, as low as 640 on a host that lowers it), or that is over the integer budget
+    (``budget.int_magnitude_ok``), raised ValueError out of the details of ``verify_opentimestamps`` and
+    the key ``str(height)`` it looks up, and it made the report of ``describe_proof`` unwritable, so
+    ``anchor inspect`` ended with exit 2 (deep gate of 7.0.0, finding C700-L1-01, P1). Such a height names no block a relying
+    party can supply a header for, so it is treated as a branch that cannot be confirmed: skipped, never
+    written, never a key. A genuine branch next to it still confirms (WP-A1.b). Never raises."""
+    if isinstance(height, bool) or not isinstance(height, int) or height < 0:
+        return False
+    if not int_magnitude_ok(height):
+        return False
+    try:
+        str(height)
+    except ValueError:
+        return False
+    return True
+
+
 def _classify(timestamp):
-    """Return (has_bitcoin, bitcoin_heights, has_pending) over all attestations in the proof."""
+    """Return (has_bitcoin, bitcoin_heights, has_pending) over all attestations in the proof.
+
+    ``has_bitcoin`` counts every Bitcoin attestation; ``bitcoin_heights`` lists only the heights that
+    :func:`_height_writable` accepts (C700-L1-01), so no caller writes a height that cannot be written."""
     from opentimestamps.core.notary import (  # noqa: PLC0415
         BitcoinBlockHeaderAttestation, PendingAttestation,
     )
-    heights, has_pending = [], False
+    heights, has_bitcoin, has_pending = [], False, False
     for _msg, att in timestamp.all_attestations():
         if isinstance(att, BitcoinBlockHeaderAttestation):
-            heights.append(att.height)
+            has_bitcoin = True
+            if _height_writable(att.height):
+                heights.append(att.height)
         elif isinstance(att, PendingAttestation):
             has_pending = True
-    return (bool(heights), heights, has_pending)
+    return (has_bitcoin, heights, has_pending)
+
+
+def _unwritable_heights(timestamp) -> int:
+    """How many Bitcoin attestations of the proof carry a height :func:`_height_writable` refuses."""
+    from opentimestamps.core.notary import BitcoinBlockHeaderAttestation  # noqa: PLC0415
+    return sum(1 for _msg, att in timestamp.all_attestations()
+               if isinstance(att, BitcoinBlockHeaderAttestation) and not _height_writable(att.height))
 
 
 def _bitcoin_confirmations(timestamp):
@@ -229,8 +264,8 @@ def verify_opentimestamps(proof: bytes, canonical_root: bytes, *, frozen: dict,
         # backdated header). Honest not-ok report; --require-anchor stays unmet (exit 3).
         return {"ok": False, "warn": False, "status": "needs_rp_trust", "needs_rp_trust": True,
                 "frozenEvidence": bool(frozen_headers),
-                "detail": f"OTS proof is upgraded (Bitcoin height {heights}) but confirming it needs a "
-                          "relying-party-supplied Bitcoin block header (--bitcoin-header / policy "
+                "detail": f"OTS proof is upgraded (Bitcoin height {render_safe(heights)}) but confirming "
+                          "it needs a relying-party-supplied Bitcoin block header (--bitcoin-header / policy "
                           "anchors.bitcoin_block_headers). The bundle's own frozen header is producer-"
                           "controlled evidence, not trust; not claiming a pass"}
     # WP-A1.b (adversarial deep audit, 2026-07-16): a proof can carry SEVERAL Bitcoin attestations (independent
@@ -257,6 +292,10 @@ def verify_opentimestamps(proof: bytes, canonical_root: bytes, *, frozen: dict,
     bad_header_heights: list = []
     null_op_heights: list = []
     for att_msg, height, has_hash_op in _bitcoin_confirmations(dtf.timestamp):
+        if not _height_writable(height):
+            # C700-L1-01: a height that cannot be written names no block a relying party can supply a header
+            # for; it is an uncovered branch, and `str(height)` below would raise for it
+            continue
         merkle_root_hex = rp_headers.get(str(height))
         if not merkle_root_hex:
             continue
@@ -312,8 +351,8 @@ def verify_opentimestamps(proof: bytes, canonical_root: bytes, *, frozen: dict,
                           f"{sorted(bad_header_heights)}, and no other covered branch confirmed"}
     return {"ok": False, "warn": False, "status": "upgraded_unverified", "needs_rp_trust": True,
             "frozenEvidence": bool(frozen_headers),
-            "detail": f"OTS proof is upgraded (Bitcoin height {heights}) but the relying party supplied no "
-                      "block header for any attested height; not claiming a pass"}
+            "detail": f"OTS proof is upgraded (Bitcoin height {render_safe(heights)}) but the relying "
+                      "party supplied no block header for any attested height; not claiming a pass"}
 
 
 # ── Calendar transparency (WP-B1) ──────────────────────────────────────────────────────────────────

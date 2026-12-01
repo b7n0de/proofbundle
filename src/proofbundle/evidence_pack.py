@@ -31,7 +31,7 @@ import base64
 from typing import Optional
 
 from .anchors_ots import (OtsProofTooLarge, _calendar_uris_of, _classify, _deserialize_detached,
-                          calendar_operators, verify_opentimestamps)
+                          _unwritable_heights, calendar_operators, verify_opentimestamps)
 from .budget import render_safe
 from .canonical import _abbild_stand, _ein_stand, _plain_for_jcs
 from ._wire_b64 import decode_b64
@@ -267,5 +267,11 @@ def describe_proof(proof: bytes) -> dict:
     cals = _calendar_uris_of(dtf.timestamp)     # the same deserialization, not a second one (229A-01)
     ops = calendar_operators(cals)
     state = "upgraded" if has_bitcoin else ("pending" if has_pending else "empty")
-    return {"state": state, "selfContained": has_bitcoin, "bitcoinHeights": sorted(heights),
-            "provenCalendars": cals, "provenCalendarOperators": ops, "operatorRedundancy": len(ops)}
+    out = {"state": state, "selfContained": has_bitcoin, "bitcoinHeights": sorted(heights),
+           "provenCalendars": cals, "provenCalendarOperators": ops, "operatorRedundancy": len(ops)}
+    # C700-L1-01: `bitcoinHeights` lists only heights that can be written; how many could not stands beside it,
+    # and only when there are any, so the report of an ordinary proof keeps its members
+    unwritable = _unwritable_heights(dtf.timestamp)
+    if unwritable:
+        out["unwritableBitcoinHeights"] = unwritable
+    return out
