@@ -769,18 +769,78 @@ fn wie_python_zeigt(v: &serde_json::Value) -> String {
     py_repr(Some(v))
 }
 
-/// A value as `budget.render_safe` shows it at the top of a refusal, where Python uses it: `_type`
-/// (`_statement_payload.py`) and a trust-pack key's `alg` (`trust_pack.py`). A string goes through
-/// `py_render_str`, which elides it past 256 characters as `reprlib` does; any other value as
-/// `wie_python_zeigt`. Review round 3 of fix class B (7.0.0) measured an `alg` of 300 characters
-/// elided in Python and written in full here; `_type` is the neighbour of the same class.
+/// A value as `budget.render_safe` shows it in a refusal, where Python uses it: `_type`
+/// (`_statement_payload.py`) and a trust-pack key's `alg` (`trust_pack.py`). Review rounds 3 and 4 of
+/// fix class B (7.0.0) measured an `alg` of 300 characters, and then a list of nine entries, shown
+/// whole here and elided in Python; both sides refused. The whole of `render_safe` for the values a
+/// JSON reader yields is mirrored here:
 ///
-/// Named limits beyond those of `wie_python_zeigt`: `render_safe` also elides a list or object wider
-/// than 8 or deeper than 4, an int nested past 64 digits and a rendering past 512 characters, which
-/// this function does not.
+/// - a top-level bool or number as Python writes it (`repr` for a bool, `str` for an int);
+/// - otherwise `_BoundedRepr(...).repr(value)`: `reprlib.Repr` with `maxlevel` 4, `maxlist` and
+///   `maxdict` 8, `maxstring` 256 (`py_render_str`). A list or object at level 0 is `[...]` or
+///   `{...}` (an empty one stays `[]` or `{}`); past 8 entries `...` follows; object keys are sorted,
+///   as `reprlib`'s `_possibly_sorted` sorts them (code-point order, which UTF-8 byte order keeps);
+/// - then `_clip_render`: past 512 characters the first 509 and `...`.
+///
+/// Named limits, unchanged: a float in exponent form (`py_repr`), and an integer outside 64 bits,
+/// which serde_json does not read as an integer. A nested integer of 64 bits has at most 20 digits,
+/// below `maxlong` (64), so it is never elided on either side.
 fn wie_render_safe_zeigt(v: &serde_json::Value) -> String {
+    let roh = match v {
+        serde_json::Value::Bool(_) | serde_json::Value::Number(_) => wie_python_zeigt(v),
+        _ => py_begrenzt(v, 4),
+    };
+    if roh.chars().count() <= 512 {
+        return roh;
+    }
+    let kopf: String = roh.chars().take(509).collect();
+    format!("{kopf}...")
+}
+
+/// `reprlib.Repr.repr1` of `_BoundedRepr` at `level`, for a JSON value (see `wie_render_safe_zeigt`).
+fn py_begrenzt(v: &serde_json::Value, level: i32) -> String {
+    const BREITE: usize = 8;
     match v {
         serde_json::Value::String(s) => py_render_str(s),
+        serde_json::Value::Array(a) => {
+            if level <= 0 && !a.is_empty() {
+                return "[...]".into();
+            }
+            let mut teile: Vec<String> = a
+                .iter()
+                .take(BREITE)
+                .map(|x| py_begrenzt(x, level - 1))
+                .collect();
+            if a.len() > BREITE {
+                teile.push("...".into());
+            }
+            format!("[{}]", teile.join(", "))
+        }
+        serde_json::Value::Object(m) => {
+            if m.is_empty() {
+                return "{}".into();
+            }
+            if level <= 0 {
+                return "{...}".into();
+            }
+            let mut schluessel: Vec<&String> = m.keys().collect();
+            schluessel.sort();
+            let mut teile: Vec<String> = schluessel
+                .iter()
+                .take(BREITE)
+                .map(|k| {
+                    format!(
+                        "{}: {}",
+                        py_render_str(k),
+                        py_begrenzt(&m[k.as_str()], level - 1)
+                    )
+                })
+                .collect();
+            if m.len() > BREITE {
+                teile.push("...".into());
+            }
+            format!("{{{}}}", teile.join(", "))
+        }
         _ => wie_python_zeigt(v),
     }
 }
@@ -6222,6 +6282,41 @@ mod tests {
         ] {
             assert_eq!(wie_render_safe_zeigt(&v), wie_python_zeigt(&v));
         }
+        // review round 4: widths, depth, sorted keys and the 512 cap, each value with the text Python's render_safe
+        // printed for it on 2026-12-01 (Python 3.10.12, the venv of the measurement)
+        for (wert, python) in [
+            (
+                serde_json::json!([0, 1, 2, 3, 4, 5, 6, 7, 8]),
+                "[0, 1, 2, 3, 4, 5, 6, 7, ...]",
+            ),
+            (
+                serde_json::json!({"k0": 0, "k1": 1, "k2": 2, "k3": 3, "k4": 4, "k5": 5, "k6": 6, "k7": 7, "k8": 8}),
+                "{'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, ...}",
+            ),
+            (serde_json::json!([[[[[1]]]]]), "[[[[[...]]]]]"),
+            (
+                serde_json::json!({"a": {"b": {"c": {"d": {"e": 1}}}}}),
+                "{'a': {'b': {'c': {'d': {...}}}}}",
+            ),
+            (serde_json::json!([]), "[]"),
+            (serde_json::json!({}), "{}"),
+            (serde_json::json!([[]]), "[[]]"),
+            (serde_json::json!([{}]), "[{}]"),
+            (
+                serde_json::json!({"b": 1, "a": [true, null]}),
+                "{'a': [True, None], 'b': 1}",
+            ),
+        ] {
+            assert_eq!(wie_render_safe_zeigt(&wert), python, "{wert}");
+        }
+        let breit = wie_render_safe_zeigt(&serde_json::Value::Array(vec![
+            serde_json::json!(
+                "x".repeat(200)
+            );
+            4
+        ]));
+        assert_eq!(breit.chars().count(), 512, "{breit}");
+        assert!(breit.ends_with("xxx..."), "{breit}");
     }
 
     #[test]

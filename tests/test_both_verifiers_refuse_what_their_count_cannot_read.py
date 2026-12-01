@@ -24,6 +24,7 @@ import contextlib
 import hashlib
 import io
 import json
+import random
 import subprocess
 import tempfile
 import unittest
@@ -143,6 +144,49 @@ class TheKeyFormInBothVerifiers(unittest.TestCase):
         code, out = _rust(binary, env)
         self.assertEqual(code, 2, out)
         self.assertEqual(out, f"MALFORMED: {fehler[0]}")
+
+    def test_render_safe_alike_on_generated_values(self):
+        # review round 4 on the fix (P1): render_safe also bounds lists and objects (8 wide, 4 deep) and the whole rendering
+        # (512). Python is the oracle: every generated `alg` must be named in the same words by both verifiers. The values stay
+        # inside the named limits of the Rust mirror (no floats, integers within 64 bits, characters through U+00FF).
+        binary = _pb_verify_rs.binary_or_skip()
+        rnd = random.Random(20261201)
+        knoten = [0]       # at most 100 nodes per value: past the verification budget both sides refuse in other words
+
+        def wert(tiefe):
+            art = rnd.random()
+            knoten[0] += 1
+            if tiefe <= 0 or art < 0.3 or knoten[0] > 100:
+                w = rnd.random()
+                if w < 0.35:
+                    return "".join(rnd.choice("xyzäöß'\"\\\n ") for _ in range(rnd.choice([0, 1, 5, 40, 255, 256, 257, 300])))
+                if w < 0.55:
+                    return rnd.randint(-10 ** 6, 10 ** 6)
+                if w < 0.7:
+                    return rnd.choice([True, False])
+                return None
+            breite = rnd.choice([0, 1, 3, 8, 9, 12])
+            if art < 0.65:
+                return [wert(tiefe - 1) for _ in range(breite)]
+            return {"k%s%d" % (rnd.choice("abcäz"), i): wert(tiefe - 1) for i in range(breite)}
+
+        def neu():
+            knoten[0] = 0
+            return wert(6)
+
+        werte = [list(range(9)), {"k%d" % i: i for i in range(9)}, [[[[[1]]]]], {"a": {"b": {"c": {"d": {"e": 1}}}}},
+                 ["x" * 200] * 4, [], {}, [[]], [{}]] + [neu() for _ in range(60)]
+        gekuerzt = 0
+        for i, alg in enumerate(werte):
+            with self.subTest(i=i, alg=repr(alg)[:80]):
+                env = _envelope({"alg": alg, "publicKey": _D_PUB})
+                py = tp.verify_trust_pack(env, now=_NOW)
+                self.assertIs(py["ok"], False)
+                code, out = _rust(binary, env)
+                self.assertEqual(code, 2, out)
+                self.assertEqual(out, f"MALFORMED: {py['errors'][0]}")
+                gekuerzt += "..." in py["errors"][0]
+        self.assertGreater(gekuerzt, 10)            # the generator reaches the elisions it is written for
 
     def test_a_type_of_300_characters_is_named_alike(self):
         # review round 3 on the fix, the neighbour of the long alg: `_type` is shown through render_safe in Python too
