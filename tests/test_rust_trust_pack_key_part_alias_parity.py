@@ -7,8 +7,11 @@ its threshold there (`OK`, exit 0) while Python refused it, both for two hybrid 
 post-quantum part and for two Ed25519 keys with one `publicKey`.
 
 Each case below goes through both verifiers as the same bytes. A pack Python refuses for a shared part
-must be refused by Rust as malformed (exit 2) with Python's own error text, so both name the same two
-keys; the control pack must pass in both.
+must be refused by Rust as malformed (exit 2) with the first error Python reports, as in
+`test_rust_trust_pack_role_rules_parity.py`; where that is the alias error, both name the same two keys.
+Since the deep gate of 7.0.0 (C700-L2-03) Rust checks the form of every key before the alias rule, so for
+the key of an unknown algorithm both name its `alg` first, and Python still names the shared part after it.
+The control pack must pass in both.
 
 The post-quantum parts are 1952 bytes of fixed filler. The rule compares bytes at the length of their
 algorithm and no ML-DSA signature is made or checked here, so this module needs no ML-DSA build of
@@ -124,7 +127,9 @@ class TestRustTrustPackKeyPartAlias(unittest.TestCase):
                 self.assertTrue(alias[0].startswith(f"keys[{kid!r}] duplicates the key material of "
                                                     f"keys[{first!r}]"), alias[0])
                 self.assertEqual(code, 2, out)
-                self.assertEqual(out, f"MALFORMED: {alias[0]}")
+                self.assertEqual(out, f"MALFORMED: {py['errors'][0]}")
+                if name != "a key of an unknown algorithm names its publicKey":
+                    self.assertEqual(py["errors"][0], alias[0], py["errors"])
 
 
 if __name__ == "__main__":

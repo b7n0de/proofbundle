@@ -143,6 +143,10 @@ def sign_envelope(body: bytes, signer, *, payload_type: str, keyid: Optional[str
 #: The length of the keyid `_default_keyid` writes: "SHA256:" and the 43 characters of an unpadded base64 SHA-256.
 _DEFAULT_KEYID_LENGTH = 50
 
+#: Why an envelope whose signatures hold no entry with a string `sig` is refused (C700-L3-01); the Rust verifier
+#: `pb_verify_rs` writes the same words.
+NO_SIGNATURE_ENTRY = "DSSE envelope.signatures holds no entry with a string sig"
+
 
 def _read_as_the_verifier_reads(payload_type: str, body: bytes, keyid: Optional[str]) -> None:
     """Refuse, before anything is signed, an envelope that `verify_envelope` would refuse for its budget.
@@ -323,6 +327,17 @@ def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: O
         DEFAULT_BUDGET.check("signatures", len(sigs))
     except BudgetExceeded as exc:
         raise BundleFormatError(f"DSSE envelope has too many signatures (fail-closed): {exc}") from exc
+    # A LIST WITHOUT A SIGNATURE IS NO SIGNATURE LIST (deep gate of 7.0.0, finding C700-L3-01, P1). An entry that is
+    # no object, has no `sig`, or whose `sig` is no string is skipped below, and a list of only such entries ended
+    # as "does not verify", exit 1, although no signature was ever checked; DSSE (envelope.md) requires every entry
+    # to carry `sig` as a string. Such a list is refused here, before any signature is checked, as an absent or
+    # empty list is. A list with at least one entry that carries a string `sig` is judged as before, and its
+    # other entries are still skipped. The Rust verifier refuses the same lists with the same words.
+    # THE ORDER STAYS (review of the fix, round 1): a payloadType other than the pinned one is decided above, before
+    # any rule of the signature list, as it was for an empty or absent list; the changelog of 7.0.0 keeps that case
+    # a verification failure (exit 1). Both sides read in this order.
+    if not any(isinstance(entry, dict) and isinstance(entry.get("sig"), str) for entry in sigs):
+        raise BundleFormatError(NO_SIGNATURE_ENTRY)
     msg = pae(ptype, body)
     for entry in sigs:
         if not isinstance(entry, dict):

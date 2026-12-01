@@ -598,6 +598,8 @@ fn grund_der_schwaeche(schwaeche: &str) -> &'static str {
 // S106: Python's wording for the two empty-container cases, so a reason reads the same on both sides.
 const LEERE_SIGNATURLISTE: &str = "DSSE envelope.signatures must be a non-empty list";
 const LEERER_PAYLOADTYPE: &str = "DSSE envelope.payloadType must be a non-empty string";
+// Deep gate of 7.0.0, C700-L3-01: Python `dsse.NO_SIGNATURE_ENTRY`, word for word.
+const KEIN_SIGNATUREINTRAG: &str = "DSSE envelope.signatures holds no entry with a string sig";
 
 // The in-toto Statement payload type every proofbundle receipt/statement is signed under. The
 // relation paths pin it (mirror of Python's payload_type pin in dsse.verify_envelope); the generic
@@ -631,7 +633,7 @@ fn statement_typ_problem(statement: &serde_json::Value) -> Option<String> {
         Some(v) => {
             return Some(format!(
                 "DSSE payload is not an in-toto Statement v1: _type is {}, expected '{INTOTO_STATEMENT_TYPE}'",
-                wie_python_zeigt(v)
+                wie_render_safe_zeigt(v)
             ))
         }
     }
@@ -754,19 +756,93 @@ fn statement_subjekt_problem(statement: &serde_json::Value) -> Option<String> {
     None
 }
 
-/// A value as Python shows it in a refusal: `budget.render_safe` for `_type`, a plain `repr()` for the
-/// payloadType pin. A review lens on PR 282 measured the `_type` refusal of a wrong string in double
-/// quotes here and in single quotes in Python, and the second reading of 2026-10-18 measured `null`
-/// here against `None` there, and an algorithm name with U+0085 raw here and escaped there: both came
-/// from a second, weaker copy of `repr()` beside `py_str_repr`. That copy is gone; strings, lists,
-/// objects, null and the booleans go through `py_repr`.
+/// A value as Python shows it with a plain `repr()`, as for the payloadType pin. A review lens on PR
+/// 282 measured the `_type` refusal of a wrong string in double quotes here and in single quotes in
+/// Python, and the second reading of 2026-10-18 measured `null` here against `None` there, and an
+/// algorithm name with U+0085 raw here and escaped there: both came from a second, weaker copy of
+/// `repr()` beside `py_str_repr`. That copy is gone; strings, lists, objects, null and the booleans go
+/// through `py_repr`.
 ///
 /// Named limits: those of `py_str_repr` (exact through U+00FF, an approximation of `str.isprintable`
-/// above it) and of `py_repr` (a float in exponent form); and `render_safe` elides a string longer
-/// than 256 characters and a list or object wider than 8 or deeper than 4, which a plain `repr()` and
-/// this function do not.
+/// above it) and of `py_repr` (a float in exponent form).
 fn wie_python_zeigt(v: &serde_json::Value) -> String {
     py_repr(Some(v))
+}
+
+/// A value as `budget.render_safe` shows it in a refusal, where Python uses it: `_type`
+/// (`_statement_payload.py`) and a trust-pack key's `alg` (`trust_pack.py`). Review rounds 3 and 4 of
+/// fix class B (7.0.0) measured an `alg` of 300 characters, and then a list of nine entries, shown
+/// whole here and elided in Python; both sides refused. The whole of `render_safe` for the values a
+/// JSON reader yields is mirrored here:
+///
+/// - a top-level bool or number as Python writes it (`repr` for a bool, `str` for an int);
+/// - otherwise `_BoundedRepr(...).repr(value)`: `reprlib.Repr` with `maxlevel` 4, `maxlist` and
+///   `maxdict` 8, `maxstring` 256 (`py_render_str`). A list or object at level 0 is `[...]` or
+///   `{...}` (an empty one stays `[]` or `{}`); past 8 entries `...` follows; object keys are sorted,
+///   as `reprlib`'s `_possibly_sorted` sorts them (code-point order, which UTF-8 byte order keeps);
+/// - then `_clip_render`: past 512 characters the first 509 and `...`.
+///
+/// Named limits, unchanged: a float in exponent form (`py_repr`), and an integer outside 64 bits,
+/// which serde_json does not read as an integer. A nested integer of 64 bits has at most 20 digits,
+/// below `maxlong` (64), so it is never elided on either side.
+fn wie_render_safe_zeigt(v: &serde_json::Value) -> String {
+    let roh = match v {
+        serde_json::Value::Bool(_) | serde_json::Value::Number(_) => wie_python_zeigt(v),
+        _ => py_begrenzt(v, 4),
+    };
+    if roh.chars().count() <= 512 {
+        return roh;
+    }
+    let kopf: String = roh.chars().take(509).collect();
+    format!("{kopf}...")
+}
+
+/// `reprlib.Repr.repr1` of `_BoundedRepr` at `level`, for a JSON value (see `wie_render_safe_zeigt`).
+fn py_begrenzt(v: &serde_json::Value, level: i32) -> String {
+    const BREITE: usize = 8;
+    match v {
+        serde_json::Value::String(s) => py_render_str(s),
+        serde_json::Value::Array(a) => {
+            if level <= 0 && !a.is_empty() {
+                return "[...]".into();
+            }
+            let mut teile: Vec<String> = a
+                .iter()
+                .take(BREITE)
+                .map(|x| py_begrenzt(x, level - 1))
+                .collect();
+            if a.len() > BREITE {
+                teile.push("...".into());
+            }
+            format!("[{}]", teile.join(", "))
+        }
+        serde_json::Value::Object(m) => {
+            if m.is_empty() {
+                return "{}".into();
+            }
+            if level <= 0 {
+                return "{...}".into();
+            }
+            let mut schluessel: Vec<&String> = m.keys().collect();
+            schluessel.sort();
+            let mut teile: Vec<String> = schluessel
+                .iter()
+                .take(BREITE)
+                .map(|k| {
+                    format!(
+                        "{}: {}",
+                        py_render_str(k),
+                        py_begrenzt(&m[k.as_str()], level - 1)
+                    )
+                })
+                .collect();
+            if m.len() > BREITE {
+                teile.push("...".into());
+            }
+            format!("{{{}}}", teile.join(", "))
+        }
+        _ => wie_python_zeigt(v),
+    }
 }
 
 fn verify_dsse(
@@ -874,6 +950,18 @@ fn dsse_bestandteile<'a>(
             sigs.len(),
             BUDGET_SIGNATURES,
         ));
+    }
+    // Deep gate of 7.0.0, C700-L3-01 (P1), mirror of Python `dsse._verify_body`: a list in which no
+    // entry is an object with a string `sig` holds no signature to check, and `signatur_passt` would
+    // skip every entry and answer "does not verify". It is refused here, before the key and before
+    // any signature, as an empty list is. One entry with a string `sig` is enough to be judged. A
+    // payloadType other than the pinned one was decided above (`Ok(None)`), before every rule of the
+    // list, as in Python; that order is kept.
+    if !sigs
+        .iter()
+        .any(|s| s.get("sig").and_then(|v| v.as_str()).is_some())
+    {
+        return Err(KEIN_SIGNATUREINTRAG.to_string());
     }
     Ok(Some((msg, sigs)))
 }
@@ -1439,9 +1527,11 @@ fn alias_teile(kv: &serde_json::Value) -> Vec<Vec<u8>> {
 // never fatal) and surfaced in the printed diagnostic as `skipped_non_ed25519`. It does NOT check
 // `not_expired`, `version_monotone`, `prevVersionDigest` chaining, two-stage rotation authorization, or
 // full predicate-shape validation — those remain Python-only (see CROSS_IMPLEMENTATION_REPORT.md /
-// scripts/rust_parity_gate.py PENDING entries for trust_pack.verify_trust_pack). Two rules of that
-// validation hold here over every key of the pack: the trust-anchor rule for an Ed25519 key and the
-// alias rule (no key part in two keys, KR-01). The rules for the values the count reads hold as well:
+// scripts/rust_parity_gate.py PENDING entries for trust_pack.verify_trust_pack). Three rules of that
+// validation hold here over every key of the pack: the form of the key as far as this count and the
+// alias rule read it (an object with a `publicKey` of its algorithm's length, a known `alg`, the
+// `publicKeyPq` of a hybrid key; C700-L2-03), the trust-anchor rule for an Ed25519 key and the alias
+// rule (no key part in two keys, KR-01). The rules for the values the count reads hold as well:
 // `revoked` is a list of known keyIds, `roles` is an object with a root role, the root role is an
 // object with no field but `keyIds` and `threshold`, it names a non-empty list of known keyIds, and its
 // threshold is an integer from 1 to the number of those keyIds that live keyIds can still meet.
@@ -1485,6 +1575,15 @@ fn verify_trust_pack_threshold(
             BUDGET_SIGNATURES,
         ));
     }
+    // C700-L3-01, the trust-pack neighbour (mirror of Python `verify_trust_pack`): a list without one
+    // entry that carries a string `sig` holds no signature, and the count below would skip it all and
+    // report the threshold unmet. It is malformed, in the words `dsse_bestandteile` uses.
+    if !sigs
+        .iter()
+        .any(|s| s.get("sig").and_then(|v| v.as_str()).is_some())
+    {
+        return Err(KEIN_SIGNATUREINTRAG.to_string());
+    }
     // The pin, in Python's words: Python writes the value with a plain `repr()`, which a string
     // mirrors here within the limits `wie_python_zeigt` names (no elision applies to a plain repr).
     let payload_type = envelope.get("payloadType");
@@ -1527,27 +1626,94 @@ fn verify_trust_pack_threshold(
     // trust and every role's key is an anchor. This slice read only the root role, so a pack with real
     // root signatures and a low-order `decisionMakers` key was `ok=False` in Python and `OK` here.
     // Same bytes, opposite verdicts. The same rule over every key, in Python's words.
+    //
+    // THE FORM OF EVERY KEY, NOT ONLY ITS STRENGTH (deep gate of 7.0.0, C700-L2-03, P1). The scan
+    // skipped a key it could not read: a `publicKey` that is no base64 or not 32 bytes, a key that is
+    // no object, an `alg` that is not one of the three. The count below skips the same key, so a pack
+    // whose root role names such a key met its threshold with the other keys and exited 0, while
+    // Python's `validate_trust_pack_predicate` refused the pack (measured at bba68b11 for a root key
+    // whose `publicKey` is no base64 and for one of 31 bytes). Python's per-key rules for the values
+    // this verifier reads now refuse here too, in Python's words and in Python's order within a key (Python
+    // checks `scheme`, `executorIds` and the allowed fields between `alg` and `publicKey`; with one of those
+    // wrong as well, the two name different first errors, and both refuse):
+    // the key is an object with a non-empty `publicKey` text, its `alg` is one of the three, its
+    // `publicKey` decodes to the length of its algorithm and, at 32 bytes, passes the trust-anchor
+    // rule, and a hybrid key carries a `publicKeyPq` of 1952 bytes. Its other fields (`scheme`,
+    // `executorIds`, fields not allowed) stay Python-only, as the scope above says.
     for (kid, kv) in keys {
-        let alg = kv.get("alg").and_then(|v| v.as_str()).unwrap_or("ed25519");
-        let label = match alg {
-            "ed25519" => "Ed25519",
-            "hybrid-ed25519-mldsa65" => "Ed25519 (hybrid classical leg)",
-            _ => continue,
-        };
-        let Some(pub_b64) = kv.get("publicKey").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        let Ok(roh) = b64_strict(pub_b64) else {
-            continue;
-        };
-        let Ok(arr): Result<[u8; 32], _> = roh.as_slice().try_into() else {
-            continue;
-        };
-        if let Some(schwaeche) = schwaeche_eines_vertrauensankers(&arr) {
+        let k = py_str_repr(kid);
+        let Some(o) = kv.as_object().filter(|o| {
+            o.get("publicKey")
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.is_empty())
+        }) else {
             return Err(format!(
-                "keys['{kid}'].publicKey is a {schwaeche} {label} key \u{2014} {} (fail-closed)",
-                grund_der_schwaeche(schwaeche)
+                "keys[{k}] must be an object with a base64 'publicKey'"
             ));
+        };
+        let alg = match o.get("alg") {
+            None => "ed25519",
+            Some(serde_json::Value::String(s))
+                if TRUST_PACK_SCHLUESSEL_ALGS.contains(&s.as_str()) =>
+            {
+                s.as_str()
+            }
+            Some(v) => {
+                return Err(format!(
+                    "keys[{k}].alg must be one of ('ed25519', 'mldsa65', \
+                     'hybrid-ed25519-mldsa65'), got {}",
+                    wie_render_safe_zeigt(v)
+                ));
+            }
+        };
+        let (laenge, label) = match alg {
+            "mldsa65" => (MLDSA65_SCHLUESSEL_LAENGE, "ML-DSA-65"),
+            "hybrid-ed25519-mldsa65" => (32, "Ed25519 (hybrid classical leg)"),
+            _ => (32, "Ed25519"),
+        };
+        let pub_b64 = o
+            .get("publicKey")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let Ok(roh) = b64_strict(pub_b64) else {
+            return Err(format!("keys[{k}].publicKey is not valid base64"));
+        };
+        if roh.len() != laenge {
+            return Err(format!(
+                "keys[{k}].publicKey must be a {laenge}-byte {label} key (got {})",
+                roh.len()
+            ));
+        }
+        if let Ok(arr) = <[u8; 32]>::try_from(roh.as_slice()) {
+            if let Some(schwaeche) = schwaeche_eines_vertrauensankers(&arr) {
+                // The keyId as Python's `repr` writes it, as every other message here (review round 2
+                // of the fix): `keys["a'b"]`, not `keys['a'b']`.
+                return Err(format!(
+                    "keys[{k}].publicKey is a {schwaeche} {label} key \u{2014} {} (fail-closed)",
+                    grund_der_schwaeche(schwaeche)
+                ));
+            }
+        }
+        if alg == "hybrid-ed25519-mldsa65" {
+            let Some(pq) = o
+                .get("publicKeyPq")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            else {
+                return Err(format!(
+                    "keys[{k}].publicKeyPq is required for alg 'hybrid-ed25519-mldsa65'"
+                ));
+            };
+            let Ok(roh_pq) = b64_strict(pq) else {
+                return Err(format!("keys[{k}].publicKeyPq is not valid base64"));
+            };
+            if roh_pq.len() != MLDSA65_SCHLUESSEL_LAENGE {
+                return Err(format!(
+                    "keys[{k}].publicKeyPq must be a {MLDSA65_SCHLUESSEL_LAENGE}-byte ML-DSA-65 \
+                     key (got {})",
+                    roh_pq.len()
+                ));
+            }
         }
     }
     // KR-01, the alias rule of Python's `validate_trust_pack_predicate`: no part of a key, classical or
@@ -5359,16 +5525,139 @@ mod tests {
     }
 
     #[test]
-    fn ein_unlesbarer_schluessel_nennt_seinen_publickey_wie_6_6_0() {
+    fn ein_unlesbarer_schluessel_wird_mit_pythons_erster_meldung_abgewiesen() {
+        // Until 7.0.0 this pack was refused here by the alias rule, which read the `publicKey` of the
+        // unreadable key `u` as 6.6.0 did. Python's `validate_trust_pack_predicate` names the unknown
+        // `alg` of `u` first and the shared key material after it; since C700-L2-03 the form of every
+        // key is checked here before the alias rule, so this verifier names the same first reason.
         let e = alias_meldung(
             serde_json::json!({"d1": {"publicKey": ed25519_pubkey_b64(1)},
                                "u": {"alg": "rsa4096", "publicKey": ed25519_pubkey_b64(1)}}),
             serde_json::json!([]),
         );
-        assert!(
-            e.starts_with("keys['u'] duplicates the key material of keys['d1']"),
-            "{e}"
+        assert_eq!(
+            e,
+            "keys['u'].alg must be one of ('ed25519', 'mldsa65', 'hybrid-ed25519-mldsa65'), \
+             got 'rsa4096'"
         );
+    }
+
+    // C700-L2-03: a root key the count would read but cannot is a malformed pack, in Python's words,
+    // whether or not the signature list names it; the root key `r` alone would meet no threshold
+    // either way, because its signature is junk.
+    #[test]
+    fn die_form_jedes_schluessels_wird_wie_in_python_geprueft() {
+        let pq = pq_b64(0x55);
+        for (schluessel, erwartet) in [
+            (
+                serde_json::json!({"publicKey": "!!not-base64!!"}),
+                "keys['k'].publicKey is not valid base64".to_string(),
+            ),
+            (
+                serde_json::json!({"publicKey": base64::engine::general_purpose::STANDARD
+                    .encode([1u8; 31])}),
+                "keys['k'].publicKey must be a 32-byte Ed25519 key (got 31)".to_string(),
+            ),
+            (
+                serde_json::json!(ed25519_pubkey_b64(1)),
+                "keys['k'] must be an object with a base64 'publicKey'".to_string(),
+            ),
+            (
+                serde_json::json!({"publicKey": ""}),
+                "keys['k'] must be an object with a base64 'publicKey'".to_string(),
+            ),
+            (
+                serde_json::json!({"alg": null, "publicKey": ed25519_pubkey_b64(1)}),
+                "keys['k'].alg must be one of ('ed25519', 'mldsa65', 'hybrid-ed25519-mldsa65'), \
+                 got None"
+                    .to_string(),
+            ),
+            (
+                serde_json::json!({"alg": "mldsa65", "publicKey": ed25519_pubkey_b64(1)}),
+                "keys['k'].publicKey must be a 1952-byte ML-DSA-65 key (got 32)".to_string(),
+            ),
+            (
+                serde_json::json!({"alg": "hybrid-ed25519-mldsa65",
+                                   "publicKey": ed25519_pubkey_b64(1)}),
+                "keys['k'].publicKeyPq is required for alg 'hybrid-ed25519-mldsa65'".to_string(),
+            ),
+            (
+                serde_json::json!({"alg": "hybrid-ed25519-mldsa65",
+                                   "publicKey": ed25519_pubkey_b64(1), "publicKeyPq": "%%"}),
+                "keys['k'].publicKeyPq is not valid base64".to_string(),
+            ),
+            (
+                serde_json::json!({"alg": "hybrid-ed25519-mldsa65",
+                                   "publicKey": ed25519_pubkey_b64(1),
+                                   "publicKeyPq": ed25519_pubkey_b64(2)}),
+                "keys['k'].publicKeyPq must be a 1952-byte ML-DSA-65 key (got 32)".to_string(),
+            ),
+        ] {
+            let e = verify_trust_pack_threshold(&trust_pack_mit_schluesseln(
+                serde_json::json!({ "k": schluessel }),
+                serde_json::json!([]),
+            ))
+            .expect_err("a pack with an unreadable key was checked");
+            assert_eq!(e, erwartet);
+        }
+        // The control: every form above, written right, is a pack whose rules hold.
+        let r = verify_trust_pack_threshold(&trust_pack_mit_schluesseln(
+            serde_json::json!({"e": {"publicKey": ed25519_pubkey_b64(1)},
+                               "m": {"alg": "mldsa65", "publicKey": pq_b64(0x66)},
+                               "h": hybrid(2, &pq)}),
+            serde_json::json!([]),
+        ))
+        .expect("a pack whose keys are well formed was refused");
+        assert!(!r.0, "a junk signature met the threshold");
+    }
+
+    // C700-L3-01: a signature list in which no entry is an object with a string `sig` is malformed,
+    // on the DSSE path and on the trust-pack path, in Python's words; one such entry is enough to be
+    // judged, and the entries beside it are still skipped.
+    #[test]
+    fn eine_liste_ohne_signatur_ist_keine_signaturliste() {
+        for liste in [
+            serde_json::json!([1]),
+            serde_json::json!([{}]),
+            serde_json::json!([{"sig": 5}]),
+            serde_json::json!([{"sig": null}]),
+            serde_json::json!([{"keyid": "r"}, "AA=="]),
+        ] {
+            let env = serde_json::json!({"payloadType": "application/vnd.test",
+                                         "payload": "e30=", "signatures": liste.clone()});
+            assert_eq!(
+                dsse_bestandteile(&env, None).err().as_deref(),
+                Some(KEIN_SIGNATUREINTRAG),
+                "{liste}"
+            );
+            let mut pack = trust_pack_mit_schluesseln(serde_json::json!({}), serde_json::json!([]));
+            pack["signatures"] = liste.clone();
+            assert_eq!(
+                verify_trust_pack_threshold(&pack).err().as_deref(),
+                Some(KEIN_SIGNATUREINTRAG),
+                "{liste}"
+            );
+        }
+        let env = serde_json::json!({"payloadType": "application/vnd.test", "payload": "e30=",
+                                     "signatures": [1, {"sig": "AA=="}]});
+        assert!(dsse_bestandteile(&env, None).is_ok());
+        // The pin is read before every rule of the list, as in Python: another payloadType is a
+        // verdict (`Ok(None)`) for an empty list and for a list without a signature alike.
+        for liste in [
+            serde_json::json!([]),
+            serde_json::json!([{}]),
+            serde_json::json!([1]),
+        ] {
+            let env = serde_json::json!({"payloadType": "application/vnd.test", "payload": "e30=",
+                                         "signatures": liste});
+            assert!(matches!(
+                dsse_bestandteile(&env, Some("application/other+json")),
+                Ok(None)
+            ));
+        }
+        let mut pack = trust_pack_mit_schluesseln(serde_json::json!({}), serde_json::json!([]));
+        pack["signatures"] = serde_json::json!([1, {"keyid": "r", "sig": "AA=="}]);
+        assert_eq!(verify_trust_pack_threshold(&pack).map(|r| r.0), Ok(false));
     }
 
     #[test]
@@ -5972,6 +6261,62 @@ mod tests {
             wie_python_zeigt(&serde_json::json!(["x", true])),
             "['x', True]"
         );
+    }
+
+    #[test]
+    fn ein_langer_text_wird_wie_render_safe_gekuerzt() {
+        // review round 3 of fix class B: `_type` and `alg` are shown as Python's render_safe shows them
+        let lang = "x".repeat(300);
+        let gezeigt = wie_render_safe_zeigt(&serde_json::json!(lang));
+        assert_eq!(gezeigt, py_render_str(&lang));
+        assert!(gezeigt.contains("..."), "{gezeigt}");
+        assert_eq!(gezeigt.chars().count(), 256, "{gezeigt}");
+        assert_eq!(
+            wie_render_safe_zeigt(&serde_json::json!("ed448")),
+            "'ed448'"
+        );
+        for v in [
+            serde_json::json!(5),
+            serde_json::Value::Null,
+            serde_json::json!(["x", true]),
+        ] {
+            assert_eq!(wie_render_safe_zeigt(&v), wie_python_zeigt(&v));
+        }
+        // review round 4: widths, depth, sorted keys and the 512 cap, each value with the text Python's render_safe
+        // printed for it on 2026-12-01 (Python 3.10.12, the venv of the measurement)
+        for (wert, python) in [
+            (
+                serde_json::json!([0, 1, 2, 3, 4, 5, 6, 7, 8]),
+                "[0, 1, 2, 3, 4, 5, 6, 7, ...]",
+            ),
+            (
+                serde_json::json!({"k0": 0, "k1": 1, "k2": 2, "k3": 3, "k4": 4, "k5": 5, "k6": 6, "k7": 7, "k8": 8}),
+                "{'k0': 0, 'k1': 1, 'k2': 2, 'k3': 3, 'k4': 4, 'k5': 5, 'k6': 6, 'k7': 7, ...}",
+            ),
+            (serde_json::json!([[[[[1]]]]]), "[[[[[...]]]]]"),
+            (
+                serde_json::json!({"a": {"b": {"c": {"d": {"e": 1}}}}}),
+                "{'a': {'b': {'c': {'d': {...}}}}}",
+            ),
+            (serde_json::json!([]), "[]"),
+            (serde_json::json!({}), "{}"),
+            (serde_json::json!([[]]), "[[]]"),
+            (serde_json::json!([{}]), "[{}]"),
+            (
+                serde_json::json!({"b": 1, "a": [true, null]}),
+                "{'a': [True, None], 'b': 1}",
+            ),
+        ] {
+            assert_eq!(wie_render_safe_zeigt(&wert), python, "{wert}");
+        }
+        let breit = wie_render_safe_zeigt(&serde_json::Value::Array(vec![
+            serde_json::json!(
+                "x".repeat(200)
+            );
+            4
+        ]));
+        assert_eq!(breit.chars().count(), 512, "{breit}");
+        assert!(breit.ends_with("xxx..."), "{breit}");
     }
 
     #[test]

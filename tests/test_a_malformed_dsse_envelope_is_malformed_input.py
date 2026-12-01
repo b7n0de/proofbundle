@@ -14,6 +14,10 @@ the same, under all three commands: a payload with a character outside the alpha
 string or is absent, a payloadType that is absent, signatures that are empty, absent, no list or more than
 the budget admits, and an envelope that is no JSON object.
 
+The deep gate of 7.0.0 (finding C700-L3-01, P1) measured one more form at bba68b11: a list in which no entry is an
+object with a string `sig` (`[1]`, `[{}]`, `[{"sig": 5}]`, `[{"sig": null}]`). Every entry was skipped, no signature
+was checked, and the three commands ended with exit 1. Such a list holds no signature and is refused with the others.
+
 THE PROPERTY: an envelope refused before any signature is checked ends with exit 2, prints
 "CRYPTO: NOT_EVALUATED" and no crypto-failure line, and `--json` reports `crypto_ok` null. A signature that
 was checked and does not verify stays a crypto failure (exit 1), and that includes a `sig` in another
@@ -93,6 +97,12 @@ FORMFEHLER = {
     "signatures no list": lambda g: dict(g, signatures=g["signatures"][0]),
     "signatures beyond the budget": lambda g: dict(g, signatures=[g["signatures"][0]] * 513),
     "envelope no JSON object": lambda g: [g],
+    # Deep gate of 7.0.0, C700-L3-01: a list in which no entry is an object with a string `sig` holds no signature.
+    "signatures whose only entry is no object": lambda g: dict(g, signatures=[1]),
+    "signatures whose only entry has no sig": lambda g: dict(g, signatures=[{}]),
+    "signatures whose only sig is a number": lambda g: dict(g, signatures=[{"sig": 5}]),
+    "signatures whose only sig is null": lambda g: dict(g, signatures=[{"sig": None}]),
+    "signatures of a keyid alone and a bare string": lambda g: dict(g, signatures=[{"keyid": "k"}, g["signatures"][0]["sig"]]),
 }
 
 
@@ -158,6 +168,17 @@ def test_control_another_key_is_a_crypto_failure(tmp_path, befehl):
     rc, out, err = _lauf(tmp_path, befehl, BEFEHLE[befehl][1], pub=_FREMD)
     assert rc == 1, (out, err)
     assert "CRYPTO: FAIL" in out
+
+
+@pytest.mark.parametrize("befehl", sorted(BEFEHLE))
+def test_control_one_signature_beside_entries_without_one_is_judged(tmp_path, befehl):
+    # C700-L3-01 refuses a list without any signature; a list with one is judged as before, and the entries
+    # without a string `sig` beside it are skipped, in either order.
+    g = BEFEHLE[befehl][1]
+    for liste in ([1, {}, g["signatures"][0]], [g["signatures"][0], {"sig": None}]):
+        rc, out, err = _lauf(tmp_path, befehl, dict(g, signatures=liste))
+        assert rc == 0, (liste, out, err)
+        assert "CRYPTO: OK" in out
 
 
 @pytest.mark.parametrize("befehl", sorted(BEFEHLE))
