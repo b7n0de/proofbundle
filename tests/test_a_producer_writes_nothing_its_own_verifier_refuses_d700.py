@@ -44,11 +44,15 @@ from proofbundle.evalclaim import build_eval_claim, decode_eval_claim, emit_eval
 
 try:
     import _pb_verify_rs  # tests/_pb_verify_rs.py, the one way to the binary
+    from _lastdeckel import gedeckelt  # LAUF11-L3: a load built from a budget is capped
 except ModuleNotFoundError:  # `python -m unittest tests.<module>` puts the root on sys.path
     from tests import _pb_verify_rs
+    from tests._lastdeckel import gedeckelt
 
-LIMIT = DEFAULT_BUDGET.input_bytes
-MILLION = DEFAULT_BUDGET.string_len
+# Each load built from a budget value is capped by the memory a test may use (LAUF11-L3): a mutant that raises the budget
+# then fails the boundary cases below instead of growing the run.
+LIMIT = gedeckelt(DEFAULT_BUDGET.input_bytes, bytes_je_element=1)
+MILLION = gedeckelt(DEFAULT_BUDGET.string_len, bytes_je_element=1)
 
 
 # C700-L1-02 -----------------------------------------------------------------------------------------------
