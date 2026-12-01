@@ -146,6 +146,16 @@ class AListWithoutASignature(unittest.TestCase):
                     dsse.verify_envelope(dict(env, signatures=liste), pub)
         self.assertIs(dsse.verify_envelope(dict(env, signatures=[1, {}, env["signatures"][0]]), pub), True)
 
+    def test_a_payload_type_other_than_the_pinned_one_is_decided_first_as_before(self):
+        # Review round 1 on the fix: the pin is read before every rule of the signature list, for an empty list as
+        # for a list without a signature; the changelog keeps that case a verification failure.
+        env = _envelope({"publicKey": _D_PUB})
+        pub = _ROOT.public_key().public_bytes_raw()
+        for liste in ([], [{}], [1], env["signatures"]):
+            with self.subTest(liste=liste):
+                self.assertIs(dsse.verify_envelope(dict(env, signatures=liste), pub,
+                                                   payload_type="application/other+json"), False)
+
     def test_both_trust_pack_verifiers_refuse_it_with_the_same_words(self):
         binary = _pb_verify_rs.binary_or_skip()
         for name, liste in _NO_SIGNATURE.items():

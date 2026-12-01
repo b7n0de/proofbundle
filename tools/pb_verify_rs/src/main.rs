@@ -880,7 +880,9 @@ fn dsse_bestandteile<'a>(
     // Deep gate of 7.0.0, C700-L3-01 (P1), mirror of Python `dsse._verify_body`: a list in which no
     // entry is an object with a string `sig` holds no signature to check, and `signatur_passt` would
     // skip every entry and answer "does not verify". It is refused here, before the key and before
-    // any signature, as an empty list is. One entry with a string `sig` is enough to be judged.
+    // any signature, as an empty list is. One entry with a string `sig` is enough to be judged. A
+    // payloadType other than the pinned one was decided above (`Ok(None)`), before every rule of the
+    // list, as in Python; that order is kept.
     if !sigs
         .iter()
         .any(|s| s.get("sig").and_then(|v| v.as_str()).is_some())
@@ -1557,7 +1559,9 @@ fn verify_trust_pack_threshold(
     // whose root role names such a key met its threshold with the other keys and exited 0, while
     // Python's `validate_trust_pack_predicate` refused the pack (measured at bba68b11 for a root key
     // whose `publicKey` is no base64 and for one of 31 bytes). Python's per-key rules for the values
-    // this verifier reads now refuse here too, in Python's words and in Python's order within a key:
+    // this verifier reads now refuse here too, in Python's words and in Python's order within a key (Python
+    // checks `scheme`, `executorIds` and the allowed fields between `alg` and `publicKey`; with one of those
+    // wrong as well, the two name different first errors, and both refuse):
     // the key is an object with a non-empty `publicKey` text, its `alg` is one of the three, its
     // `publicKey` decodes to the length of its algorithm and, at 32 bytes, passes the trust-anchor
     // rule, and a hybrid key carries a `publicKeyPq` of 1952 bytes. Its other fields (`scheme`,
@@ -5561,6 +5565,20 @@ mod tests {
         let env = serde_json::json!({"payloadType": "application/vnd.test", "payload": "e30=",
                                      "signatures": [1, {"sig": "AA=="}]});
         assert!(dsse_bestandteile(&env, None).is_ok());
+        // The pin is read before every rule of the list, as in Python: another payloadType is a
+        // verdict (`Ok(None)`) for an empty list and for a list without a signature alike.
+        for liste in [
+            serde_json::json!([]),
+            serde_json::json!([{}]),
+            serde_json::json!([1]),
+        ] {
+            let env = serde_json::json!({"payloadType": "application/vnd.test", "payload": "e30=",
+                                         "signatures": liste});
+            assert!(matches!(
+                dsse_bestandteile(&env, Some("application/other+json")),
+                Ok(None)
+            ));
+        }
         let mut pack = trust_pack_mit_schluesseln(serde_json::json!({}), serde_json::json!([]));
         pack["signatures"] = serde_json::json!([1, {"keyid": "r", "sig": "AA=="}]);
         assert_eq!(verify_trust_pack_threshold(&pack).map(|r| r.0), Ok(false));

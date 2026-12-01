@@ -333,6 +333,9 @@ def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: O
     # to carry `sig` as a string. Such a list is refused here, before any signature is checked, as an absent or
     # empty list is. A list with at least one entry that carries a string `sig` is judged as before, and its
     # other entries are still skipped. The Rust verifier refuses the same lists with the same words.
+    # THE ORDER STAYS (review of the fix, round 1): a payloadType other than the pinned one is decided above, before
+    # any rule of the signature list, as it was for an empty or absent list; the changelog of 7.0.0 keeps that case
+    # a verification failure (exit 1). Both sides read in this order.
     if not any(isinstance(entry, dict) and isinstance(entry.get("sig"), str) for entry in sigs):
         raise BundleFormatError(NO_SIGNATURE_ENTRY)
     msg = pae(ptype, body)
