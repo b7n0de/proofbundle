@@ -452,7 +452,20 @@ fn jcs_bytes(value: &serde_json::Value) -> Result<Vec<u8>, String> {
              2.2) that the strict parser reads; Python's canonicalize_statement refuses the same value"
         ));
     }
-    serde_jcs::to_vec(value).map_err(|e| format!("JCS canonicalization failed: {e}"))
+    let geschrieben =
+        serde_jcs::to_vec(value).map_err(|e| format!("JCS canonicalization failed: {e}"))?;
+    // The written bytes against the input budget of the strict parser (deep gate D for 7.0.0, finding C700-L1-02),
+    // as Python's canonicalize_statement checks them: an input within the budget can be written longer (a number
+    // `1e15` is written as sixteen digits), and `content-root` gave a root over bytes `strict-parse` refuses. The
+    // verify paths compare these bytes with a payload they read, and read an error as no match, as before.
+    if geschrieben.len() > BUDGET_INPUT_BYTES {
+        return Err(budget_ueberschritten(
+            "input_bytes",
+            geschrieben.len(),
+            BUDGET_INPUT_BYTES,
+        ));
+    }
+    Ok(geschrieben)
 }
 
 /// The I-JSON bound 2^53 - 1 as a double; it is exact in binary64.
