@@ -4,8 +4,8 @@ Finding C700-L3-05 of deep gate D for 7.0.0. The 7.0.0 entry of CHANGELOG.md cou
 form among the signatures that are "checked and does not verify". Measured on main c8fabf2c, `dsse._verify_body`
 runs no Ed25519 check for a `sig` that neither alphabet decodes in its canonical padded form (one without its
 padding, or one that mixes the two alphabets). The strict decoder refuses it and the loop skips it, so an envelope
-whose one signature it is has none that verifies, and the commands end with exit 1. A payloadType other than the
-pinned one is answered before any signature is read, with no check either. Four more places said the same of one
+whose one signature it is has none that verifies, and the commands end with exit 1 when the envelope is otherwise
+readable. A payloadType other than the pinned one is answered before any signature is read, with no check either. Four more places said the same of one
 or both cases, the next entry of the changelog, the docstring of
 tests/test_a_malformed_dsse_envelope_is_malformed_input.py, a comment in
 tests/test_rust_reads_a_malformed_dsse_envelope_as_python_does.py and a comment of the pilot profile in
@@ -16,7 +16,10 @@ wrapping `dsse.verify_ed25519_pinned`, with the verdict beside it, and the `cryp
 reports for the two cases. And the text, at every place above. Each place names both cases. A sentence that names
 one of them says that no signature is checked for it, calls nothing checked, and when it names the `sig` it names
 it as the envelope's one signature, because an envelope with a further signature that verifies still verifies.
-A comment that introduces the cases is judged the same way as a whole.
+It says the envelope is otherwise readable, since one whose payload does not decode is refused before either case
+is reached, and that it is not refused (review round 10 of the class fix, P2). A comment that introduces the cases
+is judged the same way as a whole, except that it may give the verdict as exit 1 or False instead of "not
+refused".
 
 LIMITS, said here. The text part reads the sentences of these five places and no others, and it recognises the
 cases, the scope of one signature and a claim of a check by their wording, so a sentence that says the same in
@@ -164,6 +167,10 @@ def test_with_a_payload_that_does_not_decode_both_cases_are_refused_before_any_c
 # that say no signature is checked.
 CLAIM = re.compile(r"\b(?:is|was|are|were) checked and (?:does|do|did) not verify|\bchecked and failed\b", re.I)
 NO_CHECK = re.compile(r"\bno signature is checked\b", re.I)
+READABLE = re.compile(r"\botherwise readable\b", re.I)
+NOT_REFUSED = re.compile(r"\bnot refused\b", re.I)
+#: Codes only a sentence is held to: a comment gives the verdict as exit 1 or False.
+SENTENCE_ONLY = {"refused"}
 CASE_PATTERNS = {
     "sig": re.compile(r"`sig`|\bsig without its padding\b", re.I),
     "payloadType": re.compile(r"\b(?:another|other) `?payloadType`?|`?payloadType`? other than", re.I),
@@ -218,7 +225,9 @@ def _comment_above(rel: str, anchor: str) -> str:
 def _unit_codes(unit: str) -> "tuple[set, set]":
     """The rules one sentence or comment breaks, as codes, and the cases it names. ``no_check``: it names a case and
     does not say that no signature is checked; ``claim``: it calls a case checked; ``scope``: it names the sig case
-    without the envelope's one signature; ``forms``: it names the sig case without the forms neither alphabet decodes."""
+    without the envelope's one signature; ``forms``: it names the sig case without the forms neither alphabet decodes;
+    ``readable``: it names a case without saying the envelope is otherwise readable; ``refused``: it names a case
+    without saying it is not refused (sentences only, see `SENTENCE_ONLY`)."""
     named = {name for name, pattern in CASE_PATTERNS.items() if pattern.search(unit)}
     codes = set()
     if named:
@@ -230,6 +239,10 @@ def _unit_codes(unit: str) -> "tuple[set, set]":
             codes.add("scope")
         if "sig" in named and not FORMS.search(unit):
             codes.add("forms")
+        if not READABLE.search(unit):
+            codes.add("readable")
+        if not NOT_REFUSED.search(unit):
+            codes.add("refused")
     return codes, named
 
 
@@ -249,7 +262,7 @@ def _sentence_codes(text: str) -> set:
 def _comment_codes(comment: str) -> set:
     """A comment over the cases is judged as a whole: it names both, and that whole follows the sentence rule."""
     codes, named = _unit_codes(comment)
-    return codes | _missing(named)
+    return (codes - SENTENCE_ONLY) | _missing(named)
 
 
 def _sentence_problems(place: str, text: str) -> list:
@@ -310,21 +323,27 @@ def test_control_the_comment_rule_refuses_the_old_wordings(comment):
 #: One wording per rule that keeps every other rule, so that each rule is shown to refuse on its own (review round 2
 #: of the class fix, P2): a rule that is dropped turns exactly its control green.
 ONE_RULE_EACH = {
-    "no_check": "An envelope whose one `sig` neither alphabet decodes with its padding, and another `payloadType`, "
-                "stay exit 1.",
-    "claim": "No signature is checked for another `payloadType`, and an envelope whose one `sig` neither alphabet "
-             "decodes with its padding is checked and does not verify.",
-    "scope": "Two cases stay exit 1 although no signature is checked, a `sig` that neither alphabet decodes with its "
-             "padding and another `payloadType`.",
-    "forms": "Two cases stay exit 1 although no signature is checked: an envelope whose one `sig` is in another "
-             "base64 form, and another `payloadType`.",
-    "missing:sig": "For another `payloadType` no signature is checked.",
-    "missing:payloadType": "For an envelope whose one `sig` neither alphabet decodes with its padding no signature is "
-                           "checked.",
+    "no_check": "In an envelope that is otherwise readable, one whose one `sig` neither alphabet decodes with its "
+                "padding, and another `payloadType`, are not refused and stay exit 1.",
+    "claim": "In an otherwise readable envelope, which is not refused, no signature is checked for another "
+             "`payloadType`, and one whose one `sig` neither alphabet decodes with its padding is checked and does "
+             "not verify.",
+    "scope": "Two cases of an otherwise readable envelope are not refused and stay exit 1 although no signature is "
+             "checked, a `sig` that neither alphabet decodes with its padding and another `payloadType`.",
+    "forms": "Two cases of an otherwise readable envelope are not refused and stay exit 1 although no signature is "
+             "checked: an envelope whose one `sig` is in another base64 form, and another `payloadType`.",
+    "readable": "An envelope whose one `sig` neither alphabet decodes with its padding, and another `payloadType`, "
+                "are not refused and stay exit 1, although no signature is checked in either.",
+    "refused": "In an otherwise readable envelope, one whose one `sig` neither alphabet decodes with its padding and "
+               "another `payloadType` stay exit 1, although no signature is checked in either.",
+    "missing:sig": "For another `payloadType` in an otherwise readable envelope, which is not refused, no signature "
+                   "is checked.",
+    "missing:payloadType": "For an otherwise readable envelope whose one `sig` neither alphabet decodes with its "
+                           "padding, which is not refused, no signature is checked.",
 }
 
 
 @pytest.mark.parametrize("rule", sorted(ONE_RULE_EACH))
 def test_control_each_rule_refuses_on_its_own(rule):
     assert _sentence_codes(ONE_RULE_EACH[rule]) == {rule}
-    assert _comment_codes(ONE_RULE_EACH[rule]) == {rule}
+    assert _comment_codes(ONE_RULE_EACH[rule]) == {rule} - SENTENCE_ONLY
