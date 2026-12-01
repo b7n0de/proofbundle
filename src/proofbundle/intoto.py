@@ -1421,7 +1421,9 @@ def to_eval_result_predicate(claim: dict, *, root_b64: Optional[str] = None,
                              subject_profile: str = "receipt") -> dict:
     """Build the `eval-result/v0.1` predicate (lowerCamelCase, RFC-3339 speaking time fields, salted
     commitments, digests as {alg, value}). Validates the claim and refuses to leak secrets first. Only
-    fields with real data are emitted (no fabricated `signedAt`/`preRegisteredAt`)."""
+    fields with real data are emitted (no fabricated `signedAt`/`preRegisteredAt`). ``subject_profile`` is
+    one of SUBJECT_PROFILES; any other text, the snake_case spellings a verifier reads among them, is
+    BundleFormatError (7.0.0)."""
     # Twice on purpose: first on the plain copy of the claim handed in, so the plaintext guard
     # answers before the claim rule (which would refuse a plaintext key only as an unknown field);
     # then on the claim read back, so the verdict written below is the value in the canonical bytes.
@@ -1443,6 +1445,14 @@ def to_eval_result_predicate(claim: dict, *, root_b64: Optional[str] = None,
     harness = _eigen(harness, wo, "harness")
     anchors = _eigen(anchors, wo, "anchors")
     subject_profile = _eigener_pflichttext(subject_profile, wo, "subject_profile")
+    if subject_profile not in SUBJECT_PROFILES:
+        # THE WRITTEN FORM, as at `resolve_subject` and `to_eval_result_v02_predicate` (`written=True`): this builder
+        # writes a subject profile in the hyphen form of SUBJECT_PROFILES only. A verifier also reads the snake_case
+        # spelling (`_subject_profile_read`), and no producer writes it. Deep gate D for 7.0.0, finding C700-L3-04:
+        # this builder wrote `public_model`, `release_gate` and any other text, `Public-Model` among them, which its
+        # own verifier refuses, while the CHANGELOG said what proofbundle writes is unchanged.
+        raise BundleFormatError(f"{wo}: subject_profile must be one of {', '.join(SUBJECT_PROFILES)}, "
+                                f"got {render_safe(subject_profile)}")
     predicate: dict[str, Any] = {
         "verifier": {"id": VERIFIER_ID},
         "evaluatedAt": claim["timestamp"],
