@@ -373,7 +373,8 @@ def evaluate_public_transparency(
 
     ``consistency_confirmed`` and ``consistency_result`` are a caller's statement about a check made elsewhere.
     Until 6.6.1 either one alone gave PASS; since issue 557 neither does. They are kept so existing calls still
-    run, and they still count where they say no: ``consistency_confirmed=False`` is FAIL, and a typed result
+    run, and they still count where they say no: ``consistency_confirmed=False`` is FAIL, a
+    ``consistency_confirmed`` that is no boolean and not None is FAIL too (C700-L2-05), and a typed result
     that does not validate, does not bind to this checkpoint, does not name the older state of the proof, or
     is not ``confirmed`` is FAIL beside a verified proof too. ``strict_consistency=True`` keeps its meaning:
     a bare ``consistency_confirmed`` without a typed result is refused. Read PUBLIC_TRANSPARENCY — never an
@@ -523,6 +524,12 @@ def evaluate_public_transparency(
         if consistency_confirmed is False:
             befund.append("consistency_confirmed is False: the relying party's own check did not confirm "
                           "consistency")
+        elif consistency_confirmed is not None and consistency_confirmed is not True:
+            # Deep gate of 7.0.0, C700-L2-05: a statement of another form (0, "False", "no", 0.0) was dropped without
+            # a word beside a verified proof, where False is a FAIL; the policy flag of this surface refuses every
+            # value that is no boolean, and so does this statement now.
+            befund.append(f"consistency_confirmed must be True, False or None, got a value of type "
+                          f"{type(consistency_confirmed).__name__} (fail-closed)")
         if consistency_proof is None:
             befund.append(
                 "requireConsistencyProof but no consistency_proof supplied: a consistency_confirmed boolean or a "

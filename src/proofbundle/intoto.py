@@ -1004,26 +1004,47 @@ def _judge_upstream_claim_passed(res: dict) -> dict:
     (docs/upstream/eval-result.md, the `claims` field); only our v0.1 leaves it optional. Measured at 65bd4b7a and
     at 121cd089: `verify_eval_result_dsse` with `expected_predicate_type` set to the upstream URI returned ok True
     for a claim without `passed`, while `proofbundle intoto --verify` refuses that statement (exit 1). Library and
-    CLI are now equally strict about it. A `passed` that is present is judged by the claim rule as before."""
+    CLI are now equally strict about it.
+
+    A VALUE OF THE WRONG FORM IS NO ABSENT VALUE (deep gate of 7.0.0, findings C700-L3-02 and C700-L3-03). Only a
+    claim object without `passed` was refused; a `passed` that is null, "false", 0 or [true], a `claims` that is
+    absent, empty, null, an object or holds only entries that are no objects, and a predicate that is no object all
+    verified ok True, because the claim rule judges our two types only and so judged none of them here. The draft
+    writes `claims` as an array of one or more claim objects and `passed` as a boolean (docs/upstream/eval-result.md,
+    the `claims` field). Each of these is now the first reason, in this order: the predicate, the array, each entry,
+    its `passed`. The other members of the draft are not judged for this type, as before."""
     statement = res.get("statement")
     # The claim rule judges our two types only, so for this type `predicate_claim_ok` arrives as None (not judged);
     # only an earlier refusal (False) keeps its reason first.
     if res.get("predicate_claim_ok") is False or not (
             isinstance(statement, dict) and statement.get("predicateType") == _EVAL_RESULT_UPSTREAM_PREDICATE_TYPE):
         return res
-    predicate = statement.get("predicate", {})
-    claims = predicate.get("claims") if isinstance(predicate, dict) else None
-    if not isinstance(claims, list):
-        return res
-    for i, eintrag in enumerate(claims):
-        if isinstance(eintrag, dict) and "passed" not in eintrag:
-            grund = (f"predicate claims[{i}].passed: is required by the upstream eval-result draft "
-                     f"({_EVAL_RESULT_UPSTREAM_PREDICATE_TYPE}) and absent")
-            res["predicate_claim_ok"] = False
-            res["ok"] = False
-            res["predicate_member_detail"] = grund
-            res["content_root_detail"] = (res["content_root_detail"] + "; " if res["content_root_detail"] else "") + grund
-            break
+    entwurf = f"by the upstream eval-result draft ({_EVAL_RESULT_UPSTREAM_PREDICATE_TYPE})"
+    predicate = statement.get("predicate")
+    grund = ""
+    if not isinstance(predicate, dict):
+        grund = f"predicate: must be an object {entwurf}, got {type(predicate).__name__}"
+    elif not isinstance(predicate.get("claims"), list) or not predicate["claims"]:
+        claims = predicate.get("claims")
+        wert = "absent" if "claims" not in predicate else f"got {type(claims).__name__}" if not isinstance(
+            claims, list) else "got an empty array"
+        grund = f"predicate claims: must be an array of one or more claims {entwurf}, {wert}"
+    else:
+        for i, eintrag in enumerate(predicate["claims"]):
+            if not isinstance(eintrag, dict):
+                grund = f"predicate claims[{i}]: must be an object {entwurf}, got {type(eintrag).__name__}"
+            elif "passed" not in eintrag:
+                grund = f"predicate claims[{i}].passed: is required {entwurf} and absent"
+            elif not isinstance(eintrag["passed"], bool):
+                grund = (f"predicate claims[{i}].passed: must be a boolean {entwurf}, "
+                         f"got {type(eintrag['passed']).__name__}")
+            if grund:
+                break
+    if grund:
+        res["predicate_claim_ok"] = False
+        res["ok"] = False
+        res["predicate_member_detail"] = grund
+        res["content_root_detail"] = (res["content_root_detail"] + "; " if res["content_root_detail"] else "") + grund
     return res
 
 
