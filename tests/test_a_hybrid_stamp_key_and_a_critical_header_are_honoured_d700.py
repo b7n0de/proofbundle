@@ -69,12 +69,20 @@ def _every_stamp(result) -> bool:
     return [c.ok for c in result.checks if c.name == "renewal:every_stamp"] == [True]
 
 
+def _refused_at_a_signature(result) -> bool:
+    """The policy check ran and failed, and it failed at a stamp's signature (review round 2 of the class fix, P2): a
+    negative control that only asked for `not _every_stamp` also passed when the check was missing, and one that broke
+    an older stamp failed at the covered digest of the next."""
+    return ([c.ok for c in result.checks if c.name == "renewal:every_stamp"] == [False]
+            and any(c.name.endswith(":signature") and c.ok is False for c in result.checks))
+
+
 def test_the_finding_ed25519_stamps_do_not_meet_a_hybrid_key():
     pq, pq_pub = _mldsa()
     hybrid = _policy(("hybrid-tsa", {"ed25519": ED_PUB, "mldsa65": pq_pub}))
     res = rn.verify_sequence(_sequence("ed25519", {"ed25519": ED}), DATA, stamp_policy=hybrid)
     assert res.ok is False
-    assert not _every_stamp(res)
+    assert _refused_at_a_signature(res)
     failing = [c for c in res.checks if c.name.endswith(":signature") and c.ok is False]
     assert len(failing) == 2 and "a hybrid key is met only by a hybrid stamp" in failing[0].detail, res.checks
 
@@ -92,21 +100,21 @@ def test_control_a_hybrid_stamp_does_not_meet_a_key_of_one_leg():
     seq = _sequence("hybrid-ed25519-mldsa65", {"ed25519": ED, "mldsa65": pq})
     for parts in ({"ed25519": ED_PUB}, {"mldsa65": pq_pub}):
         res = rn.verify_sequence(seq, DATA, stamp_policy=_policy(("one-leg", parts)))
-        assert res.ok is False and not _every_stamp(res), parts
+        assert res.ok is False and _refused_at_a_signature(res), parts
 
 
 def _with_leg_flipped(seq: list, part: str) -> list:
-    """Every stamp of ``seq`` with one bit of its ``part`` signature flipped, the other leg as signed."""
-    def flip(stamp):
-        pairs = []
-        for name, sig in stamp.signatures:
-            if name == part:
-                raw = bytearray(base64.b64decode(sig))
-                raw[0] ^= 1
-                sig = base64.b64encode(bytes(raw)).decode()
-            pairs.append((name, sig))
-        return dataclasses.replace(stamp, signatures=tuple(pairs))
-    return [[flip(stamp) for stamp in chain] for chain in seq]
+    """``seq`` with one bit of the ``part`` signature of its newest stamp flipped, every other stamp as signed: the
+    covered digests stay intact, so only that signature can fail (review round 2 of the class fix, P2)."""
+    newest = seq[-1][-1]
+    pairs = []
+    for name, sig in newest.signatures:
+        if name == part:
+            raw = bytearray(base64.b64decode(sig))
+            raw[0] ^= 1
+            sig = base64.b64encode(bytes(raw)).decode()
+        pairs.append((name, sig))
+    return [*seq[:-1], [*seq[-1][:-1], dataclasses.replace(newest, signatures=tuple(pairs))]]
 
 
 @pytest.mark.parametrize("part", ["ed25519", "mldsa65"])
@@ -117,7 +125,9 @@ def test_control_a_hybrid_stamp_with_one_leg_broken_does_not_meet_the_hybrid_key
     hybrid = _policy(("hybrid-tsa", {"ed25519": ED_PUB, "mldsa65": pq_pub}))
     seq = _with_leg_flipped(_sequence("hybrid-ed25519-mldsa65", {"ed25519": ED, "mldsa65": pq}), part)
     res = rn.verify_sequence(seq, DATA, stamp_policy=hybrid)
-    assert res.ok is False and not _every_stamp(res), part
+    assert res.ok is False and _refused_at_a_signature(res), part
+    assert [c.name for c in res.checks if c.name.endswith(":signature") and c.ok is False] == \
+        [f"renewal:stamp:c{len(seq) - 1}a{len(seq[-1]) - 1}:signature"], res.checks
 
 
 def test_control_mldsa_stamps_do_not_meet_a_hybrid_key():
@@ -125,7 +135,7 @@ def test_control_mldsa_stamps_do_not_meet_a_hybrid_key():
     pq, pq_pub = _mldsa()
     hybrid = _policy(("hybrid-tsa", {"ed25519": ED_PUB, "mldsa65": pq_pub}))
     res = rn.verify_sequence(_sequence("mldsa65", {"mldsa65": pq}), DATA, stamp_policy=hybrid)
-    assert res.ok is False and not _every_stamp(res)
+    assert res.ok is False and _refused_at_a_signature(res)
 
 
 def test_control_a_policy_that_lists_an_ed25519_key_of_its_own_admits_ed25519_stamps():
