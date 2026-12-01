@@ -129,19 +129,25 @@ def _crit_refusal(header: dict) -> str | None:
     reads crit so in `scitt_ccf._crit_ok` (ADR 0009, Decision 7). Deep gate D for 7.0.0, finding C700-L2-01, measured on
     main c8fabf2c: this reader checked the signature, and reported it true, under a protected header whose crit listed
     the unknown label 99 (present or absent) or was empty. This reader processes label 1 alone, and reads each label
-    as `_header_label` reads it."""
+    as `_header_label` reads it.
+
+    LINEAR IN THE HEADER AND IN CRIT (review round 1 of the class fix, P2): a label is first held to the labels this
+    reader processes, which needs no look into the header, and whether the one processed label is in the header is
+    read once before the loop. The first form looked a label up in the whole header for each entry of crit, so a
+    large header with a long crit cost the product of the two."""
     crit = _header_label(header, 2)
     if crit is _ABSENT:
         return None
     if type(crit) is not list or not crit:
         return "the protected header carries crit (label 2) that is not a non-empty array, so no signature is checked"
+    alg_da = _header_alg(header) is not _ABSENT
     for label in crit:
-        if type(label) not in (int, str) or _header_label(header, label) is _ABSENT:
-            return (f"crit lists {render_safe(label)}, which is not a label of the protected header, so no signature "
-                    "is checked")
-        if not is_member(label, _PROCESSED_LABELS) or type(label) is not int:
+        if type(label) is not int or not is_member(label, _PROCESSED_LABELS):
             return (f"crit lists {render_safe(label)}, which this reader does not process (it processes alg, label 1), "
                     "so no signature is checked")
+        if not alg_da:
+            return (f"crit lists {render_safe(label)}, which is not a label of the protected header, so no signature "
+                    "is checked")
     return None
 
 

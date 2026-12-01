@@ -25,8 +25,11 @@ in this file, as tests/test_scitt_match_reads_the_algorithm_of_the_protected_hea
 """
 from __future__ import annotations
 
+import base64
+import dataclasses
 import hashlib
 import importlib.util
+import time
 from pathlib import Path
 
 import pytest
@@ -92,6 +95,39 @@ def test_control_a_hybrid_stamp_does_not_meet_a_key_of_one_leg():
         assert res.ok is False and not _every_stamp(res), parts
 
 
+def _with_leg_flipped(seq: list, part: str) -> list:
+    """Every stamp of ``seq`` with one bit of its ``part`` signature flipped, the other leg as signed."""
+    def flip(stamp):
+        pairs = []
+        for name, sig in stamp.signatures:
+            if name == part:
+                raw = bytearray(base64.b64decode(sig))
+                raw[0] ^= 1
+                sig = base64.b64encode(bytes(raw)).decode()
+            pairs.append((name, sig))
+        return dataclasses.replace(stamp, signatures=tuple(pairs))
+    return [[flip(stamp) for stamp in chain] for chain in seq]
+
+
+@pytest.mark.parametrize("part", ["ed25519", "mldsa65"])
+def test_control_a_hybrid_stamp_with_one_leg_broken_does_not_meet_the_hybrid_key(part):
+    """Both legs are checked under a hybrid key (review round 1 of the class fix, P2): a bit flipped in either one
+    fails the stamp, so a verifier that dropped one leg of the hybrid check would turn this red."""
+    pq, pq_pub = _mldsa()
+    hybrid = _policy(("hybrid-tsa", {"ed25519": ED_PUB, "mldsa65": pq_pub}))
+    seq = _with_leg_flipped(_sequence("hybrid-ed25519-mldsa65", {"ed25519": ED, "mldsa65": pq}), part)
+    res = rn.verify_sequence(seq, DATA, stamp_policy=hybrid)
+    assert res.ok is False and not _every_stamp(res), part
+
+
+def test_control_mldsa_stamps_do_not_meet_a_hybrid_key():
+    """The finding's other leg: a stamp labelled and signed ML-DSA-65 alone does not meet a hybrid key either."""
+    pq, pq_pub = _mldsa()
+    hybrid = _policy(("hybrid-tsa", {"ed25519": ED_PUB, "mldsa65": pq_pub}))
+    res = rn.verify_sequence(_sequence("mldsa65", {"mldsa65": pq}), DATA, stamp_policy=hybrid)
+    assert res.ok is False and not _every_stamp(res)
+
+
 def test_control_a_policy_that_lists_an_ed25519_key_of_its_own_admits_ed25519_stamps():
     pq, pq_pub = _mldsa()
     both = _policy(("hybrid-tsa", {"ed25519": ED_PUB, "mldsa65": pq_pub}), ("classical-tsa", {"ed25519": ED_PUB}))
@@ -152,10 +188,12 @@ REFUSED = {
     "crit [true]": b"\xa2\x01\x32\x02\x81\xf5",
     "crit [1, 99], 99 present": b"\xa3\x01\x32\x02\x82\x01\x18\x63\x18\x63\x01",
     "crit ['k'], text label present": b"\xa3\x01\x32\x02\x81\x61\x6b\x61\x6b\x01",
+    "crit [1.0], a float is not the label 1": b"\xa2\x01\x32\x02\x81\xf9\x3c\x00",
 }
 ACCEPTED = {
     "no crit": b"\xa1\x01\x32",
     "crit [1], alg is processed": b"\xa2\x01\x32\x02\x81\x01",
+    "a key 2.0 is not crit": b"\xa2\x01\x32\xf9\x40\x00\x81\x18\x63",
 }
 
 
@@ -165,6 +203,28 @@ def test_a_crit_the_reader_does_not_process_turns_the_signature_axis_false(case)
     assert res["match"] == "MATCH"                  # the digest is not the question here
     assert res["signature"] is False, (case, res["reasons"])
     assert any("crit" in r and "no signature is checked" in r for r in res["reasons"]), res["reasons"]
+
+
+def test_crit_is_read_in_time_linear_in_the_header_and_in_crit():
+    """A long crit of the one processed label over a large header (review round 1 of the class fix, P2): the first
+    form looked each entry up in the whole header. Measured as a ratio, so the bound holds on a slow machine too: eight
+    times the entries over an eight times larger header may cost at most 24 times as much. Linear work grows by 8, the
+    product of the first form by 64 (measured: the first form gave 15.3 for a factor of 4, under the old bound of 16,
+    so that bound could not fall)."""
+    from proofbundle import scitt_statement_id as sid  # noqa: PLC0415
+
+    def kosten(n: int) -> float:
+        header = {i: 0 for i in range(3, 3 + n)}
+        header[1] = -19
+        header[2] = [1] * n
+        start = time.perf_counter()
+        assert sid._crit_refusal(header) is None
+        return time.perf_counter() - start
+
+    kosten(200)
+    klein = min(kosten(500) for _ in range(3))
+    gross = min(kosten(4000) for _ in range(3))
+    assert gross < 24 * max(klein, 1e-4), (klein, gross)
 
 
 @pytest.mark.parametrize("case", sorted(ACCEPTED))
