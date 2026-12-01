@@ -295,9 +295,9 @@ def verify_envelope(envelope: dict, public_key: bytes, *, payload_type: Optional
 
 
 def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: Optional[str]) -> bool:
-    """The judgment of `verify_envelope` over the decoded ``body``, reading ``payloadType`` and
-    ``signatures`` from ``envelope``, in the order and with the refusals `verify_envelope` has
-    always had."""
+    """The judgment of `verify_envelope` over ``envelope``, with ``body`` the payload decoded from the same
+    reading, reading ``payloadType`` and ``signatures`` from ``envelope``, in the order and with the refusals
+    `verify_envelope` has always had."""
     from .budget import DEFAULT_BUDGET  # noqa: PLC0415 - local import matches repo convention, avoids any cycle
     ptype = envelope.get("payloadType")
     if not isinstance(ptype, str) or not ptype:
@@ -371,7 +371,7 @@ def _read_once(envelope: Any) -> dict:
 
     Since round 12 `verify_envelope` and `load_payload` read through here as well, so a caller that
     pairs them reads the envelope's stored contents twice and no method of it; `_verify_and_load` is
-    still the one call that returns the verdict with the bytes it judged."""
+    still the one call that returns the verdict together with the payload of the same reading."""
     if not issubclass(type(envelope), dict):
         raise BundleFormatError("DSSE envelope must be a JSON object")
     _within_budget(envelope)
