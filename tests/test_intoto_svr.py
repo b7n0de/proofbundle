@@ -116,7 +116,7 @@ class TestSVRShape(unittest.TestCase):
         with self.assertRaises(BundleFormatError):
             garbage = dict(base, samples={"root_b64": "x", "n": 5, "leaf_alg": "sha256"})
             svr_properties(svr_result_for(garbage), garbage)
-        # prereg only for the document whose sha256 the claim signed (6.7.0); the package checks it itself, and
+        # prereg only for the document whose sha256 the claim signed (7.0.0); the package checks it itself, and
         # svr_properties never earns ANCHOR_VALID (export_svr_dsse verifies the anchors with rp_trust)
         import hashlib  # noqa: PLC0415
         dokument = b"the preregistration"

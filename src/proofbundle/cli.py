@@ -773,7 +773,7 @@ def _evaluate_anchor_requirement(bundle: dict, *, require: str, allow_pending: b
     omitted → an anchor for it fails closed with a clear reason, never a silent pass."""
     from .anchors import _receipt_target_roots, verify_anchors  # noqa: PLC0415
     anchors_list = bundle.get("anchors")
-    # The roots come from the one place that computes them (`anchors._receipt_target_roots`, 6.7.0), which
+    # The roots come from the one place that computes them (`anchors._receipt_target_roots`, 7.0.0), which
     # `intoto.export_svr_dsse(rp_trust=...)` reads too. A root it cannot compute is left out, and an anchor for
     # it then fails closed (adversarial re-audit round 6: the rfc8785 ValueError family included).
     target_roots: dict = _receipt_target_roots(bundle) if anchors_list else {}

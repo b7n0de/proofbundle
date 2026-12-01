@@ -2792,7 +2792,7 @@ fn run_verify_relation(
     };
 
     // An envelope refused before any signature is checked is malformed input (exit 2), as in
-    // `proofbundle decision verify`, `outcome verify` and `relation-statement verify` from 6.7.0 on: a
+    // `proofbundle decision verify`, `outcome verify` and `relation-statement verify` from 7.0.0 on: a
     // payload that does not decode (in neither DSSE alphabet, or without its padding), a payload or
     // payloadType that is absent or no string, a signature list that is empty, absent, no list or
     // over the budget, an envelope that is no object. Python leaves `crypto_ok` None there and ends

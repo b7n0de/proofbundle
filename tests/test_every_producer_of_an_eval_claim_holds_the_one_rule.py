@@ -2884,7 +2884,7 @@ class TestACallerAttestedFlagIsABoolean(_Basis):
                                       f"{type(wert).__name__}", str(ctx.exception))
 
     def test_control_false_is_accepted_and_true_is_refused_since_6_7_0(self):
-        """6.7.0, Owner choice A on OA-e4409dda67: the flags are retired. False attests nothing, as before; True no
+        """7.0.0, Owner choice A on OA-e4409dda67: the flags are retired. False attests nothing, as before; True no
         longer attests on the caller's word and is refused with the argument that replaces it (the package checks
         both properties itself, tests/test_an_svr_property_is_checked_by_the_package.py)."""
         from _svr_binding import bound_svr_result  # type: ignore  # noqa: PLC0415

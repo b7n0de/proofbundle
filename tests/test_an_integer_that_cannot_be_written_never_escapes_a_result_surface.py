@@ -7,7 +7,7 @@ writes an untrusted integer with a plain f-string, ``str()`` or ``repr()`` then 
 package's own type, or the bytes it writes. 6.6.1 closed this for ``verify_bundle``
 (tests/test_verify_bundle_returns_a_verdict_under_the_lowest_int_str_limit.py). A re-reading of that fix found the
 same class at four more surfaces (docs/residual_risk/RESTRISIKO_661.md lines 61 to 66), and by the owner's choice of
-2026-11-22 they are the first item of 6.7.0, as one property over every surface that returns a result.
+2026-11-22 they are the first item of 7.0.0, as one property over every surface that returns a result.
 
 THE PROPERTY. Every base case of tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py, a public
 verdict surface called on a legitimate input built from this package's own emitters and fixtures, is called again
