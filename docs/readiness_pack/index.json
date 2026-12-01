@@ -301,7 +301,7 @@
     "7.0.0": {
       "status": "filled",
       "delivers": [
-        "docs/release_scope/7.0.0.md: six pull requests under In and the preparation pull request; pull request 564 is in the package behind its switch and in no release scope, by owner decision",
+        "docs/release_scope/7.0.0.md: nine pull requests under In and the preparation pull request; pull request 564 is in the package behind its switch and in no release scope, by owner decision",
         "consistency (PR 559): under requireConsistencyProof, CONSISTENCY is PASS only for a consistency proof verified on that call",
         "renewal (PR 560): with a stamp policy, every ArchiveTimeStamp of a sequence is authenticated under its key windows and hash horizons",
         "DSSE (PR 563): an envelope refused before any signature check ends with exit 2 in the Python commands and in pb_verify_rs, and the conformance corpus holds that class for the Python<->Rust differential",
