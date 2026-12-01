@@ -1238,8 +1238,7 @@ def verify_intoto_dsse(envelope: dict, public_key: bytes, *,
     subclass was compared through its own ``__eq__``). The verdict on the envelope never raises.
 
     The envelope is read once, as the plain copy of what it stores (`dsse._read_once`), and the
-    returned statement is parsed from the payload of that one reading, the bytes a signature check runs over
-    where one runs (round 11).
+    returned statement is parsed from the payload of that one reading (round 11).
     An envelope holding a value that is no JSON value is refused, ok=False."""
     from . import dsse  # noqa: PLC0415
     from .errors import ProofBundleError  # noqa: PLC0415
@@ -1250,8 +1249,7 @@ def verify_intoto_dsse(envelope: dict, public_key: bytes, *,
         # never-raise guard; a wide/oversized (BudgetExceeded) / dup-key (BundleFormatError) / malformed
         # untrusted envelope yields a fail-closed verdict, never a raw exception out of this dict-returning
         # verify surface (mirrors decision/outcome/run_ledger).
-        # ONE READING (round 11, L4): `body` is the payload of that one reading (a signature check runs over it
-        # where one runs), read once
+        # ONE READING (round 11, L4): `body` is the payload of that one reading, read once
         # from the plain copy of the envelope. At fa555f13 `verify_envelope` and `load_payload` were two
         # readings of the caller's object, and a dict subclass answering the second read with another
         # payload verified ok=True over a statement nobody signed. The same holds for the two
