@@ -633,7 +633,7 @@ fn statement_typ_problem(statement: &serde_json::Value) -> Option<String> {
         Some(v) => {
             return Some(format!(
                 "DSSE payload is not an in-toto Statement v1: _type is {}, expected '{INTOTO_STATEMENT_TYPE}'",
-                wie_python_zeigt(v)
+                wie_render_safe_zeigt(v)
             ))
         }
     }
@@ -756,19 +756,33 @@ fn statement_subjekt_problem(statement: &serde_json::Value) -> Option<String> {
     None
 }
 
-/// A value as Python shows it in a refusal: `budget.render_safe` for `_type`, a plain `repr()` for the
-/// payloadType pin. A review lens on PR 282 measured the `_type` refusal of a wrong string in double
-/// quotes here and in single quotes in Python, and the second reading of 2026-10-18 measured `null`
-/// here against `None` there, and an algorithm name with U+0085 raw here and escaped there: both came
-/// from a second, weaker copy of `repr()` beside `py_str_repr`. That copy is gone; strings, lists,
-/// objects, null and the booleans go through `py_repr`.
+/// A value as Python shows it with a plain `repr()`, as for the payloadType pin. A review lens on PR
+/// 282 measured the `_type` refusal of a wrong string in double quotes here and in single quotes in
+/// Python, and the second reading of 2026-10-18 measured `null` here against `None` there, and an
+/// algorithm name with U+0085 raw here and escaped there: both came from a second, weaker copy of
+/// `repr()` beside `py_str_repr`. That copy is gone; strings, lists, objects, null and the booleans go
+/// through `py_repr`.
 ///
 /// Named limits: those of `py_str_repr` (exact through U+00FF, an approximation of `str.isprintable`
-/// above it) and of `py_repr` (a float in exponent form); and `render_safe` elides a string longer
-/// than 256 characters and a list or object wider than 8 or deeper than 4, which a plain `repr()` and
-/// this function do not.
+/// above it) and of `py_repr` (a float in exponent form).
 fn wie_python_zeigt(v: &serde_json::Value) -> String {
     py_repr(Some(v))
+}
+
+/// A value as `budget.render_safe` shows it at the top of a refusal, where Python uses it: `_type`
+/// (`_statement_payload.py`) and a trust-pack key's `alg` (`trust_pack.py`). A string goes through
+/// `py_render_str`, which elides it past 256 characters as `reprlib` does; any other value as
+/// `wie_python_zeigt`. Review round 3 of fix class B (7.0.0) measured an `alg` of 300 characters
+/// elided in Python and written in full here; `_type` is the neighbour of the same class.
+///
+/// Named limits beyond those of `wie_python_zeigt`: `render_safe` also elides a list or object wider
+/// than 8 or deeper than 4, an int nested past 64 digits and a rendering past 512 characters, which
+/// this function does not.
+fn wie_render_safe_zeigt(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => py_render_str(s),
+        _ => wie_python_zeigt(v),
+    }
 }
 
 fn verify_dsse(
@@ -1588,7 +1602,7 @@ fn verify_trust_pack_threshold(
                 return Err(format!(
                     "keys[{k}].alg must be one of ('ed25519', 'mldsa65', \
                      'hybrid-ed25519-mldsa65'), got {}",
-                    wie_python_zeigt(v)
+                    wie_render_safe_zeigt(v)
                 ));
             }
         };
@@ -6187,6 +6201,27 @@ mod tests {
             wie_python_zeigt(&serde_json::json!(["x", true])),
             "['x', True]"
         );
+    }
+
+    #[test]
+    fn ein_langer_text_wird_wie_render_safe_gekuerzt() {
+        // review round 3 of fix class B: `_type` and `alg` are shown as Python's render_safe shows them
+        let lang = "x".repeat(300);
+        let gezeigt = wie_render_safe_zeigt(&serde_json::json!(lang));
+        assert_eq!(gezeigt, py_render_str(&lang));
+        assert!(gezeigt.contains("..."), "{gezeigt}");
+        assert_eq!(gezeigt.chars().count(), 256, "{gezeigt}");
+        assert_eq!(
+            wie_render_safe_zeigt(&serde_json::json!("ed448")),
+            "'ed448'"
+        );
+        for v in [
+            serde_json::json!(5),
+            serde_json::Value::Null,
+            serde_json::json!(["x", true]),
+        ] {
+            assert_eq!(wie_render_safe_zeigt(&v), wie_python_zeigt(&v));
+        }
     }
 
     #[test]

@@ -81,6 +81,8 @@ _KEY_FORMS = {
     "a publicKey that is a number": {"publicKey": 5},
     "an alg not one of the three": {"alg": "rsa4096", "publicKey": _D_PUB},
     "an alg that is null": {"alg": None, "publicKey": _D_PUB},
+    # review round 3 on the fix: Python elides a text past 256 characters (render_safe), Rust wrote it in full
+    "an alg that is a text of 300 characters": {"alg": "x" * 300, "publicKey": _D_PUB},
     "an ML-DSA-65 key of 32 bytes": {"alg": "mldsa65", "publicKey": _D_PUB},
     "a hybrid key without publicKeyPq": {"alg": "hybrid-ed25519-mldsa65", "publicKey": _D_PUB},
     "a hybrid key whose publicKeyPq is no base64": {"alg": "hybrid-ed25519-mldsa65", "publicKey": _D_PUB,
@@ -141,6 +143,26 @@ class TheKeyFormInBothVerifiers(unittest.TestCase):
         code, out = _rust(binary, env)
         self.assertEqual(code, 2, out)
         self.assertEqual(out, f"MALFORMED: {fehler[0]}")
+
+    def test_a_type_of_300_characters_is_named_alike(self):
+        # review round 3 on the fix, the neighbour of the long alg: `_type` is shown through render_safe in Python too
+        binary = _pb_verify_rs.binary_or_skip()
+        env = _envelope({"publicKey": _D_PUB})
+        body = json.loads(base64.b64decode(env["payload"]))
+        body["_type"] = "t" * 300
+        roh = tp._rfc8785_bytes(body)
+        env = {"payload": _b64(roh), "payloadType": tp.INTOTO_STATEMENT_PAYLOAD_TYPE,
+               "signatures": [{"keyid": "r", "sig": _b64(_ROOT.sign(dsse.pae(tp.INTOTO_STATEMENT_PAYLOAD_TYPE, roh)))}]}
+        py = tp.verify_trust_pack(env, now=_NOW)
+        self.assertIs(py["ok"], False)
+        self.assertIn("...", py["errors"][0])                    # Python elides the long text
+        code, out = _rust(binary, env)
+        self.assertEqual(code, 2, out)
+        # NAMED, NOT CLOSED HERE (measured 2026-12-01, the same for a short `_type`, so older than this fix): Python puts
+        # "trust pack envelope is malformed or over-limit (fail-closed): " before the statement's own words, Rust does not.
+        # The statement's own words, the rendered `_type` included, are the same on both sides.
+        self.assertTrue(out.startswith("MALFORMED: DSSE payload is not an in-toto Statement v1: _type is "), out)
+        self.assertTrue(py["errors"][0].endswith(out[len("MALFORMED: "):]), (py["errors"][0], out))
 
     def test_control_a_well_formed_key_meets_the_threshold_in_both(self):
         binary = _pb_verify_rs.binary_or_skip()
