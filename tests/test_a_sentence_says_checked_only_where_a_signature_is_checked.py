@@ -20,7 +20,8 @@ A comment that introduces the cases is judged the same way as a whole.
 
 LIMITS, said here. The text part reads the sentences of these five places and no others, and it recognises the
 cases, the scope of one signature and a claim of a check by their wording, so a sentence that says the same in
-other words is not caught. The count part is what keeps the wording honest over time, since a verifier that
+other words is not caught. The scope is found anywhere in the unit: a comment, judged as a whole, meets it with
+"one signature" in another clause than the one naming the sig (review round 3 of the class fix, P2). The count part is what keeps the wording honest over time, since a verifier that
 starts to check such a `sig` changes the count and fails this file. The Rust verifier skips the same entries
 (`signatur_passt` in tools/pb_verify_rs/src/main.rs) and answers another payloadType before the loop
 (`dsse_bestandteile`), read in the source and not counted here.

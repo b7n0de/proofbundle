@@ -15,8 +15,9 @@ standard (RFC 4648 §4) and the URL-safe (§5) alphabet, each with padding, veri
 padding is refused in both, by Python with exit 2 and by Rust with exit 1.
 
 THE PROPERTY: for each form, each command and each base64 form of the payload, Python and Rust end with
-the same exit code; the ten forms end with 2 in both, and the controls (another key, another payloadType,
-a `sig` without its padding) stay a verification failure, 1, in both. `verify-dsse`, the type-agnostic
+the same exit code; the ten forms end with 2 in both, and the controls stay a verification failure, 1, in
+both, another key as well as another payloadType and a `sig` without its padding, which are not refused although
+no signature is checked for them. `verify-dsse`, the type-agnostic
 primitive, agrees with `dsse.verify_envelope` on the four payload forms.
 """
 from __future__ import annotations
