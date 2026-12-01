@@ -148,6 +148,30 @@ def test_control_a_canonical_txid_and_no_txid_keep_their_verdicts(txid, status):
     assert not any("no CCF transaction ID" in e for e in r["errors"]), r["errors"]
 
 
+def _ccf_roh(ccf_v1, *, n=13, m=5):
+    b1 = t557._leaves(m)
+    b2 = b1 + t557._leaves(n - m, b"new")
+    rc, tr = t557._ccf_receipt(b2, m, n, None, ccf_v1_roh=ccf_v1)
+    note, vk = t557._checkpoint(n, t557._ccf_root(b2))
+    return evaluate_public_transparency(note, t557.POLICY, log_vkey=vk,
+                                        consistency_proof=t557._ccf_input(rc, tr, m, t557._ccf_root(b1)))
+
+
+@pytest.mark.parametrize("ccf_v1", [[{"txid": "2.14"}], [{"txid": "2.13"}], "2.13", 13, [], True])
+def test_a_ccf_v1_that_is_no_map_is_refused_beside_a_newer_size(ccf_v1):
+    """Review round 1 of the fix: a ccf.v1 value that is present but no map was read as no txid at all, so a receipt
+    whose header names seqno 14 in a list passed beside a size of 13. Present is present, whatever its form."""
+    r = _ccf_roh(ccf_v1)
+    assert r["statuses"]["CONSISTENCY"] == "FAIL", r
+    assert any("consistency_newer_size_mismatch" in e for e in r["errors"]), r["errors"]
+
+
+def test_control_a_ccf_v1_map_without_txid_and_the_right_map_keep_their_verdicts():
+    """A map without txid names none, as before (no txid read); the right map agrees with the size."""
+    assert _ccf_roh({"other": 1})["statuses"]["CONSISTENCY"] == "PASS"
+    assert _ccf_roh({"txid": "2.13"})["statuses"]["CONSISTENCY"] == "PASS"
+
+
 def test_without_a_newer_size_a_txid_of_another_form_is_not_judged():
     """The rule cross-checks a newer size the caller gives; without one, as in the Rust second verifier's call,
     a txid is not read, in any form."""

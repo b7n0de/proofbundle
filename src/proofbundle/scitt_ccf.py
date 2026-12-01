@@ -929,7 +929,9 @@ def _consistency_sizes(older_size: Any, newer_size: Any, txid: Optional[str], tx
     (deep gate of 7.0.0, C700-L2-02): a txid "2.014", "02.14" or 14 named no tree size, so the
     agreement was skipped as if the header named none, and a receipt whose txid names seqno 14 passed
     beside a newer size of 13. A txid that is present but no "view.seqno" cannot agree with a newer
-    size the caller gives, and is refused with the same status as a txid that disagrees."""
+    size the caller gives, and is refused with the same status as a txid that disagrees. The same holds
+    for a ``ccf.v1`` value that is present but no map (review round 1 of the fix): it names no txid this
+    reader can take, so it counts as present and unreadable, not as absent."""
     header = _txid_tree_size(txid)
     for name, value in (("older_size", older_size), ("newer_size", newer_size)):
         if value is not None and not _is_tree_size(value):
@@ -1500,7 +1502,9 @@ def _verify_consistency(receipt, older_root, older_issuer, rp_trust, older_size,
                     kid_bound_to_key=(_derived_kid(good[0]) == kid) if good else None)
 
     roh_ccf = rc.protected.get("ccf.v1")
-    txid_da = isinstance(roh_ccf, dict) and "txid" in roh_ccf     # C700-L2-02: present, whatever its form
+    # C700-L2-02: a txid is present whatever its form. Its neighbour (review round 1 of the fix): a ccf.v1 value that is
+    # present but no map holds no txid this reader can take, so it is present and unreadable too, not absent.
+    txid_da = "ccf.v1" in rc.protected and (not isinstance(roh_ccf, dict) or "txid" in roh_ccf)
     m, n, source, refusal = _consistency_sizes(older_size, newer_size, v.txid, txid_da)
     checked = m is not None and n is not None and refusal is None
     base.update(older_size=m, newer_size=n, newer_size_source=source)
