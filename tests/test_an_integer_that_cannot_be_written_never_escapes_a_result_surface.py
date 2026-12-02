@@ -1140,10 +1140,16 @@ def _senkt_an_jeder_grenze(aufruf) -> "tuple[int, list[str], set[str]]":
 
 def _in_eigenem_interpreter(funktion: str) -> dict:
     """``funktion()`` of this module in an interpreter of its own, nothing of the suite run before it; its dict read back
-    as JSON. ``-I`` keeps the environment out, and the child searches exactly the ``sys.path`` of this process, so it
-    imports the package this process imported; the caller compares the two."""
-    code = (f"import json, sys; sys.path[:] = {sys.path!r}; import {Path(__file__).stem} as m; "
-            f"print(json.dumps(m.{funktion}()))")
+    as JSON. ``-I`` keeps the environment out. The child searches the folder of the package this process imported first,
+    then the ``sys.path`` of this process, and imports the package before this module, so it imports the package this
+    process imported; the caller compares the two. This module puts the tree's ``src`` first on the path when it is
+    imported, which is not where the package came from when another module imported it before, from an installation
+    (hermetic-cleanroom of pull request 581 at 1c829b0b: the child loaded /tmp/sdisttree/src, the test process the
+    package installed in /tmp/clean)."""
+    import proofbundle
+    ordner = str(Path(proofbundle.__file__).parent.parent)
+    code = (f"import json, sys; sys.path[:] = {[ordner, *sys.path]!r}; import proofbundle; "
+            f"import {Path(__file__).stem} as m; print(json.dumps(m.{funktion}()))")
     schalter = ["-B"] if sys.dont_write_bytecode else []
     if sys.pycache_prefix:
         schalter += ["-X", f"pycache_prefix={sys.pycache_prefix}"]
@@ -1243,7 +1249,8 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
         m = _in_eigenem_interpreter("_zeitschreibung_als_erste_spur")
         self.assertNotEqual(m["pid"], os.getpid(), "the criterion ran in the test process")
         self.assertIs(m["spur_vorher"], False, "a trace was set before the criterion")
-        self.assertEqual(m["paket"], proofbundle.__file__, "the interpreter of its own imported another package")
+        self.assertEqual(os.path.realpath(m["paket"]), os.path.realpath(proofbundle.__file__),
+                         "the interpreter of its own imported another package")
         self.assertEqual(m["verletzt"], [])
 
     def test_CONTROL_the_criterion_fails_on_a_separate_check_in_another_module_of_the_package(self) -> None:
