@@ -8,6 +8,10 @@ _Editorial 2026-07-20: internal gate codename replaced by its external name thro
 
 ## [Unreleased]
 
+### Added
+
+- **An example of an agent record from OpenTelemetry spans, anchored in SCITT.** `examples/otel_scitt_agent_record/` maps an `invoke_agent` span and an `execute_tool` span of the GenAI semantic conventions (pinned at commit `e6658f14c9d9ea0760825f029cb82e7673f48fab`, status Development) and a proofbundle decision receipt for the person's approval onto a signed in-toto record that carries only salted fingerprints (`sha256-salted-v1`), and anchors it with a signed SCITT statement and a receipt from a local test service in the example. Its check reads the anchoring with `proofbundle.scitt_ccf` and ends in PASSED, FAILED or OPEN; without the disclosed spans and salts the state is OPEN. Nothing in `src/` changes, and no exit code, JSON field or verdict of proofbundle changes.
+
 ### Security
 
 - **The Rust dependency audit lists RUSTSEC-2026-0620 and checks why it does not apply.** The advisory, published 2026-11-29, reports wrong scalar multiplications in the AVX-512 backend of curve25519-dalek before 5.1.0, which `tools/pb_verify_rs` carries as 4.1.3 through ed25519-dalek 2.2.0. The upgrade needs ed25519-dalek 3, a major version change. On a stable toolchain curve25519-dalek 4.1.3 does not compile that backend; its module stands under `cfg(nightly)`. The entry in `tools/pb_verify_rs/.cargo/audit.toml` says so with a review date of 2026-12-29. The new step in the `rust-parity` job, `scripts/rust_audit_premise.py`, checks the premise on every run: an exact stable toolchain, no `avx512ifma` symbol in the built crate, the AVX2 symbols present as a counter-check, the lock still below 5.1.0 and the review date not passed. If any of these fails, the job is red even with the entry.
