@@ -30,7 +30,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Optional, cast
 
-from .budget import int_magnitude_ok, int_writable
+from .budget import int_magnitude_ok
 from .budget import render_safe as _rs
 from .canonical import (_abbild_stand, _bytes_von, _draussen, _ein_stand, _feld_von, _folge_von,
                         _zeichen_von)
@@ -83,16 +83,35 @@ def _refuse_giant_int(*values) -> None:
     signed string carries that exposure, not just ``time`` (the one an earlier round guarded); refuse the
     magnitude with a typed error on all of them. The never-raise verify surfaces catch it fail-closed.
 
-    WRITABLE, NOT ONLY WITHIN THE BUDGET (deep gate D for 7.0.0, C700R3-L6-02 and -06): the budget is 8192 bits,
-    up to 2467 digits, and under a limit a host lowered to 640 a time of 701 digits passed this guard and raised the
-    raw ValueError from the f-string of `token()` and of `_ats_content` after all. `budget.int_writable` asks the
-    interpreter's limit as it stands."""
+    THE BUDGET IS NO WRITABILITY BOUND (deep gate D for 7.0.0, C700R3-L6-02 and -06): the budget is 8192 bits, up to
+    2467 digits, and under a limit a host lowered to 640 a time of 701 digits passed this guard and raised the raw
+    ValueError from the f-string of `token()` and of `_ats_content` after all. This guard bounds the size; whether the
+    time can be written is decided where it is written, once, by `_signierter_zeittext`."""
     for v in values:
-        if isinstance(v, int) and not isinstance(v, bool) and not int_writable(v):
+        if isinstance(v, int) and not isinstance(v, bool) and not int_magnitude_ok(v):
             raise ProofBundleError(
                 f"ATS field is an implausibly large integer ({v.bit_length()} bits) — refused before "
-                "rendering the signed bytes (a shortened render would change them; over the integer budget or "
-                "past the int-to-str limit of this interpreter)")
+                "rendering the signed bytes (a shortened render would change them; over the integer budget)")
+
+
+def _signierter_zeittext(time: int) -> str:
+    """The decimal text of an ATS time, written ONCE where the signed bytes are built (7.0.0, codex round 1 at
+    cd4d11a8, P1).
+
+    `_refuse_giant_int` bounds the size by the integer budget, and the budget is no writability bound. The first fix
+    of this round asked a separate check (`budget.int_writable`) before the f-string. Codex round 1 at cd4d11a8 showed
+    that the int-to-str limit is process-wide: lowered by another thread between that answer and the f-string, a time
+    of 701 digits passed the check and raised CPython's raw ValueError out of `token()` and `_ats_content`. The full
+    suite at cd4d11a8 measured the cost of the second conversion: the chain at the integer limit crossed its cost
+    bound. So the conversion that writes the bytes is the only one that decides, and there is one. The caller has required ``type(time) is int`` (`_refuse_malformed_signed_fields`), so this text is
+    exactly what the f-string wrote before; a refusal is this module's typed error, which the never-raise verify
+    surfaces catch fail-closed."""
+    try:
+        return int.__repr__(time)
+    except ValueError as exc:
+        raise ProofBundleError(
+            "ATS time cannot be written as decimal text under the int-to-str limit of this interpreter — refused "
+            "before rendering the signed bytes (a shortened render would change them)") from exc
 
 
 def _refuse_malformed_signed_fields(hash_alg, covered_digest, sig_alg, time) -> None:
@@ -205,7 +224,7 @@ class ArchiveTimeStamp:
         # fix-the-CLASS (Deep-Gate iter9 Linse C): EVERY field folded into the covered token carries the
         # int->str exposure, not only `time`; refuse an implausible magnitude on all of them.
         _refuse_malformed_signed_fields(self.hash_alg, self.covered_digest, self.sig_alg, self.time)
-        base = f"{self.hash_alg}:{self.covered_digest}:{self.time}"
+        base = f"{self.hash_alg}:{self.covered_digest}:{_signierter_zeittext(self.time)}"
         if not self.sig_alg:
             return base
         # a malformed `signatures` (non-iterable container, or entries that are not (str, str) 2-tuples)
@@ -295,7 +314,7 @@ def _ats_content(hash_alg: str, covered_digest: str, time: int, sig_alg: str) ->
     # field interpolated here (sig_alg/hash_alg/covered_digest as a giant int too) has the same int->str
     # exposure. _verify_ats_signature, a never-raise surface, catches this typed refusal fail-closed.
     _refuse_malformed_signed_fields(hash_alg, covered_digest, sig_alg, time)
-    return f"archivetimestamp/v1\n{sig_alg}\n{hash_alg}\n{covered_digest}\n{time}".encode()
+    return f"archivetimestamp/v1\n{sig_alg}\n{hash_alg}\n{covered_digest}\n{_signierter_zeittext(time)}".encode()
 
 
 def _sign_ats_content(content: bytes, sig_alg: str, signers: dict) -> tuple:

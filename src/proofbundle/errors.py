@@ -33,16 +33,23 @@ def _tag_part(h, part) -> None:
     (``_ORIGIN_KEY``) is never serialised, so a token is meaningful only inside THIS process. The token string
     itself may sit in a returned result or ``lineage`` dict (``decision.py``, ``relation.py``); an UNCHANGED
     copy stays authentic in this process, any copy is worthless in another process, and the CLI never emits it
-    (Nachtrag 46g strips ``verified_origin`` from ``--json`` output)."""
+    (Nachtrag 46g strips ``verified_origin`` from ``--json`` output).
+
+    7.0.0 (deep gate D and codex round 1 at cd4d11a8): a part of mark 0x03 whose ``str()`` raises, or whose class
+    names no text as its module, raises :class:`_NichtKodierbar`; stamping then records no token and judging answers
+    False (see :func:`_als_text`). Every text is written with :func:`_utf8`, total for every ``str``."""
     if part is None:
         h.update(b"\x00")
         return
     if isinstance(part, (bytes, bytearray)):
         mark, b = b"\x01", bytes(part)
     elif isinstance(part, str):
-        mark, b = b"\x02", part.encode("utf-8")
+        mark, b = b"\x02", _utf8(part)
     else:
-        tname = (type(part).__module__ + "." + type(part).__qualname__).encode("utf-8")
+        modul = type(part).__module__
+        if type(modul) is not str:   # a class may set any __module__; the qualname is always a str
+            raise _NichtKodierbar(type(part).__qualname__)
+        tname = _utf8(modul + "." + type(part).__qualname__)
         h.update(b"\x03")
         h.update(len(tname).to_bytes(8, "big"))
         h.update(tname)
@@ -55,31 +62,48 @@ def _tag_part(h, part) -> None:
     h.update(b)
 
 
+class _NichtKodierbar(Exception):
+    """A token part this process cannot write: the result holding it is not authenticatable (see :func:`_als_text`).
+    Internal; it never leaves this module."""
+
+
 def _als_text(part) -> bytes:
-    """The content bytes of a token part of mark 0x03 (a type other than None, bytes and str), TOTAL under every
-    int-to-str limit.
+    """The content bytes of a token part of mark 0x03 (a type other than None, bytes and str).
 
     DEEP GATE D FOR 7.0.0, THE CLASS OF C700R3-L6-01, found by the hardened property of 7.0.0
     (tests/test_an_integer_that_cannot_be_written_never_escapes_a_result_surface.py, its walk into dataclasses): a
     `VerificationResult` whose check name, check detail or verified field held an integer of 701 digits made
     ``str(part)`` raise CPython's int-to-str ValueError under the lowest limit, out of ``policy.evaluate_policy`` and
-    ``intoto.svr_properties``, 36 calls over 14 paths, all at this one line. The encoding is promised TOTAL (see
-    :func:`_tag_part`, variant a), and it was total only under the default limit.
+    ``intoto.svr_properties``, 36 calls over 14 paths, all at this one line.
 
     An ``int`` (never a ``bool``) is written in hexadecimal after the letter ``x``: CPython limits no power-of-two
     base, so the same integer gives the same bytes under every limit (a token stamped under one limit verifies under
     another), and hex is exact, so two integers never share a text. The type name before it still separates an
-    ``int`` from an ``int`` subclass and from a ``str``. Every other value is written with ``str()`` as before; only
-    the int-to-str ValueError out of it (a container holding such an integer) takes one fixed text per type, which no
-    real verifier records. Any other exception of ``str()`` propagates as it did."""
+    ``int`` from an ``int`` subclass and from a ``str``, and the base method runs no ``__format__`` of a subclass.
+
+    Every other value is written with ``str()`` as before. When ``str()`` raises, whatever the exception and whatever
+    its text, the part is NOT AUTHENTICATABLE (:class:`_NichtKodierbar`): stamping leaves the result without a token
+    and judging it answers False, so it is refused like a hand-built one, and nothing escapes. The first fix of this
+    round wrote one fixed text per type instead; codex round 1 at cd4d11a8 (P1) showed that two different
+    containers then shared it, so a detail changed from ``[10**700]`` to ``[10**700 + 1]`` after stamping kept its
+    token, and it matched the exception by its message, which any ``__str__`` can imitate. A container holding an
+    integer past the limit can therefore be authentic under one limit and not under a lower one; that direction
+    only refuses, it never accepts a changed state. No real verifier records such a part: its names and details are
+    texts."""
     if isinstance(part, int) and not isinstance(part, bool):
         return b"x" + int.__format__(part, "x").encode("ascii")
     try:
-        return str(part).encode("utf-8")
-    except ValueError as exc:
-        if "integer string conversion" not in str(exc):
-            raise
-        return b"\x00unwritable"
+        text = str(part)
+    except Exception as exc:  # noqa: BLE001 — any refusal to be written makes the part unauthenticatable
+        raise _NichtKodierbar(type(part).__qualname__) from exc
+    return _utf8(text)
+
+
+def _utf8(text: str) -> bytes:
+    """The bytes of a text part, total for every ``str``: a lone surrogate, which ``json.loads`` gives for
+    ``"\\ud800"``, is written with ``surrogatepass`` instead of raising, and that error handler maps each code point
+    to its own bytes, so two texts never share them. The base method runs no ``encode`` of a ``str`` subclass."""
+    return str.encode(text, "utf-8", "surrogatepass")
 
 
 def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[str],
@@ -137,7 +161,7 @@ def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[
     return h.hexdigest()
 
 
-def _origin_token(domain: bytes, parts) -> str:
+def _origin_token(domain: bytes, parts) -> Optional[str]:
     """The same per-process origin token for the DICT-result verify paths (decision, relation, svr), which do
     not return a VerificationResult. ``domain`` is a path tag so a token of one path never validates on another;
     ``parts`` is the captured verified state, each part type-marked (None / bytes / str / other, see
@@ -151,18 +175,25 @@ def _origin_token(domain: bytes, parts) -> str:
     h = hmac.new(_ORIGIN_KEY, digestmod=hashlib.sha256)
     h.update(len(domain).to_bytes(8, "big"))
     h.update(domain)
-    for part in parts:
-        _tag_part(h, part)   # Nachtrag 46e: type-marked (None/bytes/str/other), so bytes and str never collide
+    try:
+        for part in parts:
+            _tag_part(h, part)   # Nachtrag 46e: type-marked (None/bytes/str/other), so bytes and str never collide
+    except _NichtKodierbar:
+        # 7.0.0, codex round 1 at cd4d11a8: a part this process cannot write gets no token, so the result is refused
+        # as a hand-built one would be (see _als_text).
+        return None
     return h.hexdigest()
 
 
 def _origin_authentic(domain: bytes, token, parts) -> bool:
     """True only when ``token`` is the str this process stamped with :func:`_origin_token` over exactly
     ``(domain, parts)``. A dict result carrying no token (hand-built) or one whose captured fields were
-    changed after stamping fails. Not a defence against code that can read ``_ORIGIN_KEY``."""
+    changed after stamping fails, and so does one with a part this process cannot write (see
+    :func:`_als_text`). Not a defence against code that can read ``_ORIGIN_KEY``."""
     if not isinstance(token, str):
         return False
-    return hmac.compare_digest(token, _origin_token(domain, parts))
+    jetzt = _origin_token(domain, parts)
+    return jetzt is not None and hmac.compare_digest(token, jetzt)
 
 
 class ProofBundleError(Exception):
@@ -241,26 +272,34 @@ class VerificationResult:
     def stamp_origin(self) -> None:
         """Record the origin token over the verified state AND the checks currently on this result. Called by
         the verifier exactly once, after the signature, the out-of-payload Merkle root and ALL checks are
-        recorded (Nachtrag 46c: the token covers the checks, so it must be stamped after the last check)."""
-        self.verified_origin = _compute_origin_token(
-            self.verified_signer_pub, self.verified_payload_digest, self.verified_merkle_root, self.checks,
-            inclusion_root=self.verified_inclusion_root, sd_jwt_vc_compact=self.verified_sd_jwt_vc_compact,
-            inclusion_context=self.verified_inclusion_context)
+        recorded (Nachtrag 46c: the token covers the checks, so it must be stamped after the last check). A result
+        with a part this process cannot write gets NO token and is refused like a hand-built one (7.0.0, see
+        :func:`_als_text`); stamping never raises for it."""
+        try:
+            self.verified_origin = _compute_origin_token(
+                self.verified_signer_pub, self.verified_payload_digest, self.verified_merkle_root, self.checks,
+                inclusion_root=self.verified_inclusion_root, sd_jwt_vc_compact=self.verified_sd_jwt_vc_compact,
+                inclusion_context=self.verified_inclusion_context)
+        except _NichtKodierbar:
+            self.verified_origin = None
 
     def origin_authentic(self) -> bool:
         """True only when this result carries a token this process's verifier stamped over exactly the fields
         AND checks it now holds. A hand-built result (no token), one whose verified_* fields were changed, or
-        one whose checks were changed/removed/added after stamping (Nachtrag 46c) fails. Not a defence against
-        code that can read _ORIGIN_KEY (out of scope per the review)."""
+        one whose checks were changed/removed/added after stamping (Nachtrag 46c) fails, and so does one with a
+        part this process cannot write (7.0.0, see :func:`_als_text`). Not a defence against code that can read
+        _ORIGIN_KEY (out of scope per the review)."""
         if not isinstance(self.verified_origin, str):
             return False
-        return hmac.compare_digest(
-            self.verified_origin,
-            _compute_origin_token(self.verified_signer_pub, self.verified_payload_digest,
-                                  self.verified_merkle_root, self.checks,
-                                  inclusion_root=self.verified_inclusion_root,
-                                  sd_jwt_vc_compact=self.verified_sd_jwt_vc_compact,
-                                  inclusion_context=self.verified_inclusion_context))
+        try:
+            jetzt = _compute_origin_token(self.verified_signer_pub, self.verified_payload_digest,
+                                          self.verified_merkle_root, self.checks,
+                                          inclusion_root=self.verified_inclusion_root,
+                                          sd_jwt_vc_compact=self.verified_sd_jwt_vc_compact,
+                                          inclusion_context=self.verified_inclusion_context)
+        except _NichtKodierbar:
+            return False
+        return hmac.compare_digest(self.verified_origin, jetzt)
 
     @property
     def ok(self) -> bool:

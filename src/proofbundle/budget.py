@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from .errors import ProofBundleError
 from .canonical import _ein_stand
 
-__all__ = ["VerificationBudget", "DEFAULT_BUDGET", "BudgetExceeded", "int_magnitude_ok", "int_writable",
+__all__ = ["VerificationBudget", "DEFAULT_BUDGET", "BudgetExceeded", "int_magnitude_ok",
            "render_safe", "render_keys_safe", "render_key_list", "render_text"]
 
 
@@ -242,33 +242,6 @@ def int_magnitude_ok(value, budget: "VerificationBudget | None" = None) -> bool:
     if isinstance(value, bool) or not isinstance(value, int):
         return True
     return value.bit_length() <= (budget or DEFAULT_BUDGET).int_bits
-
-
-@_ein_stand
-def int_writable(value, budget: "VerificationBudget | None" = None) -> bool:
-    """Non-raising: whether ONE untrusted integer is within the integer budget AND can be written as decimal text
-    under the int-to-str limit this interpreter has NOW.
-
-    THE BUDGET IS NO WRITABILITY BOUND (deep gate D for 7.0.0, findings C700R3-L6-01, -02, -03 and -06). 8192 bits
-    are up to 2467 digits, and a host may lower ``sys.set_int_max_str_digits`` down to 640. Four places took
-    `int_magnitude_ok` for "can be written": a 701-digit time passed it and then raised CPython's ValueError out of
-    the signed bytes of `renewal`, and a 663-digit tree size out of the verdict of
-    `public_transparency.evaluate_public_transparency`. Where a text only explains a value, `render_safe` writes it
-    bounded; where the text IS the value (signed bytes, a token a digest covers), it cannot be shortened, and this
-    test is what refuses it before it is written.
-
-    The limit is asked by writing, not by a digit estimate: ``int.__repr__`` is the conversion CPython guards, so
-    its answer is exact for this interpreter and this moment, and the base method runs no ``__repr__`` of a
-    subclass. A non-integer passes (``True``), as in `int_magnitude_ok`: type-checking is the caller's job."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return True
-    if not int_magnitude_ok(value, budget):
-        return False
-    try:
-        int.__repr__(value)
-    except ValueError:
-        return False
-    return True
 
 
 class BudgetExceeded(ProofBundleError):

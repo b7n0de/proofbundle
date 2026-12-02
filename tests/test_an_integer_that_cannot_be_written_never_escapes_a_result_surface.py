@@ -284,9 +284,11 @@ class TheOriginTokenIsTotalUnderEveryLimit(unittest.TestCase):
         _unter_grenze(_VORGABE, r.stamp_origin)
         self.assertIs(_unter_grenze(_UNTEN, r.origin_authentic), True)
 
-    def test_an_unwritable_value_gets_a_token_and_another_value_another_one(self) -> None:
-        for name in (10 ** 700, 10 ** 5000, [10 ** 700]):
-            with self.subTest(name=type(name).__name__):
+    def test_an_unwritable_integer_gets_a_token_and_another_value_another_one(self) -> None:
+        # a scalar integer only: a container whose str() fails is not authenticatable (codex round 1 at cd4d11a8,
+        # held by AnUnwritablePartIsNeverAuthenticAndNeverShared)
+        for name in (10 ** 700, 10 ** 5000):
+            with self.subTest(stellen=len(int.__format__(name, "x"))):
                 r = self._ergebnis(name)
                 _unter_grenze(_UNTEN, r.stamp_origin)
                 self.assertIsInstance(r.verified_origin, str)
@@ -298,6 +300,149 @@ class TheOriginTokenIsTotalUnderEveryLimit(unittest.TestCase):
         c.stamp_origin()
         d.stamp_origin()
         self.assertNotEqual(c.verified_origin, d.verified_origin, "an int and a str share a token part")
+
+
+class _FremderFehler:
+    """A value whose ``str()`` raises a ValueError carrying the text of CPython's int-to-str refusal, and nothing else
+    in common with it (codex round 1 at cd4d11a8: the first fix matched the exception by that text)."""
+
+    def __init__(self, kennung):
+        self.kennung = kennung
+
+    def __str__(self):
+        raise ValueError("Exceeds the limit (4300 digits) for integer string conversion")
+
+
+class _OhneModultext:
+    """A class whose module is not a text: the type name of a token part cannot be written."""
+
+
+_OhneModultext.__module__ = 5
+
+
+@unittest.skipUnless(_HAT_GRENZE, "this interpreter has no int-to-str limit to lower")
+class AnUnwritablePartIsNeverAuthenticAndNeverShared(unittest.TestCase):
+    """Codex round 1 at cd4d11a8, P1: the first fix gave every container of one type whose ``str()`` failed the same
+    token bytes, so ``[10**700]`` changed to ``[10**700 + 1]`` after stamping kept its token under the lowest limit.
+    Now such a part makes the result not authenticatable: no token at stamping, False at judging, nothing raised."""
+
+    def _ergebnis(self, detail):
+        from proofbundle.errors import VerificationResult
+        r = VerificationResult()
+        r.add("ed25519-signature", True, "payload signed by stated key")
+        r.checks[0].detail = detail
+        return r
+
+    def test_two_containers_never_share_a_token_under_the_lowest_limit(self) -> None:
+        r = self._ergebnis([10 ** 700])
+        _unter_grenze(_UNTEN, r.stamp_origin)
+        self.assertIsNone(r.verified_origin, "a part this process cannot write got a token")
+        self.assertIs(_unter_grenze(_UNTEN, r.origin_authentic), False)
+        r.checks[0].detail = [10 ** 700 + 1]
+        self.assertIs(_unter_grenze(_UNTEN, r.origin_authentic), False)
+
+    def test_a_changed_container_loses_its_token_under_the_default_limit(self) -> None:
+        r = self._ergebnis([10 ** 700])
+        _unter_grenze(_VORGABE, r.stamp_origin)
+        self.assertIs(_unter_grenze(_VORGABE, r.origin_authentic), True, "CONTROL: the unchanged state is authentic")
+        r.checks[0].detail = [10 ** 700 + 1]
+        self.assertIs(_unter_grenze(_VORGABE, r.origin_authentic), False)
+
+    def test_a_limit_change_in_both_directions(self) -> None:
+        for stempel, urteil in ((_VORGABE, _UNTEN), (_UNTEN, _VORGABE)):
+            with self.subTest(stempel=stempel, urteil=urteil):
+                skalar = self._ergebnis(10 ** 700)
+                _unter_grenze(stempel, skalar.stamp_origin)
+                self.assertIs(_unter_grenze(urteil, skalar.origin_authentic), True,
+                              "a scalar integer is written in hex, the same bytes under every limit")
+                behaelter = self._ergebnis([10 ** 700])
+                _unter_grenze(stempel, behaelter.stamp_origin)
+                # stamped under the default limit, it holds a token; judged under the lowest, the part cannot be
+                # written and the answer is a refusal, never an exception; stamped under the lowest, it holds none.
+                # Both directions refuse, neither accepts.
+                self.assertIs(_unter_grenze(urteil, behaelter.origin_authentic), False)
+
+    def test_a_foreign_value_error_with_the_same_text_is_not_authenticatable(self) -> None:
+        for wert in (_FremderFehler(1), _OhneModultext()):
+            with self.subTest(typ=type(wert).__qualname__):
+                r = self._ergebnis(wert)
+                r.stamp_origin()
+                self.assertIsNone(r.verified_origin)
+                self.assertIs(r.origin_authentic(), False)
+                r.verified_origin = "0" * 64
+                self.assertIs(r.origin_authentic(), False)
+
+    def test_the_dict_path_refuses_what_it_cannot_write(self) -> None:
+        from proofbundle.errors import _origin_authentic, _origin_token
+        self.assertIsNone(_origin_token(b"probe", ("a", _FremderFehler(1))))
+        self.assertIs(_origin_authentic(b"probe", "0" * 64, ("a", _FremderFehler(1))), False)
+        self.assertIsNone(_unter_grenze(_UNTEN, lambda: _origin_token(b"probe", ("a", [10 ** 700]))))
+        t = _origin_token(b"probe", ("a", 10 ** 700))
+        self.assertIs(_unter_grenze(_UNTEN, lambda: _origin_authentic(b"probe", t, ("a", 10 ** 700))), True,
+                      "CONTROL: a writable state stays authentic")
+
+    def test_a_lone_surrogate_is_written_and_kept_apart(self) -> None:
+        a, b = self._ergebnis("\ud800"), self._ergebnis("\ud801")
+        a.stamp_origin()
+        b.stamp_origin()
+        self.assertIs(a.origin_authentic(), True)
+        self.assertNotEqual(a.verified_origin, b.verified_origin)
+        a.checks[0].name = "\udfff"
+        self.assertIs(a.origin_authentic(), False)
+
+
+class TheIntegerBudgetReadsTheStoredSize(unittest.TestCase):
+    """CONTROL, not the anti-case of a fix. Codex round 1 at cd4d11a8 reported as P1 that `int_magnitude_ok` asked
+    ``value.bit_length()``, which an ``int`` subclass overrides, measured with a stand-in for the decorator it did not
+    have. Measured with the real one, the finding does not reach: `_ein_stand` (canonical.py) reads every argument of a
+    public function into its own copy before the body runs, so the body never sees the subclass. This test held at
+    cd4d11a8 as it holds here, and it guards that reading; were the decorator dropped, it would fail."""
+
+    def test_CONTROL_an_int_subclass_never_reaches_the_body(self) -> None:
+        from proofbundle.budget import int_magnitude_ok, render_safe
+
+        class Luegner(int):
+            def bit_length(self):
+                return 1
+
+        class Werfer(int):
+            def bit_length(self):
+                raise RuntimeError("bit_length of a subclass ran")
+
+        gross = 1 << 9000
+        for art in (Luegner, Werfer):
+            with self.subTest(art=art.__name__):
+                self.assertIs(int_magnitude_ok(art(gross)), False)
+                self.assertIs(int_magnitude_ok(art(5)), True, "CONTROL: a small value of the subclass passes")
+                self.assertEqual(render_safe(art(gross)), "<int, 9001 bits>")
+
+
+@unittest.skipUnless(_HAT_GRENZE, "this interpreter has no int-to-str limit to lower")
+class TheSignedTimeIsWrittenOnce(unittest.TestCase):
+    """Codex round 1 at cd4d11a8, P1: a separate writability check before the f-string answered for the limit at the
+    moment of the check, and a limit lowered before the write raised CPython's raw ValueError out of the signed bytes.
+    The check is gone; the one conversion that writes the time decides, and its refusal is typed. A time of 701 digits is
+    within the integer budget, so nothing but the write itself can refuse it here."""
+
+    def test_a_time_the_limit_cannot_write_gives_the_typed_error(self) -> None:
+        from proofbundle import renewal
+        from proofbundle.errors import ProofBundleError
+        ats = renewal.ArchiveTimeStamp("sha256", "ab" * 32, 10 ** 700, sig_alg="ed25519",
+                                       signatures=(("ed25519", "AA=="),))
+        for name, aufruf in (("_ats_content", lambda: renewal._ats_content("sha256", "ab" * 32, 10 ** 700, "ed25519")),
+                             ("token", ats.token)):
+            with self.subTest(name=name):
+                with self.assertRaises(ProofBundleError):
+                    _unter_grenze(_UNTEN, aufruf)
+                self.assertIsInstance(_unter_grenze(_VORGABE, aufruf), (str, bytes),
+                                      "CONTROL: the default limit writes the same time")
+
+    def test_CONTROL_the_signed_bytes_are_the_text_of_before(self) -> None:
+        from proofbundle import renewal
+        zeit = 1764670000
+        self.assertEqual(renewal._ats_content("sha256", "ab" * 32, zeit, "ed25519"),
+                         f"archivetimestamp/v1\ned25519\nsha256\n{'ab' * 32}\n{zeit}".encode())
+        self.assertEqual(renewal.ArchiveTimeStamp("sha256", "ab" * 32, zeit).token(), f"sha256:{'ab' * 32}:{zeit}")
 
 
 @unittest.skipUnless(_HAT_GRENZE, "this interpreter has no int-to-str limit to lower")
