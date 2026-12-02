@@ -46,6 +46,8 @@ import dataclasses
 import functools
 import hashlib
 import json
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -1050,6 +1052,28 @@ def _im_paket(frame) -> bool:
     return name == "proofbundle" or name.startswith("proofbundle.")
 
 
+def _opcode_spur_einschalten() -> None:
+    """Lets the next `sys.settrace` session deliver opcode events. CPython 3.12 decides when a session starts whether
+    opcode events are delivered at all, from a flag of the interpreter that the first assignment of ``f_trace_opcodes``
+    sets, so the first traced session of a process saw none (measured under 3.12.15: the first test of this class in a
+    process passed 0 boundaries of `_ats_content`, a later one all of them). One throwaway session sets the flag, as the
+    first scan did until now; nothing else of it remains."""
+    def spur(frame, event, arg):
+        frame.f_trace = spur
+        frame.f_trace_opcodes = True
+        return spur
+
+    def leer() -> None:
+        return None
+
+    alte_spur = sys.gettrace()
+    sys.settrace(spur)
+    try:
+        leer()
+    finally:
+        sys.settrace(alte_spur)
+
+
 def _senkt_an_jeder_grenze(aufruf) -> "tuple[int, list[str], set[str]]":
     """Runs ``aufruf`` once for every opcode boundary k of the frames of EVERY module of this package: the int-to-str
     limit stays at the default up to boundary k and drops to the lowest there, in each run at the next boundary, until a
@@ -1062,11 +1086,14 @@ def _senkt_an_jeder_grenze(aufruf) -> "tuple[int, list[str], set[str]]":
     control (codex round 5 at 48667727, P1 finding 4: the control traced the test module as well, so a check and a write
     that moved together into another module of the package were not scanned by the test): every module whose name is
     ``proofbundle`` or starts with ``proofbundle.``. After the drop the scan stops tracing; measured 202 boundaries for
-    `_ats_content` and 475 for `ArchiveTimeStamp.token`."""
+    `_ats_content` and 475 for `ArchiveTimeStamp.token`. CI of pull request 581 at 9a76c32c, test (3.12, 6), (3.13, 6)
+    and (3.14, 6): the scan passed 0 boundaries of `_ats_content` there; see `_opcode_spur_einschalten` and the order of
+    the two assignments below."""
     from proofbundle.errors import ProofBundleError
     roh: "list[str]" = []
     arten: "set[str]" = set()
     k = 0
+    _opcode_spur_einschalten()
     while True:
         stand = {"n": 0, "gesenkt": False}
 
@@ -1083,6 +1110,11 @@ def _senkt_an_jeder_grenze(aufruf) -> "tuple[int, list[str], set[str]]":
 
         def global_(frame, event, arg):
             if not stand["gesenkt"] and _im_paket(frame):
+                # f_trace first: from CPython 3.13 assigning f_trace_opcodes switches the opcode events of a frame on only
+                # when the frame has its trace function already, and the one returned here is set after the return
+                # (measured under 3.13.16 and 3.14.8 with the other order: 0 boundaries of `_ats_content` in every test
+                # of this class that scans it)
+                frame.f_trace = lokal
                 frame.f_trace_opcodes = True
                 return lokal
             return None
@@ -1104,6 +1136,32 @@ def _senkt_an_jeder_grenze(aufruf) -> "tuple[int, list[str], set[str]]":
         if not stand["gesenkt"]:
             return k, roh, arten
         k += 1
+
+
+def _in_eigenem_interpreter(funktion: str) -> dict:
+    """``funktion()`` of this module in an interpreter of its own, nothing of the suite run before it; its dict read back
+    as JSON. ``-I`` keeps the environment out, and the child searches exactly the ``sys.path`` of this process, so it
+    imports the package this process imported; the caller compares the two."""
+    code = (f"import json, sys; sys.path[:] = {sys.path!r}; import {Path(__file__).stem} as m; "
+            f"print(json.dumps(m.{funktion}()))")
+    schalter = ["-B"] if sys.dont_write_bytecode else []
+    if sys.pycache_prefix:
+        schalter += ["-X", f"pycache_prefix={sys.pycache_prefix}"]
+    lauf = subprocess.run([sys.executable, "-I", *schalter, "-c", code], cwd=REPO, capture_output=True, text=True,
+                          timeout=600, check=False)
+    if lauf.returncode != 0:
+        raise AssertionError((lauf.stdout + lauf.stderr)[-3000:])
+    return json.loads(lauf.stdout.strip().splitlines()[-1])
+
+
+def _zeitschreibung_als_erste_spur() -> dict:
+    """The criterion of `TheSignedTimeIsWrittenOnce`, meant for an interpreter of its own (`_in_eigenem_interpreter`),
+    where its scans are the first traces: its process id, whether a trace was set before it, the package it imported, and
+    what violates the criterion."""
+    import proofbundle
+    vorher = sys.gettrace() is not None
+    return {"pid": os.getpid(), "spur_vorher": vorher, "paket": proofbundle.__file__,
+            "verletzt": TheSignedTimeIsWrittenOnce._verletzungen_der_zeitschreibung()}
 
 
 @unittest.skipUnless(_HAT_GRENZE, "this interpreter has no int-to-str limit to lower")
@@ -1174,6 +1232,19 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
         (`_senkt_an_jeder_grenze`): every run ends in a result or the typed error, never in CPython's raw ValueError,
         and both endings occur, so the drop came before the write and after it."""
         self.assertEqual(self._verletzungen_der_zeitschreibung(), [])
+
+    def test_the_criterion_holds_as_the_first_trace_of_an_interpreter(self) -> None:
+        """CI of pull request 581 at 9a76c32c, test (3.12, 6), (3.13, 6) and (3.14, 6): the scan passed 0 boundaries of
+        `_ats_content`. Under 3.12 the first traced session of a process delivered no opcode events, so where a test of
+        this class ran in the suite decided it; from 3.13 the order of the two assignments in the scan switched them off
+        (`_senkt_an_jeder_grenze`). Here the same criterion runs in an interpreter of its own, as its first trace, on
+        the package this process imported."""
+        import proofbundle
+        m = _in_eigenem_interpreter("_zeitschreibung_als_erste_spur")
+        self.assertNotEqual(m["pid"], os.getpid(), "the criterion ran in the test process")
+        self.assertIs(m["spur_vorher"], False, "a trace was set before the criterion")
+        self.assertEqual(m["paket"], proofbundle.__file__, "the interpreter of its own imported another package")
+        self.assertEqual(m["verletzt"], [])
 
     def test_CONTROL_the_criterion_fails_on_a_separate_check_in_another_module_of_the_package(self) -> None:
         """Codex rounds 4 and 5 at c75e1169 and 48667727, P1 finding 4: the variant the test above must catch, as the lens
