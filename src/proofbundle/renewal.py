@@ -90,7 +90,7 @@ def _refuse_giant_int(*values) -> None:
     for v in values:
         if isinstance(v, int) and not isinstance(v, bool) and not int_magnitude_ok(v):
             raise ProofBundleError(
-                f"ATS field is an implausibly large integer ({v.bit_length()} bits) — refused before "
+                f"ATS field is an implausibly large integer ({int.bit_length(v)} bits) — refused before "
                 "rendering the signed bytes (a shortened render would change them; over the integer budget)")
 
 

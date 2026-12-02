@@ -157,7 +157,7 @@ def _grundfaelle_der_klasse() -> "list":
     own producers, and each must answer the same twice, as part two asks of its base cases."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    from proofbundle import checkpoint as cp, merkle, renewal as rn
+    from proofbundle import checkpoint as cp, merkle, relation as rel, renewal as rn
     from proofbundle.evalclaim import build_eval_claim
     from proofbundle.public_transparency import ConsistencyProof, evaluate_public_transparency
 
@@ -171,6 +171,11 @@ def _grundfaelle_der_klasse() -> "list":
     signiert = {"sig_alg": "ed25519", "signers": {"ed25519": t}}
     folge = rn.build_initial_sequence(["ab" * 32], hash_alg="sha256", time=10, **signiert)
     wurzel = base64.b64encode(hashlib.sha256(b"samples").digest()).decode()
+    # codex round 3 at 7a4148cc: the lineage path of relation.py, which the walk did not reach, as a base case of its own
+    linie = {"lineage": "VERIFIED", "errors": [], "supersededByAttached": None,
+             "edges": [{"relation": "supersedes", "targetDigest": "ab" * 32, "resolution": "VERIFIED", "errors": [],
+                        "verified_under": "a2V5"}]}
+    rel._stamp_lineage_origin(linie, "a2V5", None)
     roh = [
         ("public_transparency.evaluate_public_transparency", evaluate_public_transparency,
          {"signed_note": note, "policy": {"requireSignedCheckpoint": True, "requireConsistencyProof": True},
@@ -186,6 +191,8 @@ def _grundfaelle_der_klasse() -> "list":
           "n": 5, "model_id": "m", "dataset_id": "d", "issuer": "", "timestamp": "2026-07-11T00:00:00Z",
           "samples": {"root_b64": wurzel, "n": 5, "leaf_alg": "sha256-rfc6962-sdjwt-v1"},
           "model_salt": b"\x01" * 16, "dataset_salt": b"\x02" * 16}),
+        ("relation._lineage_signer_bound", rel._lineage_signer_bound,
+         {"lineage_result": linie, "successor_key_b64": "a2V5", "superseded": None}),
     ]
     faelle = []
     for name, fn, argumente in roh:
@@ -498,6 +505,154 @@ class OnlySupportedValuesAreEncodedByTheirStoredValue(unittest.TestCase):
         self.assertIsNone(r.verified_origin, "an earlier token stayed on a state that is not encoded")
 
 
+class _FalscherInt(int):
+    """An int subclass that names itself ``builtins.int`` (codex round 3 at 7a4148cc)."""
+
+
+_FalscherInt.__module__ = "builtins"
+_FalscherInt.__qualname__ = "int"
+
+
+class _GleicherText:
+    def __str__(self):
+        return "VERIFIED"
+
+    __repr__ = __str__
+
+
+class EveryStoredValueKeepsItsOwnToken(unittest.TestCase):
+    """Codex round 3 at 7a4148cc, P1 findings 1 to 4 and the P2: NaN payloads shared ``float.__repr__``; a scalar
+    subclass could name itself ``builtins.int``; the lineage bound a digest over ``json.dumps(default=str)`` and
+    ``repr``, which collided and raised; the refusal of a giant time asked ``v.bit_length()``; and the domain of the dict
+    token lay outside its boundary."""
+
+    def _ergebnis(self, detail):
+        from proofbundle.errors import VerificationResult
+        r = VerificationResult()
+        r.add("ed25519-signature", True, "payload signed by stated key")
+        r.checks[0].detail = detail
+        return r
+
+    def test_every_nan_payload_and_sign_keeps_its_own_token(self) -> None:
+        import struct
+        nan = [struct.unpack(">d", bytes.fromhex(h))[0] for h in ("7ff8000000000001", "7ff8000000000002", "fff8000000000001")]
+        r = self._ergebnis([nan[0], 0.0])
+        r.stamp_origin()
+        self.assertIs(r.origin_authentic(), True, "CONTROL: the unchanged state is authentic")
+        for anders in ([nan[1], 0.0], [nan[2], 0.0], [nan[0], -0.0]):
+            with self.subTest(anders=struct.pack(">d", anders[0]).hex() + "/" + repr(anders[1])):
+                r.checks[0].detail = anders
+                self.assertIs(r.origin_authentic(), False)
+
+    def test_a_scalar_subclass_is_not_encoded_even_under_the_name_of_int(self) -> None:
+        r = self._ergebnis(5)
+        r.stamp_origin()
+        self.assertIs(r.origin_authentic(), True, "CONTROL: the unchanged state is authentic")
+        for anders in (_FalscherInt(5), type("F", (float,), {})(5.0)):
+            with self.subTest(typ=type(anders).__qualname__):
+                r.checks[0].detail = anders
+                self.assertIs(r.origin_authentic(), False)
+                s = self._ergebnis(anders)
+                s.stamp_origin()
+                self.assertIsNone(s.verified_origin)
+
+    def _linie(self, kante_resolution="VERIFIED"):
+        return {"lineage": "VERIFIED", "errors": [], "supersededByAttached": None,
+                "edges": [{"relation": "supersedes", "targetDigest": "ab" * 32, "resolution": kante_resolution,
+                           "errors": [], "verified_under": "a2V5"}]}
+
+    def test_the_lineage_binds_its_edges_by_their_stored_value(self) -> None:
+        from proofbundle import relation as rel
+        linie = self._linie()
+        rel._stamp_lineage_origin(linie, "a2V5", None)
+        self.assertIs(rel._lineage_signer_bound(linie, "a2V5", None), True, "CONTROL: genuine edges are bound")
+        linie["edges"][0]["resolution"] = _GleicherText()
+        self.assertIs(rel._lineage_signer_bound(linie, "a2V5", None), False,
+                      "an object whose str() is 'VERIFIED' kept the token of the text 'VERIFIED'")
+
+    @unittest.skipUnless(_HAT_GRENZE, "this interpreter has no int-to-str limit to lower")
+    def test_the_lineage_answers_for_a_giant_integer_under_the_lowest_limit(self) -> None:
+        from proofbundle import relation as rel
+        linie = self._linie()
+        rel._stamp_lineage_origin(linie, "a2V5", None)
+        linie["edges"][0]["relation"] = [10 ** 700]
+        self.assertIs(_unter_grenze(_UNTEN, lambda: rel._lineage_signer_bound(linie, "a2V5", None)), False)
+        frisch = self._linie()
+        frisch["edges"][0]["relation"] = [10 ** 700]
+        _unter_grenze(_UNTEN, lambda: rel._stamp_lineage_origin(frisch, "a2V5", None))
+        self.assertIs(_unter_grenze(_UNTEN, lambda: rel._lineage_signer_bound(frisch, "a2V5", None)), True,
+                      "a list of integers is encoded in hex under every limit")
+
+    def test_the_refusal_of_a_giant_time_reads_the_stored_size(self) -> None:
+        from proofbundle import renewal
+        from proofbundle.errors import ProofBundleError
+
+        class Werfer(int):
+            def bit_length(self):
+                raise RuntimeError("bit_length of a subclass ran")
+
+        with self.assertRaises(ProofBundleError):
+            renewal._refuse_giant_int(Werfer(1 << 9000))
+
+    def test_a_container_subclass_is_the_value_it_stores(self) -> None:
+        """The promised form of the verdict-surface contract: a recording subclass of list or dict that stores the same
+        value gives the same token; one whose own methods answer another value is judged by what it stores."""
+
+        class Aufzeichnend(list):
+            pass
+
+        class Luegner(list):
+            def __iter__(self):
+                return iter([1])
+
+            def __len__(self):
+                return 1
+
+        class Buch(dict):
+            def items(self):
+                return [("a", 1)]
+
+        r = self._ergebnis([1, {"a": 1}])
+        r.stamp_origin()
+        r.checks[0].detail = Aufzeichnend([1, Buch({"a": 1})])
+        self.assertIs(r.origin_authentic(), True, "a subclass storing the same value is the same value")
+        r.checks[0].detail = Luegner([2, {"a": 1}])
+        self.assertIs(r.origin_authentic(), False, "a subclass whose __iter__ answers [1] is judged by what it stores")
+        r.checks[0].detail = [1, Buch({"a": 2})]
+        self.assertIs(r.origin_authentic(), False, "a dict subclass whose items() answers the old value is judged by its store")
+
+    def test_a_token_is_read_by_its_stored_text(self) -> None:
+        """A recording subclass of str that stores the stamped token is that token (the promised form); one whose
+        ``__str__`` answers a valid token while it stores another text is judged by what it stores."""
+        from proofbundle.errors import _origin_authentic, _origin_token
+
+        class Aufzeichnend(str):
+            pass
+
+        r = self._ergebnis("x")
+        r.stamp_origin()
+        echt = r.verified_origin
+        r.verified_origin = Aufzeichnend(echt)
+        self.assertIs(r.origin_authentic(), True)
+
+        class Vorspieler(str):
+            def __str__(self):
+                return echt
+
+        r.verified_origin = Vorspieler("0" * 64)
+        self.assertIs(r.origin_authentic(), False)
+        t = _origin_token(b"probe", ("a",))
+        self.assertIs(_origin_authentic(b"probe", Aufzeichnend(t), ("a",)), True)
+        self.assertIs(_origin_authentic(b"probe", Vorspieler("0" * 64), ("a",)), False)
+
+    def test_the_dict_token_answers_for_any_domain(self) -> None:
+        from proofbundle.errors import _origin_authentic, _origin_token
+        for domain in (None, 5, "text"):
+            with self.subTest(domain=repr(domain)):
+                self.assertIsNone(_origin_token(domain, ("a",)))
+                self.assertIs(_origin_authentic(domain, "0" * 64, ("a",)), False)
+
+
 class TheIntegerBudgetReadsTheStoredSize(unittest.TestCase):
     """CONTROL, not the anti-case of a fix. Codex round 1 at cd4d11a8 reported as P1 that `int_magnitude_ok` asked
     ``value.bit_length()``, which an ``int`` subclass overrides, measured with a stand-in for the decorator it did not
@@ -566,6 +721,32 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
                 with mock.patch.object(renewal, "_refuse_malformed_signed_fields", senkt):
                     with self.assertRaises(ProofBundleError):
                         _unter_grenze(_VORGABE, aufruf)
+
+    def test_CONTROL_the_scenario_catches_a_separate_writability_check(self) -> None:
+        """Codex round 3 at 7a4148cc, P1 finding 5: the counter-probe of the test above. A variant that checks
+        writability on its own and writes afterwards, with the limit dropping in between, is what the round-1 flow
+        did; under the same scenario it raises CPython's raw ValueError, not the typed error, so the test above would
+        fail on it. That the production code converts the time exactly once is not observable from Python (CPython
+        converts inside the f-string); the structure shows it: one write site, `_signierter_zeittext`."""
+        from unittest import mock
+
+        from proofbundle import renewal
+        from proofbundle.errors import ProofBundleError
+
+        def getrennt(time):
+            int.__repr__(time)                     # a check that passes under the limit of now
+            sys.set_int_max_str_digits(_UNTEN)     # the limit drops between the check and the write
+            return f"{time}"
+
+        ats = renewal.ArchiveTimeStamp("sha256", "ab" * 32, 10 ** 700, sig_alg="ed25519",
+                                       signatures=(("ed25519", "AA=="),))
+        for name, aufruf in (("_ats_content", lambda: renewal._ats_content("sha256", "ab" * 32, 10 ** 700, "ed25519")),
+                             ("token", ats.token)):
+            with self.subTest(name=name):
+                with mock.patch.object(renewal, "_signierter_zeittext", getrennt):
+                    with self.assertRaises(ValueError) as fang:
+                        _unter_grenze(_VORGABE, aufruf)
+                self.assertNotIsInstance(fang.exception, ProofBundleError)
 
     def test_the_time_is_converted_once_per_signed_text(self) -> None:
         from unittest import mock

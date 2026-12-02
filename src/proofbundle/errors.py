@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import struct
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -57,13 +58,6 @@ def _feld(h, mark: bytes, b: bytes) -> None:
     h.update(b)
 
 
-def _typname(part) -> bytes:
-    modul = type(part).__module__
-    if type(modul) is not str:   # a class may set any __module__; the qualname is always a str
-        raise _NichtKodierbar(type(part).__qualname__)
-    return _utf8(modul + "." + type(part).__qualname__)
-
-
 def _kodiere(h, part, offen: tuple, tiefe: int) -> None:
     """One part, by its STORED value, read with the base methods of its type, so no method of a subclass runs:
 
@@ -72,15 +66,22 @@ def _kodiere(h, part, offen: tuple, tiefe: int) -> None:
       1d58eb04: ``bytes(part)`` ran ``__bytes__`` of a subclass, which could answer the bytes of another value). Both
       share the mark: the promise is the byte value, which is what a judge compares.
     - ``str``: mark 0x02, length, the text through :func:`_utf8`.
-    - ``bool``, ``int`` and ``float``: mark 0x03, the full type name, then the value: ``True`` or ``False``; an
-      integer in hexadecimal after ``x`` (CPython limits no power-of-two base, so the same bytes under every limit);
-      a float through ``float.__repr__``, which round-trips.
-    - ``list`` and ``tuple`` of exactly these types: mark 0x04, the type name, the count, then each item.
-    - ``dict`` of exactly this type: mark 0x05, the count, then each key and value in order.
+    - ``bool``, ``int`` and ``float`` of EXACTLY these types: mark 0x03, the type name, then the value: ``True`` or
+      ``False``; an integer in hexadecimal after ``x`` (CPython limits no power-of-two base, so the same bytes under
+      every limit); a float as its 8 stored bytes (IEEE 754, big-endian), so every NaN payload and sign and both zeros
+      stay apart (codex round 3 at 7a4148cc: ``float.__repr__`` wrote every NaN as ``nan``). A subclass of these is not
+      encoded: it could name itself ``builtins.int`` and share the type name (codex round 3), and no real producer
+      writes one; `_ein_stand` reads every argument of a public function into plain values.
+    - ``list`` and ``tuple``: mark 0x04, the name of the BASE type, the count, then each item, read with
+      ``list.__iter__`` or ``tuple.__iter__``.
+    - ``dict``: mark 0x05, the count, then each key and value in order, read with ``dict.items``.
 
-    Anything else, a subclass of a container, a cycle and a nesting deeper than :data:`_TIEFE` raise
-    :class:`_NichtKodierbar`. Marks, lengths and counts make the encoding prefix-free, so two different parts never
-    share it."""
+    A subclass of ``str``, ``bytes``, ``list``, ``tuple`` or ``dict`` is encoded as the value it stores, under the base
+    type, through the base methods: so a subclass that stores the same value gives the same token (the promised form of
+    tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py, recording subclasses of dict, list, str and
+    bytes), and one whose own methods answer another value is judged by what it stores. Anything else, a cycle and a
+    nesting deeper than :data:`_TIEFE` raise :class:`_NichtKodierbar`. Marks, lengths and counts make the encoding
+    prefix-free, so two different parts never share it."""
     if tiefe > _TIEFE:
         raise _NichtKodierbar("nesting")
     if part is None:
@@ -89,29 +90,30 @@ def _kodiere(h, part, offen: tuple, tiefe: int) -> None:
         _feld(h, b"\x01", bytes(memoryview(part)))
     elif isinstance(part, str):
         _feld(h, b"\x02", _utf8(part))
-    elif isinstance(part, bool):
-        _feld(h, b"\x03", _typname(part))
+    elif type(part) is bool:
+        _feld(h, b"\x03", b"builtins.bool")
         h.update(b"True" if part is True else b"False")
-    elif isinstance(part, int):
-        _feld(h, b"\x03", _typname(part))
+    elif type(part) is int:
+        _feld(h, b"\x03", b"builtins.int")
         _feld(h, b"x", int.__format__(part, "x").encode("ascii"))
-    elif isinstance(part, float):
-        _feld(h, b"\x03", _typname(part))
-        _feld(h, b"f", float.__repr__(part).encode("ascii"))
-    elif type(part) in (list, tuple, dict):
+    elif type(part) is float:
+        _feld(h, b"\x03", b"builtins.float")
+        _feld(h, b"f", struct.pack(">d", part))
+    elif isinstance(part, (list, tuple, dict)):
         if id(part) in offen:
             raise _NichtKodierbar("cycle")
         innen = offen + (id(part),)
-        if type(part) is dict:
+        if isinstance(part, dict):
             h.update(b"\x05")
             h.update(dict.__len__(part).to_bytes(8, "big"))
             for k, v in dict.items(part):
                 _kodiere(h, k, innen, tiefe + 1)
                 _kodiere(h, v, innen, tiefe + 1)
         else:
-            _feld(h, b"\x04", _typname(part))
-            h.update(len(part).to_bytes(8, "big"))
-            for x in part:
+            basis = list if isinstance(part, list) else tuple
+            _feld(h, b"\x04", b"builtins.list" if basis is list else b"builtins.tuple")
+            h.update(basis.__len__(part).to_bytes(8, "big"))
+            for x in basis.__iter__(part):
                 _kodiere(h, x, innen, tiefe + 1)
     else:
         raise _NichtKodierbar(type(part).__qualname__)
@@ -124,10 +126,19 @@ def _utf8(text: str) -> bytes:
     return str.encode(text, "utf-8", "surrogatepass")
 
 
-def _ist_token(token) -> bool:
-    """Whether ``token`` has the form this process stamps: a ``str`` of 64 lowercase hex digits. Checked before
-    ``hmac.compare_digest``, which raises for a ``str`` outside ASCII (codex round 2 at 1d58eb04)."""
-    return type(token) is str and len(token) == 64 and all(c in "0123456789abcdef" for c in token)
+def _token_text(token) -> Optional[str]:
+    """The stored text of ``token`` when it has the form this process stamps, a ``str`` of 64 lowercase hex digits,
+    else None. Checked before ``hmac.compare_digest``, which raises for a ``str`` outside ASCII (codex round 2 at
+    1d58eb04). A subclass of ``str`` is read by its stored value through ``str.__str__``, which runs none of its
+    methods, so a recording subclass holding the stamped token is that token (the promised form of
+    tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py; round 3 required the exact type and refused
+    it, measured at policy.evaluate_decision_policy) and one whose methods answer another text is judged by its store."""
+    if not isinstance(token, str):
+        return None
+    text = str.__str__(token)
+    if len(text) == 64 and all(c in "0123456789abcdef" for c in text):
+        return text
+    return None
 
 
 def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[str],
@@ -200,10 +211,11 @@ def _origin_token(domain: bytes, parts) -> Optional[str]:
     the key is out of the review's threat model (an in-process hand-off). The returned token sits in the result
     (and the ``lineage`` sub-dict); it is meaningful only in THIS process and the CLI strips it from ``--json``
     output (Nachtrag 46g) — an unchanged copy stays authentic here, a copy in another process is worthless."""
-    h = hmac.new(_ORIGIN_KEY, digestmod=hashlib.sha256)
-    h.update(len(domain).to_bytes(8, "big"))
-    h.update(domain)
     try:
+        # codex round 3 at 7a4148cc (P2): the domain inside the boundary as well
+        h = hmac.new(_ORIGIN_KEY, digestmod=hashlib.sha256)
+        h.update(len(domain).to_bytes(8, "big"))
+        h.update(domain)
         for part in parts:
             _tag_part(h, part)   # Nachtrag 46e: type-marked, see _kodiere
     except Exception:  # noqa: BLE001 — 7.0.0: a part not encoded, or parts not readable, give no token (see _tag_part)
@@ -215,11 +227,12 @@ def _origin_authentic(domain: bytes, token, parts) -> bool:
     """True only when ``token`` is the str this process stamped with :func:`_origin_token` over exactly
     ``(domain, parts)``. A dict result carrying no token (hand-built) or one whose captured fields were
     changed after stamping fails, and so does one with a part this process does not encode or a token of another
-    form (see :func:`_tag_part` and :func:`_ist_token`). Not a defence against code that can read ``_ORIGIN_KEY``."""
-    if not _ist_token(token):
+    form (see :func:`_tag_part` and :func:`_token_text`). Not a defence against code that can read ``_ORIGIN_KEY``."""
+    text = _token_text(token)
+    if text is None:
         return False
     jetzt = _origin_token(domain, parts)
-    return jetzt is not None and hmac.compare_digest(token, jetzt)
+    return jetzt is not None and hmac.compare_digest(text, jetzt)
 
 
 class ProofBundleError(Exception):
@@ -315,9 +328,10 @@ class VerificationResult:
         AND checks it now holds. A hand-built result (no token), one whose verified_* fields were changed, or
         one whose checks were changed/removed/added after stamping (Nachtrag 46c) fails, and so does one with a
         part this process does not encode, an unreadable ``checks`` or a token of another form (7.0.0, see
-        :func:`_tag_part` and :func:`_ist_token`). Not a defence against code that can read _ORIGIN_KEY (out of scope
+        :func:`_tag_part` and :func:`_token_text`). Not a defence against code that can read _ORIGIN_KEY (out of scope
         per the review)."""
-        if not _ist_token(self.verified_origin):
+        text = _token_text(self.verified_origin)
+        if text is None:
             return False
         try:
             jetzt = _compute_origin_token(self.verified_signer_pub, self.verified_payload_digest,
@@ -327,7 +341,7 @@ class VerificationResult:
                                           inclusion_context=self.verified_inclusion_context)
         except Exception:  # noqa: BLE001 — 7.0.0: a state this process does not encode is not authentic
             return False
-        return hmac.compare_digest(self.verified_origin, jetzt)
+        return hmac.compare_digest(text, jetzt)
 
     @property
     def ok(self) -> bool:

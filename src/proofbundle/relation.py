@@ -26,8 +26,6 @@ binding-00 FULL TEXT, 2026-07-16 — that draft has NO `amends` relation):
 """
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any
 
 from .budget import render_keys_safe, render_safe
@@ -50,15 +48,17 @@ from ._schema_shapes import RFC3339_Z as _RFC3339_Z, SHA256_HEX as _SHA256_HEX
 _RELATION_LINEAGE_DOMAIN = b"relation-lineage-v1"
 
 
-def _lineage_edges_digest(lineage_result: Any) -> str:
-    """A stable digest of the relation data (the edges) a lineage result carries, so the origin token binds the
-    successor key to exactly that relation data. Swapped-in foreign edges give a different digest."""
-    edges = lineage_result.get("edges") if isinstance(lineage_result, dict) else None
-    try:
-        serialised = json.dumps(edges, sort_keys=True, separators=(",", ":"), default=str)
-    except (TypeError, ValueError):
-        serialised = repr(edges)
-    return hashlib.sha256(serialised.encode("utf-8")).hexdigest()
+def _lineage_edges(lineage_result: Any) -> Any:
+    """The relation data (the edges) a lineage result carries, handed to the origin token AS IT IS, so the token binds
+    the successor key to exactly that relation data, encoded by its stored value (`errors._kodiere`).
+
+    7.0.0 (codex round 3 at 7a4148cc, two P1): until then the token bound a digest over ``json.dumps(edges,
+    default=str)``, and over ``repr(edges)`` when that raised. ``default=str`` let an object whose ``__str__`` answers
+    ``"VERIFIED"`` share the digest of the text ``"VERIFIED"``, so changed edges kept their token; and ``repr`` of edges
+    holding an integer of 701 digits raised CPython's int-to-str ValueError under the lowest limit, outside every
+    boundary of the token. The edges a real verify writes are JSON values; anything else now makes the lineage not
+    bound, and nothing escapes."""
+    return lineage_result.get("edges") if isinstance(lineage_result, dict) else None
 
 
 def _stamp_lineage_origin(lineage_result: Any, successor_key_b64: str, superseded: Any = None) -> None:
@@ -77,7 +77,7 @@ def _stamp_lineage_origin(lineage_result: Any, successor_key_b64: str, supersede
         return
     lineage_result["verified_successor_key_b64"] = successor_key_b64
     lineage_result["verified_origin"] = _origin_token(
-        _RELATION_LINEAGE_DOMAIN, (successor_key_b64, _lineage_edges_digest(lineage_result), superseded))
+        _RELATION_LINEAGE_DOMAIN, (successor_key_b64, _lineage_edges(lineage_result), superseded))
 
 
 def _lineage_signer_bound(lineage_result: Any, successor_key_b64: str | None, superseded: Any = None) -> bool:
@@ -93,7 +93,7 @@ def _lineage_signer_bound(lineage_result: Any, successor_key_b64: str | None, su
     if not isinstance(recorded, str) or recorded != successor_key_b64:
         return False
     return _origin_authentic(_RELATION_LINEAGE_DOMAIN, lineage_result.get("verified_origin"),
-                             (successor_key_b64, _lineage_edges_digest(lineage_result), superseded))
+                             (successor_key_b64, _lineage_edges(lineage_result), superseded))
 
 RELATION_PROFILE = "proofbundle/relation/v0.1"
 
