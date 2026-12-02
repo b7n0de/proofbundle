@@ -217,8 +217,13 @@ def _konsistenz_bewiesen(beweis: Any, origin: Any, tree_size: Any, root: Any) ->
         from . import merkle  # noqa: PLC0415
         if merkle.verify_consistency(alt_groesse, tree_size, hashes, alt_wurzel, neu_wurzel) is True:
             return True, []
-        return False, [f"consistency proof (RFC 6962) from size {alt_groesse} to the checkpoint's size {tree_size} "
-                       "does not verify against the held old root and the checkpoint root (fail-closed)"]
+        # Both sizes bounded (deep gate D for 7.0.0, C700R3-L6-01, P1): the integer budget above is no writability
+        # bound, and under a limit a host lowered to 640 an old_tree_size of 663 digits raised the raw ValueError
+        # out of this verdict surface right here. The text explains the failure, so it is written bounded.
+        from .budget import render_safe  # noqa: PLC0415
+        return False, [f"consistency proof (RFC 6962) from size {render_safe(alt_groesse)} to the checkpoint's size "
+                       f"{render_safe(tree_size)} does not verify against the held old root and the checkpoint root "
+                       "(fail-closed)"]
     from . import scitt_ccf  # noqa: PLC0415
     pruefung = scitt_ccf.verify_consistency_receipt(
         beweis.ccf_receipt, older_root=alt_wurzel, older_issuer=beweis.ccf_issuer, rp_trust=beweis.ccf_rp_trust,

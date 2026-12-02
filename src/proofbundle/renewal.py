@@ -30,7 +30,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Optional, cast
 
-from .budget import int_magnitude_ok
+from .budget import int_magnitude_ok, int_writable
 from .budget import render_safe as _rs
 from .canonical import (_abbild_stand, _bytes_von, _draussen, _ein_stand, _feld_von, _folge_von,
                         _zeichen_von)
@@ -81,12 +81,18 @@ def _refuse_giant_int(*values) -> None:
     change the signed bytes. An ATS field that is an implausibly large INT trips CPython's int->str cap
     (CVE-2020-10735) the moment it is interpolated, raising a raw ValueError. EVERY field folded into the
     signed string carries that exposure, not just ``time`` (the one an earlier round guarded); refuse the
-    magnitude with a typed error on all of them. The never-raise verify surfaces catch it fail-closed."""
+    magnitude with a typed error on all of them. The never-raise verify surfaces catch it fail-closed.
+
+    WRITABLE, NOT ONLY WITHIN THE BUDGET (deep gate D for 7.0.0, C700R3-L6-02 and -06): the budget is 8192 bits,
+    up to 2467 digits, and under a limit a host lowered to 640 a time of 701 digits passed this guard and raised the
+    raw ValueError from the f-string of `token()` and of `_ats_content` after all. `budget.int_writable` asks the
+    interpreter's limit as it stands."""
     for v in values:
-        if isinstance(v, int) and not isinstance(v, bool) and not int_magnitude_ok(v):
+        if isinstance(v, int) and not isinstance(v, bool) and not int_writable(v):
             raise ProofBundleError(
                 f"ATS field is an implausibly large integer ({v.bit_length()} bits) — refused before "
-                "rendering the signed bytes (a shortened render would change them)")
+                "rendering the signed bytes (a shortened render would change them; over the integer budget or "
+                "past the int-to-str limit of this interpreter)")
 
 
 def _refuse_malformed_signed_fields(hash_alg, covered_digest, sig_alg, time) -> None:

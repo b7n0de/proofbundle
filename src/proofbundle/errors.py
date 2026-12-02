@@ -46,13 +46,40 @@ def _tag_part(h, part) -> None:
         h.update(b"\x03")
         h.update(len(tname).to_bytes(8, "big"))
         h.update(tname)
-        b = str(part).encode("utf-8")
+        b = _als_text(part)
         h.update(len(b).to_bytes(8, "big"))
         h.update(b)
         return
     h.update(mark)
     h.update(len(b).to_bytes(8, "big"))
     h.update(b)
+
+
+def _als_text(part) -> bytes:
+    """The content bytes of a token part of mark 0x03 (a type other than None, bytes and str), TOTAL under every
+    int-to-str limit.
+
+    DEEP GATE D FOR 7.0.0, THE CLASS OF C700R3-L6-01, found by the hardened property of 7.0.0
+    (tests/test_an_integer_that_cannot_be_written_never_escapes_a_result_surface.py, its walk into dataclasses): a
+    `VerificationResult` whose check name, check detail or verified field held an integer of 701 digits made
+    ``str(part)`` raise CPython's int-to-str ValueError under the lowest limit, out of ``policy.evaluate_policy`` and
+    ``intoto.svr_properties``, 36 calls over 14 paths, all at this one line. The encoding is promised TOTAL (see
+    :func:`_tag_part`, variant a), and it was total only under the default limit.
+
+    An ``int`` (never a ``bool``) is written in hexadecimal after the letter ``x``: CPython limits no power-of-two
+    base, so the same integer gives the same bytes under every limit (a token stamped under one limit verifies under
+    another), and hex is exact, so two integers never share a text. The type name before it still separates an
+    ``int`` from an ``int`` subclass and from a ``str``. Every other value is written with ``str()`` as before; only
+    the int-to-str ValueError out of it (a container holding such an integer) takes one fixed text per type, which no
+    real verifier records. Any other exception of ``str()`` propagates as it did."""
+    if isinstance(part, int) and not isinstance(part, bool):
+        return b"x" + int.__format__(part, "x").encode("ascii")
+    try:
+        return str(part).encode("utf-8")
+    except ValueError as exc:
+        if "integer string conversion" not in str(exc):
+            raise
+        return b"\x00unwritable"
 
 
 def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[str],

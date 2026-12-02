@@ -2492,7 +2492,16 @@ def _cmd_svr(args: argparse.Namespace) -> int:
         # shape is now part of the library verdict (verify_svr_dsse: predicate_shape_ok); a malformed
         # statement is malformed input (exit 2) and no PASS line is ever printed before every dereference
         # this command performs has been type-checked.
-        if res.get("predicate_shape_ok") is False:
+        # ONLY A SIGNED STATEMENT HAS A MALFORMED PREDICATE (deep gate D for 7.0.0, C700R2-L2-01, P1 at J2): this
+        # exit came before the signature verdict, so an envelope whose signature did not verify ended with exit 2
+        # when its unsigned predicate was malformed, and a validly signed payload that is JSON but no Statement
+        # object (`null`, `[1]`) ended with exit 2 while one that is no JSON at all ended with exit 1. The
+        # changelog promises exit 1 for both, and `intoto --verify` gives it. The signature comes first, a payload
+        # that is no statement is a failed check like under `intoto --verify`, and only a validly signed statement
+        # whose SVR predicate has the wrong shape is malformed input here. Every other case takes the FAIL path
+        # below, where `ok` is False, so no property is dereferenced.
+        if (res.get("predicate_shape_ok") is False and res.get("signature_ok") is True
+                and isinstance(res.get("statement"), dict)):
             _err(f"SVR predicate malformed: {res.get('content_root_detail') or 'shape check failed'}")
             return 2
         pt = res.get("predicate_type")
