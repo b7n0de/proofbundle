@@ -411,7 +411,20 @@ def _serialize_statement(statement: dict, content_root_alg: str) -> bytes:
     if content_root_alg == CONTENT_ROOT_ALG:
         return canonicalize_statement(statement)
     if content_root_alg == LEGACY_CONTENT_ROOT_ALG:
-        return _canonical_body(statement)
+        body = _canonical_body(statement)
+        # READ AS ITS VERIFIER READS IT (deep gate D for 7.0.0, C700R2-L1-03 and -04, P2 each). json.dumps writes an
+        # integer past +-(2**53 - 1) as its digits and a float inf or nan as Infinity or NaN, and every verifier of
+        # these statements parses the payload with `loads_strict`, which refuses both, as `pb_verify_rs
+        # strict-parse` does. Measured at 2023dcba and again at 72207f43: the four exporters signed such a statement
+        # under this algorithm, and their own verifiers answered ok False. The bytes are read here with that reader,
+        # so no exporter signs what its verifier refuses. The verify path re-serializes a statement `loads_strict`
+        # has already read, so its verdict does not change.
+        try:
+            loads_strict(body.decode("utf-8"))
+        except (ProofBundleError, ValueError) as exc:
+            raise BundleFormatError(f"the {LEGACY_CONTENT_ROOT_ALG} statement holds a value its verifier refuses, "
+                                    f"so nothing is signed: {exc}") from exc
+        return body
     raise BundleFormatError(
         f"unknown contentRootAlg {render_safe(content_root_alg)}: no silent default for a missing/unknown "
         "algorithm (algorithm-confusion guard, ADR 0002 §1)")

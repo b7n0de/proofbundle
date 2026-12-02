@@ -139,7 +139,26 @@ def make_disclosure(record: dict, salt: bytes) -> str:
                                      separators=(",", ":"))
     except (ValueError, TypeError, RecursionError) as exc:
         raise BundleFormatError(f"sample record has no JSON form ({type(exc).__name__})") from exc
-    return _b64url(disclosure_json.encode("utf-8"))
+    # READ AS ITS VERIFIER READS IT (deep gate D for 7.0.0, C700R2-L1-05, P2). `verify_sample_opening` reads the
+    # opening under the structural budget first, which bounds the disclosure, one string, by `string_len`; and it reads
+    # the JSON with `loads_strict`, which refuses an integer past +-(2**53 - 1) and a float inf or nan, both of which
+    # json.dumps writes. Measured at 2023dcba and again at 72207f43: a record holding 2**60 or inf became a leaf of the
+    # samples root a receipt signs, and its own verifier refused the opening of that leaf; so did a record whose
+    # disclosure is longer than `string_len`. A record its verifier cannot open is refused here, before it is committed,
+    # by that verifier's own two readers.
+    kodiert = _b64url(disclosure_json.encode("utf-8"))
+    from ._strict_json import enforce_structural_budget  # noqa: PLC0415 - local, as in `verify_sample_opening`
+    try:
+        enforce_structural_budget({"index": 0, "disclosure": kodiert, "proof_b64": []})
+    except ProofBundleError as exc:
+        raise BundleFormatError(f"the disclosure of this sample record would exceed the budget its verifier reads an "
+                                f"opening under, so it is not committed: {exc}") from exc
+    try:
+        loads_strict(disclosure_json)
+    except (ProofBundleError, ValueError) as exc:
+        raise BundleFormatError(f"sample record holds a value its verifier refuses, so it is not committed: {exc}") \
+            from exc
+    return kodiert
 
 
 def _leaf_hash_of(disclosure_b64: str) -> bytes:
