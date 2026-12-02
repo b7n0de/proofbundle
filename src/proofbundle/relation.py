@@ -26,13 +26,11 @@ binding-00 FULL TEXT, 2026-07-16 — that draft has NO `amends` relation):
 """
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any
 
 from .budget import render_keys_safe, render_safe
 from .canonical import _ein_stand, _pruefkopie, _zeichen_von
-from .errors import ProofBundleError, _origin_authentic, _origin_token
+from .errors import ProofBundleError, _nur_textschluessel, _origin_authentic, _origin_token
 from ._membership import is_member, stored_str_items, type_name
 from ._wire_b64 import decode_b64
 # RFC3339-Z and 64-hex as the schemas read them (ECMA-262): one definition, not a copy. A `\d` copy here
@@ -50,15 +48,30 @@ from ._schema_shapes import RFC3339_Z as _RFC3339_Z, SHA256_HEX as _SHA256_HEX
 _RELATION_LINEAGE_DOMAIN = b"relation-lineage-v1"
 
 
-def _lineage_edges_digest(lineage_result: Any) -> str:
-    """A stable digest of the relation data (the edges) a lineage result carries, so the origin token binds the
-    successor key to exactly that relation data. Swapped-in foreign edges give a different digest."""
-    edges = lineage_result.get("edges") if isinstance(lineage_result, dict) else None
-    try:
-        serialised = json.dumps(edges, sort_keys=True, separators=(",", ":"), default=str)
-    except (TypeError, ValueError):
-        serialised = repr(edges)
-    return hashlib.sha256(serialised.encode("utf-8")).hexdigest()
+def _lineage_edges(lineage_result: Any) -> Any:
+    """The relation data (the edges) a lineage result carries, handed to the origin token AS IT IS, so the token binds
+    the successor key to exactly that relation data, encoded by its stored value (`errors._kodiere`).
+
+    7.0.0 (codex round 3 at 7a4148cc, two P1): until then the token bound a digest over ``json.dumps(edges,
+    default=str)``, and over ``repr(edges)`` when that raised. ``default=str`` let an object whose ``__str__`` answers
+    ``"VERIFIED"`` share the digest of the text ``"VERIFIED"``, so changed edges kept their token; and ``repr`` of edges
+    holding an integer of 701 digits raised CPython's int-to-str ValueError under the lowest limit, outside every
+    boundary of the token. The edges a real verify writes are JSON values; anything else now makes the lineage not
+    bound, and nothing escapes. Read by what the dict stores (:func:`_gespeichert`)."""
+    return _gespeichert(lineage_result, "edges") if issubclass(type(lineage_result), dict) else None
+
+
+def _gespeichert(d: dict, name: str) -> Any:
+    """The value the dict ``d`` STORES under the exact text ``name``, or None (7.0.0, codex round 4 at c75e1169, P0).
+
+    Read through ``dict.items``, and a key counts only as an exact ``str``: no ``get``, ``__getitem__`` or
+    ``__contains__`` of a dict subclass runs, and no ``__eq__`` or ``__hash__`` of a key. Until then
+    ``lineage_result.get("edges")`` ran the ``get`` of a subclass, so a lineage that stored unresolved edges and
+    answered the stamped verified ones stayed bound, and a ``get`` that raised left the check."""
+    for k, v in dict.items(d):
+        if type(k) is str and k == name:
+            return v
+    return None
 
 
 def _stamp_lineage_origin(lineage_result: Any, successor_key_b64: str, superseded: Any = None) -> None:
@@ -72,12 +85,20 @@ def _stamp_lineage_origin(lineage_result: Any, successor_key_b64: str, supersede
     superseded) verdict. The caller reads it ONCE and passes it in ('only read here' stays true), so clearing or
     changing an attached supersession after stamping makes the token no longer match and confers no
     relation_signer trust. The per-edge fields (resolution, verified_under, targetDigest) are already bound
-    through the edges digest (Nachtrag 48)."""
-    if not isinstance(lineage_result, dict):
+    through the edges digest (Nachtrag 48). Written with ``dict.__setitem__`` and read by what the dict stores
+    (7.0.0, codex round 4 at c75e1169), as the check reads it. Only into a dict whose every key is an exact ``str``
+    (`errors._nur_textschluessel`), and inside the boundary: a stored key of another type whose hash met a field's text
+    ran its ``__eq__`` inside ``dict.__setitem__`` (codex round 5 at 48667727, P1). Such a lineage is not stamped, and
+    nothing leaves this function."""
+    try:
+        if not issubclass(type(lineage_result), dict):
+            return
+        _nur_textschluessel(lineage_result)
+        dict.__setitem__(lineage_result, "verified_successor_key_b64", successor_key_b64)
+        dict.__setitem__(lineage_result, "verified_origin", _origin_token(
+            _RELATION_LINEAGE_DOMAIN, (successor_key_b64, _lineage_edges(lineage_result), superseded)))
+    except Exception:  # noqa: BLE001 — 7.0.0: a lineage whose store cannot be written safely is not stamped
         return
-    lineage_result["verified_successor_key_b64"] = successor_key_b64
-    lineage_result["verified_origin"] = _origin_token(
-        _RELATION_LINEAGE_DOMAIN, (successor_key_b64, _lineage_edges_digest(lineage_result), superseded))
 
 
 def _lineage_signer_bound(lineage_result: Any, successor_key_b64: str | None, superseded: Any = None) -> bool:
@@ -86,14 +107,21 @@ def _lineage_signer_bound(lineage_result: Any, successor_key_b64: str | None, su
     (hand-built, or from verify_relationship_edges without a receipt-signature verify), one whose recorded key
     is not ``successor_key_b64``, one whose relation data was changed after stamping, or (Nachtrag 46c) one
     whose attached supersession was cleared or changed after stamping, is not bound. ``superseded`` is the
-    caller's single reading of ``supersededByAttached`` (passed in so it is not read twice)."""
-    if not isinstance(lineage_result, dict) or not isinstance(successor_key_b64, str):
+    caller's single reading of ``supersededByAttached`` (passed in so it is not read twice).
+
+    7.0.0 (codex round 4 at c75e1169, P0): every field is read by what the dict stores (:func:`_gespeichert`), each
+    type is asked of ``type()``, texts are compared by their stored value, and every ``Exception`` on the way is False:
+    no method of the caller's dict, key or text decides, and none leaves the check."""
+    try:
+        if not issubclass(type(lineage_result), dict) or not issubclass(type(successor_key_b64), str):
+            return False
+        recorded = _gespeichert(lineage_result, "verified_successor_key_b64")
+        if not issubclass(type(recorded), str) or str.__str__(recorded) != str.__str__(successor_key_b64):
+            return False
+        return _origin_authentic(_RELATION_LINEAGE_DOMAIN, _gespeichert(lineage_result, "verified_origin"),
+                                 (successor_key_b64, _lineage_edges(lineage_result), superseded))
+    except Exception:  # noqa: BLE001 — 7.0.0: a lineage that cannot be read by its stored value is not bound
         return False
-    recorded = lineage_result.get("verified_successor_key_b64")
-    if not isinstance(recorded, str) or recorded != successor_key_b64:
-        return False
-    return _origin_authentic(_RELATION_LINEAGE_DOMAIN, lineage_result.get("verified_origin"),
-                             (successor_key_b64, _lineage_edges_digest(lineage_result), superseded))
 
 RELATION_PROFILE = "proofbundle/relation/v0.1"
 

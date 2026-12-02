@@ -217,8 +217,13 @@ def _konsistenz_bewiesen(beweis: Any, origin: Any, tree_size: Any, root: Any) ->
         from . import merkle  # noqa: PLC0415
         if merkle.verify_consistency(alt_groesse, tree_size, hashes, alt_wurzel, neu_wurzel) is True:
             return True, []
-        return False, [f"consistency proof (RFC 6962) from size {alt_groesse} to the checkpoint's size {tree_size} "
-                       "does not verify against the held old root and the checkpoint root (fail-closed)"]
+        # Both sizes bounded (deep gate D for 7.0.0, C700R3-L6-01, P1): the integer budget above is no writability
+        # bound, and under a limit a host lowered to 640 an old_tree_size of 663 digits raised the raw ValueError
+        # out of this verdict surface right here. The text explains the failure, so it is written bounded.
+        from .budget import render_safe  # noqa: PLC0415
+        return False, [f"consistency proof (RFC 6962) from size {render_safe(alt_groesse)} to the checkpoint's size "
+                       f"{render_safe(tree_size)} does not verify against the held old root and the checkpoint root "
+                       "(fail-closed)"]
     from . import scitt_ccf  # noqa: PLC0415
     pruefung = scitt_ccf.verify_consistency_receipt(
         beweis.ccf_receipt, older_root=alt_wurzel, older_issuer=beweis.ccf_issuer, rp_trust=beweis.ccf_rp_trust,
@@ -373,7 +378,8 @@ def evaluate_public_transparency(
 
     ``consistency_confirmed`` and ``consistency_result`` are a caller's statement about a check made elsewhere.
     Until 6.6.1 either one alone gave PASS; since issue 557 neither does. They are kept so existing calls still
-    run, and they still count where they say no: ``consistency_confirmed=False`` is FAIL, and a typed result
+    run, and they still count where they say no: ``consistency_confirmed=False`` is FAIL, a
+    ``consistency_confirmed`` that is no boolean and not None is FAIL too (C700-L2-05), and a typed result
     that does not validate, does not bind to this checkpoint, does not name the older state of the proof, or
     is not ``confirmed`` is FAIL beside a verified proof too. ``strict_consistency=True`` keeps its meaning:
     a bare ``consistency_confirmed`` without a typed result is refused. Read PUBLIC_TRANSPARENCY — never an
@@ -523,6 +529,12 @@ def evaluate_public_transparency(
         if consistency_confirmed is False:
             befund.append("consistency_confirmed is False: the relying party's own check did not confirm "
                           "consistency")
+        elif consistency_confirmed is not None and consistency_confirmed is not True:
+            # Deep gate of 7.0.0, C700-L2-05: a statement of another form (0, "False", "no", 0.0) was dropped without
+            # a word beside a verified proof, where False is a FAIL; the policy flag of this surface refuses every
+            # value that is no boolean, and so does this statement now.
+            befund.append(f"consistency_confirmed must be True, False or None, got a value of type "
+                          f"{type(consistency_confirmed).__name__} (fail-closed)")
         if consistency_proof is None:
             befund.append(
                 "requireConsistencyProof but no consistency_proof supplied: a consistency_confirmed boolean or a "

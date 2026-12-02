@@ -400,7 +400,9 @@ def build_eval_claim(*, suite: str, suite_version: str, metric: str, comparator:
         gelesen.append(text)
     threshold, score = gelesen
     if plain_int(n) is None or n < 0 or n > _MAX_SAFE_INT:
-        raise EvalClaimError(f"n must be a non-negative integer <= 2**53-1, got {n!r}")
+        # bounded (deep gate D for 7.0.0, C700R3-L6-03): `{n!r}` raised CPython's int-to-str ValueError for an n of
+        # 5001 digits instead of this refusal
+        raise EvalClaimError(f"n must be a non-negative integer <= 2**53-1, got {render_safe(n)}")
     passed = _passed_by(score, comparator, threshold)
     # the salts are read once as their stored bytes: the commitment is taken over them, and they are
     # what is handed back beside the claim (lens run 8, the sweep of finding B)
@@ -464,9 +466,11 @@ def build_eval_claim(*, suite: str, suite_version: str, metric: str, comparator:
         if isinstance(s_n, bool) or not isinstance(s_n, int) or s_n <= 0:
             raise EvalClaimError("samples.n must be a positive integer")
         if s_n != n:
+            # bounded (C700R3-L6-03): samples.n is checked for type and sign only, so `{s_n}` raised the
+            # int-to-str ValueError for one of 5001 digits
             raise EvalClaimError(
-                f"samples.n ({s_n}) must equal the claim's n ({n}) — the committed tree covers "
-                "exactly the samples the aggregate was computed over, no more, no fewer")
+                f"samples.n ({render_safe(s_n)}) must equal the claim's n ({render_safe(n)}) — the committed tree "
+                "covers exactly the samples the aggregate was computed over, no more, no fewer")
         if samples.get("leaf_alg") != "sha256-rfc6962-sdjwt-v1":
             raise EvalClaimError("samples.leaf_alg must be 'sha256-rfc6962-sdjwt-v1'")
         claim["samples"] = {"root_b64": samples["root_b64"], "n": s_n,

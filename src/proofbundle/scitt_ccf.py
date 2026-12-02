@@ -919,11 +919,19 @@ def _txid_tree_size(txid: Optional[str]) -> Optional[int]:
     return int(hit.group(2)) if hit else None
 
 
-def _consistency_sizes(older_size: Any, newer_size: Any, txid: Optional[str]) -> tuple:
+def _consistency_sizes(older_size: Any, newer_size: Any, txid: Optional[str], txid_da: bool = False) -> tuple:
     """(m, n, source of n, refusal): the sizes the anchor rule is checked with, refusal None or
     (status, detail). Both sizes are the caller's and must be tree sizes. The receipt's own txid is
     never taken as n (-06, section "Consistency Receipts": a source trusted independently of the
-    receipt); it only has to agree with a newer size the caller gives."""
+    receipt); it only has to agree with a newer size the caller gives.
+
+    ``txid_da`` says that the protected header carries a ``ccf.v1`` txid at all, whatever its form
+    (deep gate of 7.0.0, C700-L2-02): a txid "2.014", "02.14" or 14 named no tree size, so the
+    agreement was skipped as if the header named none, and a receipt whose txid names seqno 14 passed
+    beside a newer size of 13. A txid that is present but no "view.seqno" cannot agree with a newer
+    size the caller gives, and is refused with the same status as a txid that disagrees. The same holds
+    for a ``ccf.v1`` value that is present but no map (review round 1 of the fix): it names no txid this
+    reader can take, so it counts as present and unreadable, not as absent."""
     header = _txid_tree_size(txid)
     for name, value in (("older_size", older_size), ("newer_size", newer_size)):
         if value is not None and not _is_tree_size(value):
@@ -938,6 +946,11 @@ def _consistency_sizes(older_size: Any, newer_size: Any, txid: Optional[str]) ->
     elif newer_size is not None and header is not None and header != newer_size:
         refusal = ("consistency_newer_size_mismatch",
                    f"newer_size is {newer_size}, the header's txid {txid!r} yields {header} "
+                   "(proofbundle's own rule, not a requirement of the draft; SECTION4_WGLC.md, G5)")
+    elif newer_size is not None and txid_da and header is None:
+        refusal = ("consistency_newer_size_mismatch",
+                   f"newer_size is {newer_size}, and the header's ccf.v1 txid is no CCF transaction ID "
+                   "view.seqno in ASCII digits without leading zeros, so it names no tree size to agree with "
                    "(proofbundle's own rule, not a requirement of the draft; SECTION4_WGLC.md, G5)")
     return m, n, source, refusal
 
@@ -1488,7 +1501,11 @@ def _verify_consistency(receipt, older_root, older_issuer, rp_trust, older_size,
         base.update(signature_valid=bool(good),
                     kid_bound_to_key=(_derived_kid(good[0]) == kid) if good else None)
 
-    m, n, source, refusal = _consistency_sizes(older_size, newer_size, v.txid)
+    roh_ccf = rc.protected.get("ccf.v1")
+    # C700-L2-02: a txid is present whatever its form. Its neighbour (review round 1 of the fix): a ccf.v1 value that is
+    # present but no map holds no txid this reader can take, so it is present and unreadable too, not absent.
+    txid_da = "ccf.v1" in rc.protected and (not isinstance(roh_ccf, dict) or "txid" in roh_ccf)
+    m, n, source, refusal = _consistency_sizes(older_size, newer_size, v.txid, txid_da)
     checked = m is not None and n is not None and refusal is None
     base.update(older_size=m, newer_size=n, newer_size_source=source)
     if refusal:

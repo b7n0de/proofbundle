@@ -81,12 +81,37 @@ def _refuse_giant_int(*values) -> None:
     change the signed bytes. An ATS field that is an implausibly large INT trips CPython's int->str cap
     (CVE-2020-10735) the moment it is interpolated, raising a raw ValueError. EVERY field folded into the
     signed string carries that exposure, not just ``time`` (the one an earlier round guarded); refuse the
-    magnitude with a typed error on all of them. The never-raise verify surfaces catch it fail-closed."""
+    magnitude with a typed error on all of them. The never-raise verify surfaces catch it fail-closed.
+
+    THE BUDGET IS NO WRITABILITY BOUND (deep gate D for 7.0.0, C700R3-L6-02 and -06): the budget is 8192 bits, up to
+    2467 digits, and under a limit a host lowered to 640 a time of 701 digits passed this guard and raised the raw
+    ValueError from the f-string of `token()` and of `_ats_content` after all. This guard bounds the size; whether the
+    time can be written is decided where it is written, once, by `_signierter_zeittext`."""
     for v in values:
         if isinstance(v, int) and not isinstance(v, bool) and not int_magnitude_ok(v):
             raise ProofBundleError(
-                f"ATS field is an implausibly large integer ({v.bit_length()} bits) — refused before "
-                "rendering the signed bytes (a shortened render would change them)")
+                f"ATS field is an implausibly large integer ({int.bit_length(v)} bits) — refused before "
+                "rendering the signed bytes (a shortened render would change them; over the integer budget)")
+
+
+def _signierter_zeittext(time: int) -> str:
+    """The decimal text of an ATS time, written ONCE where the signed bytes are built (7.0.0, codex round 1 at
+    cd4d11a8, P1).
+
+    `_refuse_giant_int` bounds the size by the integer budget, and the budget is no writability bound. The first fix
+    of this round asked a separate check (`budget.int_writable`) before the f-string. Codex round 1 at cd4d11a8 showed
+    that the int-to-str limit is process-wide: lowered by another thread between that answer and the f-string, a time
+    of 701 digits passed the check and raised CPython's raw ValueError out of `token()` and `_ats_content`. The full
+    suite at cd4d11a8 measured the cost of the second conversion: the chain at the integer limit crossed its cost
+    bound. So the conversion that writes the bytes is the only one that decides, and there is one. The caller has required ``type(time) is int`` (`_refuse_malformed_signed_fields`), so this text is
+    exactly what the f-string wrote before; a refusal is this module's typed error, which the never-raise verify
+    surfaces catch fail-closed."""
+    try:
+        return int.__repr__(time)
+    except ValueError as exc:
+        raise ProofBundleError(
+            "ATS time cannot be written as decimal text under the int-to-str limit of this interpreter — refused "
+            "before rendering the signed bytes (a shortened render would change them)") from exc
 
 
 def _refuse_malformed_signed_fields(hash_alg, covered_digest, sig_alg, time) -> None:
@@ -199,7 +224,7 @@ class ArchiveTimeStamp:
         # fix-the-CLASS (Deep-Gate iter9 Linse C): EVERY field folded into the covered token carries the
         # int->str exposure, not only `time`; refuse an implausible magnitude on all of them.
         _refuse_malformed_signed_fields(self.hash_alg, self.covered_digest, self.sig_alg, self.time)
-        base = f"{self.hash_alg}:{self.covered_digest}:{self.time}"
+        base = f"{self.hash_alg}:{self.covered_digest}:{_signierter_zeittext(self.time)}"
         if not self.sig_alg:
             return base
         # a malformed `signatures` (non-iterable container, or entries that are not (str, str) 2-tuples)
@@ -289,7 +314,7 @@ def _ats_content(hash_alg: str, covered_digest: str, time: int, sig_alg: str) ->
     # field interpolated here (sig_alg/hash_alg/covered_digest as a giant int too) has the same int->str
     # exposure. _verify_ats_signature, a never-raise surface, catches this typed refusal fail-closed.
     _refuse_malformed_signed_fields(hash_alg, covered_digest, sig_alg, time)
-    return f"archivetimestamp/v1\n{sig_alg}\n{hash_alg}\n{covered_digest}\n{time}".encode()
+    return f"archivetimestamp/v1\n{sig_alg}\n{hash_alg}\n{covered_digest}\n{_signierter_zeittext(time)}".encode()
 
 
 def _sign_ats_content(content: bytes, sig_alg: str, signers: dict) -> tuple:
@@ -928,7 +953,10 @@ class StampKey:
     ``public_keys`` holds the raw public keys of the key, by signature part, in the form of
     ``verify_sequence(authority_keys=...)`` (``{"ed25519": bytes}``, ``{"mldsa65": bytes}`` or both for a hybrid
     key). ``not_before`` and ``not_after`` are integers in the unit of an ATS ``time`` and bound the window
-    inclusively. ``key_id`` names the key in diagnostics only; it is never read from the sequence."""
+    inclusively. ``key_id`` names the key in diagnostics only; it is never read from the sequence.
+
+    The parts decide what the key verifies (7.0.0): a key of one part only stamps of that part's algorithm, and a
+    hybrid key only ``hybrid-ed25519-mldsa65`` stamps with both legs, never a stamp of one of its legs alone."""
 
     key_id: str
     public_keys: dict
@@ -1058,9 +1086,29 @@ def _stamp_policy_once(policy) -> "_GelesenePolitik | str":
     return _GelesenePolitik(keys=tuple(keys), hash_horizons=horizonte, verification_time=v)
 
 
+def _alg_des_schluessels(teile: dict) -> Optional[str]:
+    """The signature algorithm a stamp key verifies, by the parts it holds: a key of both parts is a hybrid key.
+    ``teile`` is the key's parts as `_stamp_policy_once` read them, plain text of `_STAMP_KEY_PARTS` each."""
+    ed, ml = "ed25519" in teile, "mldsa65" in teile
+    if ed and ml:
+        return "hybrid-ed25519-mldsa65"
+    return "ed25519" if ed else ("mldsa65" if ml else None)
+
+
 def _signed_by_policy_key(a: ArchiveTimeStamp, pol: _GelesenePolitik) -> list:
-    """The policy keys under which ``a`` carries a valid signature (fail-closed: an unsigned stamp has none)."""
-    return [k for k in pol.keys if _verify_ats_signature(a, k[1])]
+    """The policy keys under which ``a`` carries a valid signature (fail-closed: an unsigned stamp has none).
+
+    A KEY VERIFIES A STAMP ONLY UNDER THE ALGORITHM ITS PARTS NAME (deep gate D for 7.0.0, finding C700-L2-04): a key
+    of one part the algorithm of that part, a key of both parts, a hybrid key, a hybrid stamp with both legs only.
+    Measured on main c8fabf2c: under a policy whose one key is hybrid, a sequence whose stamps were labelled
+    ``ed25519`` and signed with the classical leg alone verified with ``renewal:every_stamp`` passing, because
+    `_verify_ats_signature` checks the leg the stamp's own label names. So whoever could sign with, or forge, the
+    Ed25519 leg met a policy that names a hybrid key, and the ML-DSA leg was never used. The rule is the one
+    ``verify_trust_pack`` holds for a policy-declared hybrid key (docs/predicates/trust-pack.md: no downgrade)."""
+    alg = _zeichen_von(a.sig_alg)
+    return [k for k in pol.keys
+            if alg is not None and alg == _alg_des_schluessels(k[1])
+            and _verify_ats_signature(a, k[1])]
 
 
 def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, pol: _GelesenePolitik) -> None:
@@ -1101,7 +1149,8 @@ def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, p
                 broken += 1
                 result.checks.append(Check(
                     f"renewal:stamp:c{ci}a{ai}:signature", False,
-                    "no key of the stamp policy verifies this stamp's signature"))
+                    "no key of the stamp policy verifies this stamp's signature under the algorithm the key's parts "
+                    "name (a hybrid key is met only by a hybrid stamp, never by one of its legs)"))
             elif not any(nb <= a.time and ref <= na for (_kid, _pk, nb, na) in signers):
                 broken += 1
                 result.checks.append(Check(

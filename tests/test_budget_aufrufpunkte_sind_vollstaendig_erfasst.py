@@ -54,6 +54,9 @@ _AUFRUFPUNKTE: dict[tuple[str, str], str | None] = {
     ("renewal.py", "renewal_work"): "tests/test_budget_kostenkurve.py::test_l_minus_eins_l_und_l_plus_eins",
     ("agent_review.py", "input_bytes"): None,
     ("verification_summary.py", "input_bytes"): None,
+    # 7.0.0, deep gate D finding C700-L1-02: the bytes canonicalize_statement writes, held at the bound and one past it.
+    ("canonical.py", "input_bytes"):
+        "tests/test_a_producer_writes_nothing_its_own_verifier_refuses_d700.py::test_both_verifiers_hold_the_bound_at_exactly_input_bytes",
 }
 
 

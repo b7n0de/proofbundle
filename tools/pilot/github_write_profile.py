@@ -245,8 +245,10 @@ def _reconcile(decision_env, outcome_env, observed_scope, gate_key, gate_id, obs
     # The pinned gate key first, before anything the decision says is read: a check that can be made is made before a
     # gap is reported, so a decision another key signed is not accepted, never unknown (Codex thread 4220771559 on
     # pull request 303: an unreadable decidedAt returned unknown before the signature was looked at).
-    # crypto_ok is False when a signature was checked and failed, None when the envelope gave nothing to check; the
-    # second is input not in the profile's shape and stays a gap below.
+    # crypto_ok is True when a signature verifies under the pinned key, None when the envelope was refused before any
+    # signature is read, which is input not in the profile's shape and stays a gap below, and False otherwise. False
+    # also covers an otherwise readable envelope whose one `sig` the verifier cannot decode, and another
+    # payloadType; for both no signature is checked.
     vorab = verify_decision_receipt(decision_env, gate_key)
     checks["decision_signed_by_gate_key"] = vorab["crypto_ok"]
     if vorab["crypto_ok"] is False:

@@ -965,6 +965,12 @@ def verify_trust_pack(envelope: dict, *, strict: bool = False, now: datetime | N
         if not isinstance(_sigs, list) or not _sigs:
             raise BundleFormatError("DSSE envelope.signatures must be a non-empty list")
         DEFAULT_BUDGET.check("signatures", len(_sigs))
+        # The neighbour of C700-L3-01 (deep gate of 7.0.0) in this verifier, which reads its envelope itself: a list in
+        # which no entry is an object with a string `sig` holds no signature, and the threshold loop below skipped
+        # every entry and reported the root threshold unmet, as if signatures had been checked. It is malformed here,
+        # with the words of `dsse.NO_SIGNATURE_ENTRY`, as in `dsse.verify_envelope`.
+        if not any(isinstance(entry, dict) and isinstance(entry.get("sig"), str) for entry in _sigs):
+            raise BundleFormatError(dsse.NO_SIGNATURE_ENTRY)
         # O7 payloadType-binding defense-in-depth (3.6.0): the threshold loop below binds its PAE to the
         # INTOTO_STATEMENT constant (already the STRONG binding). Pin the envelope.payloadType FIELD too,
         # fail-closed: a confused / mislabelled envelope must not pass the field through unexamined.
