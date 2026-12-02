@@ -1277,6 +1277,98 @@ const BUNDLE_MERKLE_HASH_ALG: &str = "sha256-rfc6962";
 /// The values of `proofbundle verify --anchor-target` (argparse `choices`, SPEC §7i).
 const ANCHOR_TARGETS: [&str; 3] = ["receipt", "preRegistration", "statement"];
 
+/// The closed field sets of a v0.1 bundle (SPEC.md §3, `additionalProperties: false`): mirror of Python
+/// `bundle._TOP_KEYS`, `_SIG_KEYS`, `_MERKLE_KEYS` and `_SD_KEYS`, in that order.
+const BUNDLE_FELDER: &[&str] = &[
+    "schema",
+    "payload_b64",
+    "signature",
+    "merkle",
+    "sd_jwt_vc",
+    "anchors",
+];
+const BUNDLE_SIGNATUR_FELDER: &[&str] = &["alg", "public_key_b64", "sig_b64"];
+const BUNDLE_MERKLE_FELDER: &[&str] = &[
+    "hash_alg",
+    "leaf_index",
+    "tree_size",
+    "inclusion_proof_b64",
+    "root_b64",
+];
+const BUNDLE_SD_FELDER: &[&str] = &["compact", "issuer_public_key_b64"];
+/// The `target` of an anchor a v0.1 bundle carries (SPEC §7i, the published JSON Schema): `statement` is
+/// for detached decision evidence only, so it is no target here, unlike `ANCHOR_TARGETS` above.
+const BUNDLE_ANKER_ZIELE: [&str; 2] = ["receipt", "preRegistration"];
+
+/// The form checks of Python `bundle._verify_bundle` that read no value: an unknown field at the top level,
+/// in `signature`, in `merkle` and in `sd_jwt_vc`, and an `anchors` that is no list, an entry that is no
+/// object or a `target` other than `receipt` or `preRegistration` (a JSON `null` for `anchors` or
+/// `sd_jwt_vc` is no field, as `bundle.get` reads it). Each is `BundleFormatError` in Python, exit 2,
+/// wherever Python meets it, after a signature that did not verify as well.
+///
+/// DEEP GATE D FOR 7.0.0, C700R3-L6-05 (P1, all three jurors P1): this verifier read only the fields it
+/// names, so a bundle with any of these forms verified here (exit 0) when its signature and inclusion held,
+/// while Python and SPEC §3 refuse it, measured at 2023dcba for five forms. They are read before any
+/// cryptography, as the three header fields are (Z381 F2), so every such bundle gets Python's exit. When a
+/// bundle carries more than one defect the two verifiers can name a different one first (Python reads
+/// `payload_b64` before `signature`); the exit is the same, which is what CROSS_IMPLEMENTATION_REPORT.md
+/// promises for `verify-bundle`. A value that is no object is refused where it is read, as in Python.
+fn bundle_form_pruefen(b: &serde_json::Value) -> Result<(), String> {
+    bundle_fremde_felder(b, BUNDLE_FELDER, "bundle")?;
+    if let Some(anker) = b.get("anchors").filter(|v| !v.is_null()) {
+        let Some(liste) = anker.as_array() else {
+            return Err("field anchors must be a list".into());
+        };
+        for (i, eintrag) in liste.iter().enumerate() {
+            let Some(o) = eintrag.as_object() else {
+                return Err(format!("anchors[{i}] must be a JSON object"));
+            };
+            let ziel = o.get("target");
+            if !ziel
+                .and_then(|v| v.as_str())
+                .is_some_and(|t| BUNDLE_ANKER_ZIELE.contains(&t))
+            {
+                return Err(format!(
+                    "anchors[{i}].target {} is not allowed in a proofbundle/v0.1 bundle \
+                     (receipt|preRegistration only; 'statement' is for detached decision evidence)",
+                    ziel.map_or_else(|| "None".to_string(), wie_render_safe_zeigt)
+                ));
+            }
+        }
+    }
+    for (feld, erlaubt) in [
+        ("signature", BUNDLE_SIGNATUR_FELDER),
+        ("merkle", BUNDLE_MERKLE_FELDER),
+    ] {
+        if let Some(teil) = b.get(feld) {
+            bundle_fremde_felder(teil, erlaubt, feld)?;
+        }
+    }
+    if let Some(sd) = b.get("sd_jwt_vc").filter(|v| !v.is_null()) {
+        bundle_fremde_felder(sd, BUNDLE_SD_FELDER, "sd_jwt_vc")?;
+    }
+    Ok(())
+}
+
+/// Mirror of Python `bundle._reject_unknown`, in its words (`render_keys_safe`, see `py_schluesselliste`).
+fn bundle_fremde_felder(obj: &serde_json::Value, erlaubt: &[&str], wo: &str) -> Result<(), String> {
+    let Some(m) = obj.as_object() else {
+        return Ok(());
+    };
+    let fremd: Vec<&str> = m
+        .keys()
+        .map(|k| k.as_str())
+        .filter(|k| !erlaubt.contains(k))
+        .collect();
+    if fremd.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "unknown field(s) in {wo}: {}",
+        py_schluesselliste(&fremd)
+    ))
+}
+
 fn verify_bundle(
     b: &serde_json::Value,
     expected_root: Option<&str>,
@@ -1295,6 +1387,9 @@ fn verify_bundle(
             py_repr(schema)
         ));
     }
+    // C700R3-L6-05: the closed field sets and the form of `anchors`, after the schema as in Python and before
+    // any cryptography (see `bundle_form_pruefen`).
+    bundle_form_pruefen(b)?;
     let payload_b64 = b
         .get("payload_b64")
         .and_then(|v| v.as_str())
@@ -6106,6 +6201,114 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_fields_of_a_bundle_are_a_closed_set_as_in_python() {
+        // Deep gate D for 7.0.0, C700R3-L6-05: each form Python's `_verify_bundle` refuses with BundleFormatError
+        // is malformed here too, with the signature as it is and with one that does not verify.
+        let feld = |wo: &'static str| {
+            move |v: &mut serde_json::Value| {
+                if wo == "bundle" {
+                    v["x"] = serde_json::json!(1);
+                } else {
+                    v[wo]["x"] = serde_json::json!(1);
+                }
+            }
+        };
+        let anker =
+            |wert: serde_json::Value| move |v: &mut serde_json::Value| v["anchors"] = wert.clone();
+        let sd_mit_fremdem_feld = |v: &mut serde_json::Value| {
+            v["sd_jwt_vc"] =
+                serde_json::json!({"compact": "x", "issuer_public_key_b64": "", "x": 1});
+        };
+        let formfehler: Vec<Abwandlung> = vec![
+            ("an unknown top-level field", Box::new(feld("bundle"))),
+            ("an unknown field in signature", Box::new(feld("signature"))),
+            ("an unknown field in merkle", Box::new(feld("merkle"))),
+            (
+                "an unknown field in sd_jwt_vc",
+                Box::new(sd_mit_fremdem_feld),
+            ),
+            (
+                "anchors that is no list",
+                Box::new(anker(serde_json::json!(5))),
+            ),
+            (
+                "anchors that is an object",
+                Box::new(anker(serde_json::json!({}))),
+            ),
+            (
+                "an anchor that is no object",
+                Box::new(anker(serde_json::json!([5]))),
+            ),
+            (
+                "an anchor with the target statement",
+                Box::new(anker(serde_json::json!([{"target": "statement"}]))),
+            ),
+            (
+                "an anchor without a target",
+                Box::new(anker(serde_json::json!([{}]))),
+            ),
+            (
+                "an anchor whose target is null",
+                Box::new(anker(serde_json::json!([{"target": null}]))),
+            ),
+            (
+                "an anchor whose target is a list",
+                Box::new(anker(serde_json::json!([{"target": ["receipt"]}]))),
+            ),
+            (
+                "a second anchor with another target",
+                Box::new(anker(
+                    serde_json::json!([{"target": "receipt"}, {"target": "x"}]),
+                )),
+            ),
+        ];
+        for (name, f) in &formfehler {
+            for falsch in [false, true] {
+                assert!(
+                    verify_bundle(&abgewandelt(falsch, f), None, None).is_err(),
+                    "{name}, wrong signature: {falsch}, was not malformed"
+                );
+            }
+        }
+        // THE COUNTER-DIRECTION: what Python accepts keeps its verdict.
+        let erlaubt: Vec<Abwandlung> = vec![
+            ("anchors null", Box::new(anker(serde_json::Value::Null))),
+            ("no anchors", Box::new(anker(serde_json::json!([])))),
+            (
+                "an anchor on the receipt",
+                Box::new(anker(
+                    serde_json::json!([{"target": "receipt", "type": "t"}]),
+                )),
+            ),
+            (
+                "an anchor on the preregistration",
+                Box::new(anker(serde_json::json!([{"target": "preRegistration"}]))),
+            ),
+            (
+                "sd_jwt_vc null",
+                Box::new(|v: &mut serde_json::Value| v["sd_jwt_vc"] = serde_json::Value::Null),
+            ),
+        ];
+        for (name, f) in &erlaubt {
+            assert_eq!(
+                verify_bundle(&abgewandelt(false, f), None, None),
+                Ok(true),
+                "{name}"
+            );
+            assert_eq!(
+                verify_bundle(&abgewandelt(true, f), None, None),
+                Ok(false),
+                "{name}, wrong signature"
+            );
+        }
+        // Python's words for the field names (`render_keys_safe`).
+        assert_eq!(
+            verify_bundle(&abgewandelt(false, feld("bundle")), None, None),
+            Err("unknown field(s) in bundle: [\"'x'\"]".to_string())
+        );
     }
 
     #[cfg(unix)]
