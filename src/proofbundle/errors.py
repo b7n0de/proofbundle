@@ -22,81 +22,99 @@ def _tag_part(h, part) -> None:
     """Nachtrag 46e (`KRAXO-CLOUD-N46E-TYPMARKE-IM-HERKUNFTSTOKEN-01`, Z309): absorb one token part into
     ``h`` with a TYPE MARK before its length and content, so no two parts of DIFFERENT types collide. Until
     this Nachtrag bytes and str shared one presence marker and every non-bytes part ran through ``str(...)``,
-    so ``b"x"`` and ``"x"``, ``1`` and ``"1"``, ``None`` and ``"None"`` encoded identically. Marks: ``None``
-    0x00 (no content), bytes/bytearray 0x01, str 0x02. Any OTHER type takes mark 0x03 and binds its FULL type
-    name before ``str(value)`` (VERTRAG 1, variant a): this keeps the encoding TOTAL — every value encodes
-    deterministically, so a genuine verification run (where both stamp and verify use this one encoding) stays
-    authentic — while still separating e.g. ``int`` 1 from ``str`` "1" by their distinct type names. Variant b
-    (fail-closed non-authentic for a non-str/bytes/None part) was not taken because it would turn a genuine run
-    into a refusal the moment any real verifier produced a non-str check name or detail; VERTRAG 4 measures
-    whether any does (the report names the sites, empty or not). The token is process-internal: its HMAC key
-    (``_ORIGIN_KEY``) is never serialised, so a token is meaningful only inside THIS process. The token string
-    itself may sit in a returned result or ``lineage`` dict (``decision.py``, ``relation.py``); an UNCHANGED
-    copy stays authentic in this process, any copy is worthless in another process, and the CLI never emits it
-    (Nachtrag 46g strips ``verified_origin`` from ``--json`` output).
+    so ``b"x"`` and ``"x"``, ``1`` and ``"1"``, ``None`` and ``"None"`` encoded identically. The token is
+    process-internal: its HMAC key (``_ORIGIN_KEY``) is never serialised, so a token is meaningful only inside THIS
+    process. The token string itself may sit in a returned result or ``lineage`` dict (``decision.py``,
+    ``relation.py``); an UNCHANGED copy stays authentic in this process, any copy is worthless in another process,
+    and the CLI never emits it (Nachtrag 46g strips ``verified_origin`` from ``--json`` output).
 
-    7.0.0 (deep gate D and codex round 1 at cd4d11a8): a part of mark 0x03 whose ``str()`` raises, or whose class
-    names no text as its module, raises :class:`_NichtKodierbar`; stamping then records no token and judging answers
-    False (see :func:`_als_text`). Every text is written with :func:`_utf8`, total for every ``str``."""
-    if part is None:
-        h.update(b"\x00")
-        return
-    if isinstance(part, (bytes, bytearray)):
-        mark, b = b"\x01", bytes(part)
-    elif isinstance(part, str):
-        mark, b = b"\x02", _utf8(part)
-    else:
-        modul = type(part).__module__
-        if type(modul) is not str:   # a class may set any __module__; the qualname is always a str
-            raise _NichtKodierbar(type(part).__qualname__)
-        tname = _utf8(modul + "." + type(part).__qualname__)
-        h.update(b"\x03")
-        h.update(len(tname).to_bytes(8, "big"))
-        h.update(tname)
-        b = _als_text(part)
-        h.update(len(b).to_bytes(8, "big"))
-        h.update(b)
-        return
+    7.0.0, ONLY SUPPORTED VALUES, RECURSIVELY (deep gate D, then codex rounds 1 and 2 at cd4d11a8 and 1d58eb04). Until
+    7.0.0 any other type took mark 0x03 with its type name before ``str(value)`` (variant a of Nachtrag 46e). That
+    encoding was neither total nor injective: ``str()`` of a container holding an integer of 701 digits raised
+    CPython's int-to-str ValueError under the lowest limit out of ``policy.evaluate_policy`` (36 calls over 14 paths),
+    and ``[1]`` and ``[x]`` with ``repr(x) == "1"`` wrote the same text, so a detail changed after stamping kept its
+    token. Now a part is encoded only when its type is one this encoding reads by its stored value
+    (:func:`_kodiere`), and every other part makes the result NOT AUTHENTICATABLE (:class:`_NichtKodierbar`):
+    stamping records no token, judging answers False, as for a hand-built result. The supported types are the JSON
+    values and bytes, which is what the real producers write (VERTRAG 4 of Nachtrag 46e: str names and details;
+    bytes, str and None as state parts; a JSON value as the supersession of a lineage), so a genuine run stays
+    authentic."""
+    _kodiere(h, part, (), 0)
+
+
+#: How deep a part may nest before it is not authenticatable; a real part nests a JSON value of a receipt.
+_TIEFE = 64
+
+
+class _NichtKodierbar(Exception):
+    """A token part this process does not encode: the result holding it is not authenticatable (see :func:`_tag_part`).
+    Internal; it never leaves this module."""
+
+
+def _feld(h, mark: bytes, b: bytes) -> None:
     h.update(mark)
     h.update(len(b).to_bytes(8, "big"))
     h.update(b)
 
 
-class _NichtKodierbar(Exception):
-    """A token part this process cannot write: the result holding it is not authenticatable (see :func:`_als_text`).
-    Internal; it never leaves this module."""
+def _typname(part) -> bytes:
+    modul = type(part).__module__
+    if type(modul) is not str:   # a class may set any __module__; the qualname is always a str
+        raise _NichtKodierbar(type(part).__qualname__)
+    return _utf8(modul + "." + type(part).__qualname__)
 
 
-def _als_text(part) -> bytes:
-    """The content bytes of a token part of mark 0x03 (a type other than None, bytes and str).
+def _kodiere(h, part, offen: tuple, tiefe: int) -> None:
+    """One part, by its STORED value, read with the base methods of its type, so no method of a subclass runs:
 
-    DEEP GATE D FOR 7.0.0, THE CLASS OF C700R3-L6-01, found by the hardened property of 7.0.0
-    (tests/test_an_integer_that_cannot_be_written_never_escapes_a_result_surface.py, its walk into dataclasses): a
-    `VerificationResult` whose check name, check detail or verified field held an integer of 701 digits made
-    ``str(part)`` raise CPython's int-to-str ValueError under the lowest limit, out of ``policy.evaluate_policy`` and
-    ``intoto.svr_properties``, 36 calls over 14 paths, all at this one line.
+    - ``None``: mark 0x00 alone.
+    - ``bytes`` and ``bytearray``: mark 0x01, length, the stored buffer through ``memoryview`` (codex round 2 at
+      1d58eb04: ``bytes(part)`` ran ``__bytes__`` of a subclass, which could answer the bytes of another value). Both
+      share the mark: the promise is the byte value, which is what a judge compares.
+    - ``str``: mark 0x02, length, the text through :func:`_utf8`.
+    - ``bool``, ``int`` and ``float``: mark 0x03, the full type name, then the value: ``True`` or ``False``; an
+      integer in hexadecimal after ``x`` (CPython limits no power-of-two base, so the same bytes under every limit);
+      a float through ``float.__repr__``, which round-trips.
+    - ``list`` and ``tuple`` of exactly these types: mark 0x04, the type name, the count, then each item.
+    - ``dict`` of exactly this type: mark 0x05, the count, then each key and value in order.
 
-    An ``int`` (never a ``bool``) is written in hexadecimal after the letter ``x``: CPython limits no power-of-two
-    base, so the same integer gives the same bytes under every limit (a token stamped under one limit verifies under
-    another), and hex is exact, so two integers never share a text. The type name before it still separates an
-    ``int`` from an ``int`` subclass and from a ``str``, and the base method runs no ``__format__`` of a subclass.
-
-    Every other value is written with ``str()`` as before. When ``str()`` raises, whatever the exception and whatever
-    its text, the part is NOT AUTHENTICATABLE (:class:`_NichtKodierbar`): stamping leaves the result without a token
-    and judging it answers False, so it is refused like a hand-built one, and nothing escapes. The first fix of this
-    round wrote one fixed text per type instead; codex round 1 at cd4d11a8 (P1) showed that two different
-    containers then shared it, so a detail changed from ``[10**700]`` to ``[10**700 + 1]`` after stamping kept its
-    token, and it matched the exception by its message, which any ``__str__`` can imitate. A container holding an
-    integer past the limit can therefore be authentic under one limit and not under a lower one; that direction
-    only refuses, it never accepts a changed state. No real verifier records such a part: its names and details are
-    texts."""
-    if isinstance(part, int) and not isinstance(part, bool):
-        return b"x" + int.__format__(part, "x").encode("ascii")
-    try:
-        text = str(part)
-    except Exception as exc:  # noqa: BLE001 — any refusal to be written makes the part unauthenticatable
-        raise _NichtKodierbar(type(part).__qualname__) from exc
-    return _utf8(text)
+    Anything else, a subclass of a container, a cycle and a nesting deeper than :data:`_TIEFE` raise
+    :class:`_NichtKodierbar`. Marks, lengths and counts make the encoding prefix-free, so two different parts never
+    share it."""
+    if tiefe > _TIEFE:
+        raise _NichtKodierbar("nesting")
+    if part is None:
+        h.update(b"\x00")
+    elif isinstance(part, (bytes, bytearray)):
+        _feld(h, b"\x01", bytes(memoryview(part)))
+    elif isinstance(part, str):
+        _feld(h, b"\x02", _utf8(part))
+    elif isinstance(part, bool):
+        _feld(h, b"\x03", _typname(part))
+        h.update(b"True" if part is True else b"False")
+    elif isinstance(part, int):
+        _feld(h, b"\x03", _typname(part))
+        _feld(h, b"x", int.__format__(part, "x").encode("ascii"))
+    elif isinstance(part, float):
+        _feld(h, b"\x03", _typname(part))
+        _feld(h, b"f", float.__repr__(part).encode("ascii"))
+    elif type(part) in (list, tuple, dict):
+        if id(part) in offen:
+            raise _NichtKodierbar("cycle")
+        innen = offen + (id(part),)
+        if type(part) is dict:
+            h.update(b"\x05")
+            h.update(dict.__len__(part).to_bytes(8, "big"))
+            for k, v in dict.items(part):
+                _kodiere(h, k, innen, tiefe + 1)
+                _kodiere(h, v, innen, tiefe + 1)
+        else:
+            _feld(h, b"\x04", _typname(part))
+            h.update(len(part).to_bytes(8, "big"))
+            for x in part:
+                _kodiere(h, x, innen, tiefe + 1)
+    else:
+        raise _NichtKodierbar(type(part).__qualname__)
 
 
 def _utf8(text: str) -> bytes:
@@ -104,6 +122,12 @@ def _utf8(text: str) -> bytes:
     ``"\\ud800"``, is written with ``surrogatepass`` instead of raising, and that error handler maps each code point
     to its own bytes, so two texts never share them. The base method runs no ``encode`` of a ``str`` subclass."""
     return str.encode(text, "utf-8", "surrogatepass")
+
+
+def _ist_token(token) -> bool:
+    """Whether ``token`` has the form this process stamps: a ``str`` of 64 lowercase hex digits. Checked before
+    ``hmac.compare_digest``, which raises for a ``str`` outside ASCII (codex round 2 at 1d58eb04)."""
+    return type(token) is str and len(token) == 64 and all(c in "0123456789abcdef" for c in token)
 
 
 def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[str],
@@ -141,7 +165,11 @@ def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[
     6.2.1 R6b-1/R6b-2 (Z309): the token also covers ``inclusion_context``, the digest of the whole inclusion
     context the passing inclusion check verified (hash algorithm, leaf index, tree size, audit path, root;
     ``merkle._inclusion_context_digest``). An equal root does not name one inclusion, so a judge compares
-    this digest, not the root alone."""
+    this digest, not the root alone.
+
+    7.0.0: this function may raise for a part it does not encode or a ``checks`` it cannot read; its two callers,
+    ``stamp_origin`` and ``origin_authentic``, turn every ``Exception`` into no token and False. A ``BaseException``
+    such as ``KeyboardInterrupt`` is not an answer and passes through."""
     h = hmac.new(_ORIGIN_KEY, digestmod=hashlib.sha256)
     for part in (signer_pub, payload_digest, merkle_root, inclusion_root, sd_jwt_vc_compact, inclusion_context):
         _tag_part(h, part)   # Nachtrag 46e: type-marked (None/bytes/str/other), so bytes and str never collide
@@ -177,10 +205,8 @@ def _origin_token(domain: bytes, parts) -> Optional[str]:
     h.update(domain)
     try:
         for part in parts:
-            _tag_part(h, part)   # Nachtrag 46e: type-marked (None/bytes/str/other), so bytes and str never collide
-    except _NichtKodierbar:
-        # 7.0.0, codex round 1 at cd4d11a8: a part this process cannot write gets no token, so the result is refused
-        # as a hand-built one would be (see _als_text).
+            _tag_part(h, part)   # Nachtrag 46e: type-marked, see _kodiere
+    except Exception:  # noqa: BLE001 — 7.0.0: a part not encoded, or parts not readable, give no token (see _tag_part)
         return None
     return h.hexdigest()
 
@@ -188,9 +214,9 @@ def _origin_token(domain: bytes, parts) -> Optional[str]:
 def _origin_authentic(domain: bytes, token, parts) -> bool:
     """True only when ``token`` is the str this process stamped with :func:`_origin_token` over exactly
     ``(domain, parts)``. A dict result carrying no token (hand-built) or one whose captured fields were
-    changed after stamping fails, and so does one with a part this process cannot write (see
-    :func:`_als_text`). Not a defence against code that can read ``_ORIGIN_KEY``."""
-    if not isinstance(token, str):
+    changed after stamping fails, and so does one with a part this process does not encode or a token of another
+    form (see :func:`_tag_part` and :func:`_ist_token`). Not a defence against code that can read ``_ORIGIN_KEY``."""
+    if not _ist_token(token):
         return False
     jetzt = _origin_token(domain, parts)
     return jetzt is not None and hmac.compare_digest(token, jetzt)
@@ -273,23 +299,25 @@ class VerificationResult:
         """Record the origin token over the verified state AND the checks currently on this result. Called by
         the verifier exactly once, after the signature, the out-of-payload Merkle root and ALL checks are
         recorded (Nachtrag 46c: the token covers the checks, so it must be stamped after the last check). A result
-        with a part this process cannot write gets NO token and is refused like a hand-built one (7.0.0, see
-        :func:`_als_text`); stamping never raises for it."""
+        with a part this process does not encode gets NO token and is refused like a hand-built one (7.0.0, see
+        :func:`_tag_part`); stamping clears an earlier token first and raises no ``Exception``."""
+        self.verified_origin = None
         try:
             self.verified_origin = _compute_origin_token(
                 self.verified_signer_pub, self.verified_payload_digest, self.verified_merkle_root, self.checks,
                 inclusion_root=self.verified_inclusion_root, sd_jwt_vc_compact=self.verified_sd_jwt_vc_compact,
                 inclusion_context=self.verified_inclusion_context)
-        except _NichtKodierbar:
+        except Exception:  # noqa: BLE001 — 7.0.0: no token for a state this process does not encode
             self.verified_origin = None
 
     def origin_authentic(self) -> bool:
         """True only when this result carries a token this process's verifier stamped over exactly the fields
         AND checks it now holds. A hand-built result (no token), one whose verified_* fields were changed, or
         one whose checks were changed/removed/added after stamping (Nachtrag 46c) fails, and so does one with a
-        part this process cannot write (7.0.0, see :func:`_als_text`). Not a defence against code that can read
-        _ORIGIN_KEY (out of scope per the review)."""
-        if not isinstance(self.verified_origin, str):
+        part this process does not encode, an unreadable ``checks`` or a token of another form (7.0.0, see
+        :func:`_tag_part` and :func:`_ist_token`). Not a defence against code that can read _ORIGIN_KEY (out of scope
+        per the review)."""
+        if not _ist_token(self.verified_origin):
             return False
         try:
             jetzt = _compute_origin_token(self.verified_signer_pub, self.verified_payload_digest,
@@ -297,7 +325,7 @@ class VerificationResult:
                                           inclusion_root=self.verified_inclusion_root,
                                           sd_jwt_vc_compact=self.verified_sd_jwt_vc_compact,
                                           inclusion_context=self.verified_inclusion_context)
-        except _NichtKodierbar:
+        except Exception:  # noqa: BLE001 — 7.0.0: a state this process does not encode is not authentic
             return False
         return hmac.compare_digest(self.verified_origin, jetzt)
 

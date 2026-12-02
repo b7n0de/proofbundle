@@ -324,7 +324,9 @@ _OhneModultext.__module__ = 5
 class AnUnwritablePartIsNeverAuthenticAndNeverShared(unittest.TestCase):
     """Codex round 1 at cd4d11a8, P1: the first fix gave every container of one type whose ``str()`` failed the same
     token bytes, so ``[10**700]`` changed to ``[10**700 + 1]`` after stamping kept its token under the lowest limit.
-    Now such a part makes the result not authenticatable: no token at stamping, False at judging, nothing raised."""
+    Since round 3 a list of integers is a supported value, encoded item by item in hexadecimal, so it has a token
+    under every limit and a changed item loses it; a value the encoding does not support has no token, False at
+    judging, nothing raised."""
 
     def _ergebnis(self, detail):
         from proofbundle.errors import VerificationResult
@@ -336,8 +338,8 @@ class AnUnwritablePartIsNeverAuthenticAndNeverShared(unittest.TestCase):
     def test_two_containers_never_share_a_token_under_the_lowest_limit(self) -> None:
         r = self._ergebnis([10 ** 700])
         _unter_grenze(_UNTEN, r.stamp_origin)
-        self.assertIsNone(r.verified_origin, "a part this process cannot write got a token")
-        self.assertIs(_unter_grenze(_UNTEN, r.origin_authentic), False)
+        self.assertIsInstance(r.verified_origin, str, "a list of integers is supported under every limit")
+        self.assertIs(_unter_grenze(_UNTEN, r.origin_authentic), True, "CONTROL: the unchanged state is authentic")
         r.checks[0].detail = [10 ** 700 + 1]
         self.assertIs(_unter_grenze(_UNTEN, r.origin_authentic), False)
 
@@ -357,10 +359,8 @@ class AnUnwritablePartIsNeverAuthenticAndNeverShared(unittest.TestCase):
                               "a scalar integer is written in hex, the same bytes under every limit")
                 behaelter = self._ergebnis([10 ** 700])
                 _unter_grenze(stempel, behaelter.stamp_origin)
-                # stamped under the default limit, it holds a token; judged under the lowest, the part cannot be
-                # written and the answer is a refusal, never an exception; stamped under the lowest, it holds none.
-                # Both directions refuse, neither accepts.
-                self.assertIs(_unter_grenze(urteil, behaelter.origin_authentic), False)
+                self.assertIs(_unter_grenze(urteil, behaelter.origin_authentic), True,
+                              "a list of integers is encoded item by item in hex, the same bytes under every limit")
 
     def test_a_foreign_value_error_with_the_same_text_is_not_authenticatable(self) -> None:
         for wert in (_FremderFehler(1), _OhneModultext()):
@@ -376,7 +376,7 @@ class AnUnwritablePartIsNeverAuthenticAndNeverShared(unittest.TestCase):
         from proofbundle.errors import _origin_authentic, _origin_token
         self.assertIsNone(_origin_token(b"probe", ("a", _FremderFehler(1))))
         self.assertIs(_origin_authentic(b"probe", "0" * 64, ("a", _FremderFehler(1))), False)
-        self.assertIsNone(_unter_grenze(_UNTEN, lambda: _origin_token(b"probe", ("a", [10 ** 700]))))
+        self.assertIsNone(_origin_token(b"probe", ("a", [_FremderFehler(1)])))
         t = _origin_token(b"probe", ("a", 10 ** 700))
         self.assertIs(_unter_grenze(_UNTEN, lambda: _origin_authentic(b"probe", t, ("a", 10 ** 700))), True,
                       "CONTROL: a writable state stays authentic")
@@ -389,6 +389,113 @@ class AnUnwritablePartIsNeverAuthenticAndNeverShared(unittest.TestCase):
         self.assertNotEqual(a.verified_origin, b.verified_origin)
         a.checks[0].name = "\udfff"
         self.assertIs(a.origin_authentic(), False)
+
+
+class _GleicheBytes(bytes):
+    """A bytes subclass whose ``__bytes__`` answers one fixed value, whatever it stores (codex round 2 at 1d58eb04)."""
+
+    def __bytes__(self):
+        return b"fixed"
+
+
+class _WerfendeBytes(bytes):
+    def __bytes__(self):
+        raise ValueError("no bytes")
+
+
+class _ReprEins:
+    def __repr__(self):
+        return "1"
+
+    __str__ = __repr__
+
+
+class OnlySupportedValuesAreEncodedByTheirStoredValue(unittest.TestCase):
+    """Codex round 2 at 1d58eb04, P1 findings 1 to 3: ``bytes(part)`` ran ``__bytes__`` of a subclass; a successful
+    ``str()`` was no injective encoding (``[1]`` and ``[x]`` with ``repr(x) == "1"``); and stamping or judging let
+    exceptions escape. The token now encodes JSON values and bytes by their stored value and nothing else, and both
+    token boundaries answer every ``Exception`` with no token or False."""
+
+    def _ergebnis(self, detail):
+        from proofbundle.errors import VerificationResult
+        r = VerificationResult()
+        r.add("ed25519-signature", True, "payload signed by stated key")
+        r.checks[0].detail = detail
+        return r
+
+    def test_a_bytes_subclass_is_read_by_its_stored_buffer(self) -> None:
+        r = self._ergebnis(_GleicheBytes(b"A"))
+        r.stamp_origin()
+        self.assertIs(r.origin_authentic(), True, "CONTROL: the unchanged state is authentic")
+        r.checks[0].detail = _GleicheBytes(b"B")
+        self.assertIs(r.origin_authentic(), False, "another stored value kept the token through __bytes__")
+        w = self._ergebnis(_WerfendeBytes(b"A"))
+        w.stamp_origin()
+        self.assertIs(w.origin_authentic(), True, "the stored buffer is read without __bytes__")
+
+    def test_an_unsupported_value_never_shares_the_token_of_a_supported_one(self) -> None:
+        r = self._ergebnis([1])
+        r.stamp_origin()
+        self.assertIs(r.origin_authentic(), True)
+        r.checks[0].detail = [_ReprEins()]
+        self.assertIs(r.origin_authentic(), False, "[x] with repr(x) == '1' kept the token of [1]")
+        x = self._ergebnis([_ReprEins()])
+        x.stamp_origin()
+        self.assertIsNone(x.verified_origin, "an unsupported value got a token")
+
+    def test_a_json_value_is_authentic_and_every_change_is_seen(self) -> None:
+        wert = {"a": [1, 2.5, None, True, "x", {"b": b"c"}], "d": (False, -0.0)}
+        r = self._ergebnis(wert)
+        r.stamp_origin()
+        self.assertIs(r.origin_authentic(), True)
+        for geaendert in ({"a": [1, 2.5000001, None, True, "x", {"b": b"c"}], "d": (False, -0.0)},
+                          {"a": [1, 2.5, None, True, "x", {"b": b"c"}], "d": (False, 0.0)},
+                          {"a": [1, 2.5, None, 1, "x", {"b": b"c"}], "d": (False, -0.0)},
+                          {"a": [1, 2.5, None, True, "x", {"b": "c"}], "d": (False, -0.0)},
+                          {"a": [1, 2.5, None, True, "x", {"b": b"c"}], "d": [False, -0.0]},
+                          {"d": (False, -0.0), "a": [1, 2.5, None, True, "x", {"b": b"c"}]}):
+            with self.subTest(geaendert=repr(geaendert)[:60]):
+                r.checks[0].detail = geaendert
+                self.assertIs(r.origin_authentic(), False)
+
+    def test_a_cycle_or_a_deep_nesting_has_no_token_and_raises_nothing(self) -> None:
+        zyklus = []
+        zyklus.append(zyklus)
+        tief = []
+        for _ in range(200):
+            tief = [tief]
+        for wert in (zyklus, tief):
+            with self.subTest(art="Zyklus" if wert is zyklus else "Tiefe"):
+                r = self._ergebnis(wert)
+                r.stamp_origin()
+                self.assertIsNone(r.verified_origin)
+                self.assertIs(r.origin_authentic(), False)
+
+    def test_stamping_and_judging_raise_nothing_for_a_hand_built_shape(self) -> None:
+        from proofbundle.errors import VerificationResult, _origin_authentic
+        gut = self._ergebnis("x")
+        gut.stamp_origin()
+        token = gut.verified_origin
+        for checks in (None, [object()], 5):
+            with self.subTest(checks=repr(checks)):
+                r = VerificationResult(checks=checks)
+                r.stamp_origin()
+                self.assertIsNone(r.verified_origin)
+                r.verified_origin = token
+                self.assertIs(r.origin_authentic(), False)
+        for falsch in ("\u00e9" * 64, "A" * 64, "0" * 63, b"0" * 64, None, 5):
+            with self.subTest(token=repr(falsch)[:20]):
+                gut.verified_origin = falsch
+                self.assertIs(gut.origin_authentic(), False)
+                self.assertIs(_origin_authentic(b"probe", falsch, ("a",)), False)
+
+    def test_stamping_clears_an_earlier_token_first(self) -> None:
+        r = self._ergebnis("x")
+        r.stamp_origin()
+        self.assertIsInstance(r.verified_origin, str)
+        r.checks[0].detail = _ReprEins()
+        r.stamp_origin()
+        self.assertIsNone(r.verified_origin, "an earlier token stayed on a state that is not encoded")
 
 
 class TheIntegerBudgetReadsTheStoredSize(unittest.TestCase):
@@ -436,6 +543,50 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
                     _unter_grenze(_UNTEN, aufruf)
                 self.assertIsInstance(_unter_grenze(_VORGABE, aufruf), (str, bytes),
                                       "CONTROL: the default limit writes the same time")
+
+    def test_a_limit_lowered_between_the_checks_and_the_write_gives_the_typed_error(self) -> None:
+        """Codex round 2 at 1d58eb04, P1 finding 4: the test above holds the limit during each call, and the flow of
+        cd4d11a8 (a separate writability check) passed it too. Here the limit drops right after the guard of the
+        signed fields, before the time is written, which is the change the separate check could not see."""
+        from unittest import mock
+
+        from proofbundle import renewal
+        from proofbundle.errors import ProofBundleError
+        echt = renewal._refuse_malformed_signed_fields
+
+        def senkt(*args, **kwargs):
+            echt(*args, **kwargs)
+            sys.set_int_max_str_digits(_UNTEN)
+
+        ats = renewal.ArchiveTimeStamp("sha256", "ab" * 32, 10 ** 700, sig_alg="ed25519",
+                                       signatures=(("ed25519", "AA=="),))
+        for name, aufruf in (("_ats_content", lambda: renewal._ats_content("sha256", "ab" * 32, 10 ** 700, "ed25519")),
+                             ("token", ats.token)):
+            with self.subTest(name=name):
+                with mock.patch.object(renewal, "_refuse_malformed_signed_fields", senkt):
+                    with self.assertRaises(ProofBundleError):
+                        _unter_grenze(_VORGABE, aufruf)
+
+    def test_the_time_is_converted_once_per_signed_text(self) -> None:
+        from unittest import mock
+
+        from proofbundle import renewal
+        echt = renewal._signierter_zeittext
+        aufrufe = []
+
+        def zaehlt(time):
+            aufrufe.append(time)
+            return echt(time)
+
+        ats = renewal.ArchiveTimeStamp("sha256", "ab" * 32, 1764670000, sig_alg="ed25519",
+                                       signatures=(("ed25519", "AA=="),))
+        for name, aufruf in (("_ats_content", lambda: renewal._ats_content("sha256", "ab" * 32, 1764670000, "ed25519")),
+                             ("token", ats.token)):
+            with self.subTest(name=name):
+                aufrufe.clear()
+                with mock.patch.object(renewal, "_signierter_zeittext", zaehlt):
+                    aufruf()
+                self.assertEqual(aufrufe, [1764670000])
 
     def test_CONTROL_the_signed_bytes_are_the_text_of_before(self) -> None:
         from proofbundle import renewal
