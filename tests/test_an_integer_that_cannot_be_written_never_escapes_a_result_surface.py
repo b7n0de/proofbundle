@@ -601,25 +601,59 @@ class EveryStoredValueKeepsItsOwnToken(unittest.TestCase):
         class Aufzeichnend(list):
             pass
 
+        gestempelt = [1, {"a": 1}]
+
         class Luegner(list):
+            """Stores another value and answers the WHOLE stamped value through every method of its own (codex round 4
+            at c75e1169, P1 finding 5: answering ``[1]`` let an encoding through these methods fail as well)."""
+
             def __iter__(self):
-                return iter([1])
+                return iter(gestempelt)
+
+            def __len__(self):
+                return len(gestempelt)
+
+            def __getitem__(self, i):
+                return gestempelt[i]
+
+        class Buch(dict):
+            """Stores ``{"a": 2}`` and answers the stamped ``{"a": 1}`` through every method of its own."""
+
+            def items(self):
+                return [("a", 1)]
+
+            def keys(self):
+                return ["a"]
+
+            def values(self):
+                return [1]
+
+            def __iter__(self):
+                return iter(["a"])
+
+            def __getitem__(self, k):
+                return 1
+
+            def get(self, k, d=None):
+                return 1
 
             def __len__(self):
                 return 1
 
-        class Buch(dict):
-            def items(self):
-                return [("a", 1)]
-
-        r = self._ergebnis([1, {"a": 1}])
+        r = self._ergebnis(gestempelt)
         r.stamp_origin()
         r.checks[0].detail = Aufzeichnend([1, Buch({"a": 1})])
         self.assertIs(r.origin_authentic(), True, "a subclass storing the same value is the same value")
-        r.checks[0].detail = Luegner([2, {"a": 1}])
-        self.assertIs(r.origin_authentic(), False, "a subclass whose __iter__ answers [1] is judged by what it stores")
-        r.checks[0].detail = [1, Buch({"a": 2})]
-        self.assertIs(r.origin_authentic(), False, "a dict subclass whose items() answers the old value is judged by its store")
+        luegner = Luegner([2, {"a": 1}])
+        self.assertEqual((list(luegner), len(luegner), luegner[0]), (gestempelt, 2, 1),
+                         "CONTROL: through its own methods the subclass is the stamped value")
+        r.checks[0].detail = luegner
+        self.assertIs(r.origin_authentic(), False, "a subclass that answers the stamped value is judged by what it stores")
+        buch = Buch({"a": 2})
+        self.assertEqual((dict(buch.items()), buch["a"], buch.get("a")), ({"a": 1}, 1, 1),
+                         "CONTROL: through its own methods the dict subclass is the stamped value")
+        r.checks[0].detail = [1, buch]
+        self.assertIs(r.origin_authentic(), False, "a dict subclass that answers the stamped value is judged by its store")
 
     def test_a_token_is_read_by_its_stored_text(self) -> None:
         """A recording subclass of str that stores the stamped token is that token (the promised form); one whose
@@ -653,6 +687,190 @@ class EveryStoredValueKeepsItsOwnToken(unittest.TestCase):
                 self.assertIs(_origin_authentic(domain, "0" * 64, ("a",)), False)
 
 
+class _KlasseWirft:
+    """An object whose ``__class__`` attribute runs code and raises: ``isinstance`` asks it."""
+
+    @property
+    def __class__(self):
+        raise RuntimeError("__class__ of the object ran")
+
+
+class _KlasseNenntText:
+    """An object whose ``__class__`` attribute answers ``str``: ``isinstance(x, str)`` says True for it."""
+
+    @property
+    def __class__(self):
+        return str
+
+
+class EveryReadingOfTheOriginIsOfTheStoredState(unittest.TestCase):
+    """Codex round 4 at c75e1169, two P0 and one P1 at the readings around the encoding of round 4. The lineage read its
+    fields with the ``get`` of a dict subclass; the origin token and ``VerificationResult.ok`` read the checks with the
+    ``len`` and ``__iter__`` of a list subclass and each check by its attributes; and ``isinstance`` at the token ran a
+    ``__class__`` property outside the boundary of both callers. The public judges were not reached, since `_ein_stand`
+    copies their arguments by what they store first; ``ok``, ``origin_authentic()`` and the lineage check were. Every
+    reading now takes what is stored, once, and no exception leaves a boundary."""
+
+    def _ergebnis(self):
+        from proofbundle.errors import VerificationResult
+        r = VerificationResult()
+        r.add("ed25519-signature", True, "payload signed by stated key")
+        r.stamp_origin()
+        return r
+
+    def _linie(self, resolution="VERIFIED"):
+        return {"lineage": "VERIFIED", "errors": [], "supersededByAttached": None,
+                "edges": [{"relation": "supersedes", "targetDigest": "ab" * 32, "resolution": resolution,
+                           "errors": [], "verified_under": "a2V5"}]}
+
+    def test_an_added_failed_check_is_never_hidden(self) -> None:
+        from proofbundle.errors import Check
+        r = self._ergebnis()
+        alt = r.checks[0]
+
+        class Aufzeichnend(list):
+            pass
+
+        class Verschweiger(list):
+            """Stores an added failed check and answers only the stamped one."""
+
+            def __len__(self):
+                return 1
+
+            def __iter__(self):
+                return iter([alt])
+
+            def __getitem__(self, i):
+                return [alt][i]
+
+        r.checks = Aufzeichnend([alt])
+        self.assertIs(r.origin_authentic(), True, "CONTROL: a subclass storing the stamped checks is those checks")
+        self.assertIs(r.ok, True, "CONTROL: and it is ok")
+        r.checks = Verschweiger([alt, Check("merkle-inclusion", False, "not included")])
+        self.assertEqual((list(r.checks), len(r.checks)), ([alt], 1), "CONTROL: the subclass answers only the stamped check")
+        self.assertIs(r.origin_authentic(), False, "a stored failed check is no stamped state")
+        self.assertIs(r.ok, False, "a stored failed check makes the result not ok")
+
+    def test_a_check_is_read_once_from_its_stored_fields(self) -> None:
+        from types import SimpleNamespace
+
+        from proofbundle.errors import Check
+        name, detail = "ed25519-signature", "payload signed by stated key"
+
+        class Wechsler(Check):
+            """Stores ``ok`` and answers True through its attribute."""
+
+            def __getattribute__(self, feld):
+                if feld == "ok":
+                    return True
+                return object.__getattribute__(self, feld)
+
+        class Werfer(Check):
+            def __getattribute__(self, feld):
+                raise RuntimeError(f"attribute {feld} of the check ran")
+
+        class EigenesFeldbuch(Check):
+            @property
+            def __dict__(self):
+                raise RuntimeError("__dict__ of the check ran")
+
+        ohne_detail = object.__new__(Check)
+        object.__setattr__(ohne_detail, "name", name)
+        object.__setattr__(ohne_detail, "ok", True)
+        faelle = (
+            ("an attribute answers True, False is stored", Wechsler(name, False, detail), False),
+            ("every attribute raises, False is stored", Werfer(name, False, detail), False),
+            ("every attribute raises, the stamped fields are stored", Werfer(name, True, detail), True),
+            ("its __dict__ raises, the stamped fields are stored", EigenesFeldbuch(name, True, detail), True),
+            ("no Check", SimpleNamespace(name=name, ok=True, detail=detail), False),
+            ("a Check without its stored detail", ohne_detail, False),
+        )
+        self.assertIs(Wechsler(name, False, detail).ok, True, "CONTROL: the attribute of the subclass answers True")
+        for fall, check, erwartet in faelle:
+            with self.subTest(fall=fall):
+                r = self._ergebnis()
+                r.checks[0] = check
+                self.assertIs(r.origin_authentic(), erwartet)
+                self.assertIs(r.ok, erwartet, "the verdict reads the state the token reads")
+
+    def test_the_lineage_reads_its_fields_by_their_stored_value(self) -> None:
+        from proofbundle import relation as rel
+        linie = self._linie()
+        rel._stamp_lineage_origin(linie, "a2V5", None)
+        gestempelt = linie["edges"]
+
+        class Aufzeichnend(dict):
+            pass
+
+        class Vorspieler(dict):
+            """Stores unresolved edges and answers the stamped verified ones."""
+
+            def get(self, k, d=None):
+                return gestempelt if k == "edges" else dict.get(self, k, d)
+
+            def __getitem__(self, k):
+                return gestempelt if k == "edges" else dict.__getitem__(self, k)
+
+        class Werfer(dict):
+            def get(self, k, d=None):
+                raise RuntimeError("get of the lineage ran")
+
+            def __getitem__(self, k):
+                raise RuntimeError("__getitem__ of the lineage ran")
+
+            def __contains__(self, k):
+                raise RuntimeError("__contains__ of the lineage ran")
+
+        self.assertIs(rel._lineage_signer_bound(Aufzeichnend(linie), "a2V5", None), True,
+                      "CONTROL: a subclass storing the stamped lineage is that lineage")
+        vorspieler = Vorspieler(linie)
+        dict.__setitem__(vorspieler, "edges", self._linie("DECLARED_UNRESOLVED")["edges"])
+        self.assertIs(vorspieler.get("edges"), gestempelt, "CONTROL: the subclass answers the stamped edges")
+        self.assertIs(rel._lineage_signer_bound(vorspieler, "a2V5", None), False, "stored unresolved edges are not bound")
+        self.assertIs(rel._lineage_signer_bound(Werfer(linie), "a2V5", None), True,
+                      "a get that raises is never asked: the stored lineage is bound")
+        werfer = Werfer(linie)
+        dict.__setitem__(werfer, "edges", self._linie("DECLARED_UNRESOLVED")["edges"])
+        self.assertIs(rel._lineage_signer_bound(werfer, "a2V5", None), False)
+
+    def test_the_lineage_is_stamped_into_what_the_dict_stores(self) -> None:
+        from proofbundle import relation as rel
+
+        class Schreiber(dict):
+            def __setitem__(self, k, v):
+                raise RuntimeError("__setitem__ of the lineage ran")
+
+        linie = Schreiber(self._linie())
+        rel._stamp_lineage_origin(linie, "a2V5", None)
+        self.assertIs(rel._lineage_signer_bound(linie, "a2V5", None), True)
+
+    def test_a_value_whose_class_attribute_runs_code_is_refused_inside_the_boundary(self) -> None:
+        from proofbundle import relation as rel
+        from proofbundle.errors import _origin_authentic, _origin_token
+        with self.assertRaises(RuntimeError):
+            isinstance(_KlasseWirft(), str)
+        self.assertIs(isinstance(_KlasseNenntText(), str), True, "CONTROL: isinstance believes the attribute")
+        t = _origin_token(b"probe", ("a",))
+        self.assertIs(_origin_authentic(b"probe", t, ("a",)), True, "CONTROL: the genuine token")
+        for art, falsch in (("raises", _KlasseWirft()), ("names str", _KlasseNenntText())):
+            with self.subTest(token=art):
+                r = self._ergebnis()
+                r.verified_origin = falsch
+                self.assertIs(r.origin_authentic(), False)
+                self.assertIs(_origin_authentic(b"probe", falsch, ("a",)), False)
+                linie = self._linie()
+                rel._stamp_lineage_origin(linie, "a2V5", None)
+                linie["verified_origin"] = falsch
+                self.assertIs(rel._lineage_signer_bound(linie, "a2V5", None), False)
+            with self.subTest(teil=art):
+                r = self._ergebnis()
+                r.checks[0].detail = falsch
+                r.stamp_origin()
+                self.assertIsNone(r.verified_origin, "a part of no supported type gets no token")
+                self.assertIs(r.origin_authentic(), False)
+                self.assertIsNone(_origin_token(b"probe", (falsch,)))
+
+
 class TheIntegerBudgetReadsTheStoredSize(unittest.TestCase):
     """CONTROL, not the anti-case of a fix. Codex round 1 at cd4d11a8 reported as P1 that `int_magnitude_ok` asked
     ``value.bit_length()``, which an ``int`` subclass overrides, measured with a stand-in for the decorator it did not
@@ -677,6 +895,55 @@ class TheIntegerBudgetReadsTheStoredSize(unittest.TestCase):
                 self.assertIs(int_magnitude_ok(art(gross)), False)
                 self.assertIs(int_magnitude_ok(art(5)), True, "CONTROL: a small value of the subclass passes")
                 self.assertEqual(render_safe(art(gross)), "<int, 9001 bits>")
+
+
+def _senkt_an_jeder_grenze(aufruf, module) -> "tuple[int, list[str], set[str]]":
+    """Runs ``aufruf`` once for every opcode boundary k of the frames of the modules named in ``module``: the int-to-str
+    limit stays at the default up to boundary k and drops to the lowest there, in each run at the next boundary, until a
+    run passes no boundary k any more. Returns the number of runs, the runs that ended in an exception other than this
+    package's typed error, and the endings seen (``"result"``, ``"typed"``).
+
+    A conversion that writes the time is one opcode, so a drop either comes before it (typed error) or after it
+    (result). A separate check before the write is a boundary of its own, and the drop between the two lets CPython's
+    raw ValueError out of the write (codex round 4 at c75e1169, P1 finding 4)."""
+    from proofbundle.errors import ProofBundleError
+    roh: "list[str]" = []
+    arten: "set[str]" = set()
+    k = 0
+    while True:
+        stand = {"n": 0, "gesenkt": False}
+
+        def lokal(frame, event, arg):
+            if event == "opcode":
+                if stand["n"] == k:
+                    sys.set_int_max_str_digits(_UNTEN)
+                    stand["gesenkt"] = True
+                stand["n"] += 1
+            return lokal
+
+        def global_(frame, event, arg):
+            if frame.f_globals.get("__name__") in module:
+                frame.f_trace_opcodes = True
+                return lokal
+            return None
+
+        alte_spur = sys.gettrace()
+        alte_grenze = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(_VORGABE)
+        sys.settrace(global_)
+        try:
+            aufruf()
+            arten.add("result")
+        except ProofBundleError:
+            arten.add("typed")
+        except Exception as exc:  # noqa: BLE001 — what the scan looks for
+            roh.append(f"boundary {k}: {type(exc).__name__}")
+        finally:
+            sys.settrace(alte_spur)
+            sys.set_int_max_str_digits(alte_grenze)
+        if not stand["gesenkt"]:
+            return k, roh, arten
+        k += 1
 
 
 @unittest.skipUnless(_HAT_GRENZE, "this interpreter has no int-to-str limit to lower")
@@ -722,21 +989,46 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
                     with self.assertRaises(ProofBundleError):
                         _unter_grenze(_VORGABE, aufruf)
 
-    def test_CONTROL_the_scenario_catches_a_separate_writability_check(self) -> None:
-        """Codex round 3 at 7a4148cc, P1 finding 5: the counter-probe of the test above. A variant that checks
-        writability on its own and writes afterwards, with the limit dropping in between, is what the round-1 flow
-        did; under the same scenario it raises CPython's raw ValueError, not the typed error, so the test above would
-        fail on it. That the production code converts the time exactly once is not observable from Python (CPython
-        converts inside the f-string); the structure shows it: one write site, `_signierter_zeittext`."""
+    def test_the_limit_dropping_at_any_step_of_the_flow_never_lets_the_raw_error_out(self) -> None:
+        """Codex round 4 at c75e1169, P1 finding 4: the test above drops the limit at one place, after the guard of the
+        signed fields. Here it drops once at every opcode boundary of renewal.py in turn (`_senkt_an_jeder_grenze`):
+        every run ends in a result or the typed error, never in CPython's raw ValueError, and both endings occur, so
+        the drop came before the write and after it."""
+        from proofbundle import renewal
+        ats = renewal.ArchiveTimeStamp("sha256", "ab" * 32, 10 ** 700, sig_alg="ed25519",
+                                       signatures=(("ed25519", "AA=="),))
+        for name, aufruf in (("_ats_content", lambda: renewal._ats_content("sha256", "ab" * 32, 10 ** 700, "ed25519")),
+                             ("token", ats.token)):
+            with self.subTest(name=name):
+                laeufe, roh, arten = _senkt_an_jeder_grenze(aufruf, {renewal.__name__})
+                self.assertEqual(roh, [])
+                self.assertEqual(arten, {"result", "typed"})
+                self.assertGreater(laeufe, 10)
+
+    def test_CONTROL_the_scan_fails_on_a_separate_check_caught_as_the_typed_error(self) -> None:
+        """Codex round 4 at c75e1169, P1 finding 4: the variant the test above must catch, as the lens described it. A
+        writability check of its own, caught as this package's typed error, and then the write without a boundary.
+        The scan drops the limit between the two and the raw ValueError leaves the flow, so the test above fails on
+        this variant. Under the same variant the test of round 2 (the drop right after the guard of the signed fields)
+        stays green: the check runs under the dropped limit and refuses typed, which is why that test alone did not
+        show a single write. Replaces the control of round 3, which put its own drop inside the swapped helper."""
         from unittest import mock
 
         from proofbundle import renewal
         from proofbundle.errors import ProofBundleError
 
         def getrennt(time):
-            int.__repr__(time)                     # a check that passes under the limit of now
-            sys.set_int_max_str_digits(_UNTEN)     # the limit drops between the check and the write
+            try:
+                int.__repr__(time)
+            except ValueError as exc:
+                raise ProofBundleError("refused by a separate check") from exc
             return f"{time}"
+
+        echt = renewal._refuse_malformed_signed_fields
+
+        def senkt(*args, **kwargs):
+            echt(*args, **kwargs)
+            sys.set_int_max_str_digits(_UNTEN)
 
         ats = renewal.ArchiveTimeStamp("sha256", "ab" * 32, 10 ** 700, sig_alg="ed25519",
                                        signatures=(("ed25519", "AA=="),))
@@ -744,9 +1036,11 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
                              ("token", ats.token)):
             with self.subTest(name=name):
                 with mock.patch.object(renewal, "_signierter_zeittext", getrennt):
-                    with self.assertRaises(ValueError) as fang:
-                        _unter_grenze(_VORGABE, aufruf)
-                self.assertNotIsInstance(fang.exception, ProofBundleError)
+                    _, roh, _ = _senkt_an_jeder_grenze(aufruf, {renewal.__name__, __name__})
+                    self.assertTrue(roh and all("ValueError" in z for z in roh), roh)
+                    with mock.patch.object(renewal, "_refuse_malformed_signed_fields", senkt):
+                        with self.assertRaises(ProofBundleError):
+                            _unter_grenze(_VORGABE, aufruf)
 
     def test_the_time_is_converted_once_per_signed_text(self) -> None:
         from unittest import mock

@@ -81,42 +81,47 @@ def _kodiere(h, part, offen: tuple, tiefe: int) -> None:
     tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py, recording subclasses of dict, list, str and
     bytes), and one whose own methods answer another value is judged by what it stores. Anything else, a cycle and a
     nesting deeper than :data:`_TIEFE` raise :class:`_NichtKodierbar`. Marks, lengths and counts make the encoding
-    prefix-free, so two different parts never share it."""
+    prefix-free, so two different parts never share it.
+
+    The type is asked of ``type(part)``, never through ``isinstance`` (codex round 4 at c75e1169, P1): ``isinstance``
+    falls back to the ``__class__`` attribute of the object, so a property there ran the caller's code and could name a
+    type the object is not."""
     if tiefe > _TIEFE:
         raise _NichtKodierbar("nesting")
+    typ = type(part)
     if part is None:
         h.update(b"\x00")
-    elif isinstance(part, (bytes, bytearray)):
+    elif issubclass(typ, (bytes, bytearray)):
         _feld(h, b"\x01", bytes(memoryview(part)))
-    elif isinstance(part, str):
+    elif issubclass(typ, str):
         _feld(h, b"\x02", _utf8(part))
-    elif type(part) is bool:
+    elif typ is bool:
         _feld(h, b"\x03", b"builtins.bool")
         h.update(b"True" if part is True else b"False")
-    elif type(part) is int:
+    elif typ is int:
         _feld(h, b"\x03", b"builtins.int")
         _feld(h, b"x", int.__format__(part, "x").encode("ascii"))
-    elif type(part) is float:
+    elif typ is float:
         _feld(h, b"\x03", b"builtins.float")
         _feld(h, b"f", struct.pack(">d", part))
-    elif isinstance(part, (list, tuple, dict)):
+    elif issubclass(typ, (list, tuple, dict)):
         if id(part) in offen:
             raise _NichtKodierbar("cycle")
         innen = offen + (id(part),)
-        if isinstance(part, dict):
+        if issubclass(typ, dict):
             h.update(b"\x05")
             h.update(dict.__len__(part).to_bytes(8, "big"))
             for k, v in dict.items(part):
                 _kodiere(h, k, innen, tiefe + 1)
                 _kodiere(h, v, innen, tiefe + 1)
         else:
-            basis = list if isinstance(part, list) else tuple
+            basis = list if issubclass(typ, list) else tuple
             _feld(h, b"\x04", b"builtins.list" if basis is list else b"builtins.tuple")
             h.update(basis.__len__(part).to_bytes(8, "big"))
             for x in basis.__iter__(part):
                 _kodiere(h, x, innen, tiefe + 1)
     else:
-        raise _NichtKodierbar(type(part).__qualname__)
+        raise _NichtKodierbar(typ.__qualname__)
 
 
 def _utf8(text: str) -> bytes:
@@ -132,8 +137,10 @@ def _token_text(token) -> Optional[str]:
     1d58eb04). A subclass of ``str`` is read by its stored value through ``str.__str__``, which runs none of its
     methods, so a recording subclass holding the stamped token is that token (the promised form of
     tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py; round 3 required the exact type and refused
-    it, measured at policy.evaluate_decision_policy) and one whose methods answer another text is judged by its store."""
-    if not isinstance(token, str):
+    it, measured at policy.evaluate_decision_policy) and one whose methods answer another text is judged by its store.
+    The type is asked of ``type(token)``: ``isinstance`` ran a ``__class__`` property of the object, outside the
+    boundary of both callers (codex round 4 at c75e1169, P1); both callers now call this inside their boundary too."""
+    if not issubclass(type(token), str):
         return None
     text = str.__str__(token)
     if len(text) == 64 and all(c in "0123456789abcdef" for c in text):
@@ -180,7 +187,12 @@ def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[
 
     7.0.0: this function may raise for a part it does not encode or a ``checks`` it cannot read; its two callers,
     ``stamp_origin`` and ``origin_authentic``, turn every ``Exception`` into no token and False. A ``BaseException``
-    such as ``KeyboardInterrupt`` is not an answer and passes through."""
+    such as ``KeyboardInterrupt`` is not an answer and passes through.
+
+    7.0.0 (codex round 4 at c75e1169, P0): the checks are what ``checks`` STORES, each read once
+    (:func:`_gespeicherte_checks`). Until then ``len(checks)`` and ``for c in checks`` ran the methods of a list
+    subclass, and ``c.ok``, ``c.name`` and ``c.detail`` the attributes of a check: a subclass that stored an added
+    failed check and answered only the stamped one kept the token, and ``ok`` read the same answer."""
     h = hmac.new(_ORIGIN_KEY, digestmod=hashlib.sha256)
     for part in (signer_pub, payload_digest, merkle_root, inclusion_root, sd_jwt_vc_compact, inclusion_context):
         _tag_part(h, part)   # Nachtrag 46e: type-marked (None/bytes/str/other), so bytes and str never collide
@@ -189,14 +201,15 @@ def _compute_origin_token(signer_pub: Optional[bytes], payload_digest: Optional[
     # six), so this section tag sits at a determined position and is never confused with a part marker. `ok`
     # is read by identity (`is True`/`is False`), never by its truth, so a lying `__bool__` runs no code and a
     # truthy non-bool is a third, distinct marker.
+    gelesen = _gespeicherte_checks(checks)
     h.update(b"\x02checks")
-    h.update(len(checks).to_bytes(8, "big"))
-    for c in checks:
-        h.update(b"\x01" if c.ok is True else b"\x02" if c.ok is False else b"\x03")
+    h.update(len(gelesen).to_bytes(8, "big"))
+    for ok, name, detail in gelesen:
+        h.update(b"\x01" if ok is True else b"\x02" if ok is False else b"\x03")
         # Nachtrag 46e: name and detail are type-marked like the state parts, so Check(1, …) and Check("1", …),
         # detail 1 and "1", detail None and "None" no longer collide.
-        _tag_part(h, c.name)
-        _tag_part(h, c.detail)
+        _tag_part(h, name)
+        _tag_part(h, detail)
     return h.hexdigest()
 
 
@@ -227,12 +240,16 @@ def _origin_authentic(domain: bytes, token, parts) -> bool:
     """True only when ``token`` is the str this process stamped with :func:`_origin_token` over exactly
     ``(domain, parts)``. A dict result carrying no token (hand-built) or one whose captured fields were
     changed after stamping fails, and so does one with a part this process does not encode or a token of another
-    form (see :func:`_tag_part` and :func:`_token_text`). Not a defence against code that can read ``_ORIGIN_KEY``."""
-    text = _token_text(token)
-    if text is None:
+    form (see :func:`_tag_part` and :func:`_token_text`). Not a defence against code that can read ``_ORIGIN_KEY``.
+    Every ``Exception`` on the way is False (codex round 4 at c75e1169, P1: the token was read outside the boundary)."""
+    try:
+        text = _token_text(token)
+        if text is None:
+            return False
+        jetzt = _origin_token(domain, parts)
+        return jetzt is not None and hmac.compare_digest(text, jetzt)
+    except Exception:  # noqa: BLE001 — 7.0.0: an unreadable token or state is not authentic
         return False
-    jetzt = _origin_token(domain, parts)
-    return jetzt is not None and hmac.compare_digest(text, jetzt)
 
 
 class ProofBundleError(Exception):
@@ -267,6 +284,48 @@ class Check:
     def __str__(self) -> str:  # pragma: no cover - cosmetic
         mark = "PASS" if self.ok is True else "FAIL"
         return f"[{mark}] {self.name}: {self.detail}".rstrip(": ")
+
+
+#: The getter of the instance dict of a Check, taken from the class, so a ``__dict__`` attribute a subclass defines
+#: never runs (the same reading as ``canonical._KLASSENDICT`` for a class).
+_CHECK_FELDER = Check.__dict__["__dict__"]
+
+
+def _gespeicherte_checks(checks) -> tuple:
+    """The checks ``checks`` STORES, each as ``(ok, name, detail)`` read once from its stored fields (7.0.0, codex
+    round 4 at c75e1169, P0). The origin token and ``VerificationResult.ok`` both read this, so what is authenticated
+    and what is judged are one reading.
+
+    - ``checks`` is a list or a tuple, or a subclass of one, read through ``list.__iter__`` or ``tuple.__iter__``:
+      no ``__len__`` or ``__iter__`` of a subclass runs, so a subclass that stores an added failed check and answers
+      only the stamped one is judged by the failed check it stores.
+    - Each item is a :class:`Check` or a subclass of it, read from its instance dict through the getter of Check
+      (:data:`_CHECK_FELDER`) and ``dict.items``, by the exact texts ``name``, ``ok`` and ``detail``: no attribute,
+      property or ``__getattribute__`` of a subclass runs, so a field answers once and the same way for the token and
+      the verdict.
+
+    Anything else, an item that is no Check, or a Check without one of its three stored fields, raises
+    :class:`_NichtKodierbar`: such a result has no token and is not ok. A real verifier writes Check objects into a
+    list (`VerificationResult.add`), and `_ein_stand` hands a judge exactly that."""
+    typ = type(checks)
+    if issubclass(typ, list):
+        eintraege = list(list.__iter__(checks))
+    elif issubclass(typ, tuple):
+        eintraege = list(tuple.__iter__(checks))
+    else:
+        raise _NichtKodierbar("checks")
+    aus = []
+    for c in eintraege:
+        if not issubclass(type(c), Check):
+            raise _NichtKodierbar("check")
+        felder = _CHECK_FELDER.__get__(c)
+        if not issubclass(type(felder), dict):
+            raise _NichtKodierbar("check fields")
+        gespeichert = {k: v for k, v in dict.items(felder) if type(k) is str}
+        if not ("name" in gespeichert and "ok" in gespeichert and "detail" in gespeichert):
+            raise _NichtKodierbar("check fields")
+        aus.append((gespeichert["ok"], gespeichert["name"], gespeichert["detail"]))
+    return tuple(aus)
 
 
 @dataclass
@@ -329,26 +388,34 @@ class VerificationResult:
         one whose checks were changed/removed/added after stamping (Nachtrag 46c) fails, and so does one with a
         part this process does not encode, an unreadable ``checks`` or a token of another form (7.0.0, see
         :func:`_tag_part` and :func:`_token_text`). Not a defence against code that can read _ORIGIN_KEY (out of scope
-        per the review)."""
-        text = _token_text(self.verified_origin)
-        if text is None:
-            return False
+        per the review). The token is read inside the boundary too (codex round 4 at c75e1169, P1)."""
         try:
+            text = _token_text(self.verified_origin)
+            if text is None:
+                return False
             jetzt = _compute_origin_token(self.verified_signer_pub, self.verified_payload_digest,
                                           self.verified_merkle_root, self.checks,
                                           inclusion_root=self.verified_inclusion_root,
                                           sd_jwt_vc_compact=self.verified_sd_jwt_vc_compact,
                                           inclusion_context=self.verified_inclusion_context)
+            return hmac.compare_digest(text, jetzt)
         except Exception:  # noqa: BLE001 — 7.0.0: a state this process does not encode is not authentic
             return False
-        return hmac.compare_digest(text, jetzt)
 
     @property
     def ok(self) -> bool:
         """True only if every check that ran passed and at least one ran. A check passes only as the
         exact ``True``: ``all(c.ok ...)`` read each check by its truth, so a caller-built
-        ``Check("x", "false")`` made the whole result ok, and the check's own ``__bool__`` ran."""
-        return bool(self.checks) and all(c.ok is True for c in self.checks)
+        ``Check("x", "false")`` made the whole result ok, and the check's own ``__bool__`` ran.
+
+        7.0.0 (codex round 4 at c75e1169, P0): the checks are read as the origin token reads them, by what they store
+        (:func:`_gespeicherte_checks`), so a list subclass that hides an added failed check is not ok, and a result
+        whose checks cannot be read that way (an item that is no Check) is not ok either."""
+        try:
+            gelesen = _gespeicherte_checks(self.checks)
+        except Exception:  # noqa: BLE001 — 7.0.0: checks that cannot be read by their stored value are not ok
+            return False
+        return bool(gelesen) and all(ok is True for ok, _, _ in gelesen)
 
     def add(self, name: str, ok: bool, detail: str = "") -> None:
         self.checks.append(Check(name, ok, detail))
