@@ -30,7 +30,7 @@ from typing import Any
 
 from .budget import render_keys_safe, render_safe
 from .canonical import _ein_stand, _pruefkopie, _zeichen_von
-from .errors import ProofBundleError, _origin_authentic, _origin_token
+from .errors import ProofBundleError, _nur_textschluessel, _origin_authentic, _origin_token
 from ._membership import is_member, stored_str_items, type_name
 from ._wire_b64 import decode_b64
 # RFC3339-Z and 64-hex as the schemas read them (ECMA-262): one definition, not a copy. A `\d` copy here
@@ -86,12 +86,19 @@ def _stamp_lineage_origin(lineage_result: Any, successor_key_b64: str, supersede
     changing an attached supersession after stamping makes the token no longer match and confers no
     relation_signer trust. The per-edge fields (resolution, verified_under, targetDigest) are already bound
     through the edges digest (Nachtrag 48). Written with ``dict.__setitem__`` and read by what the dict stores
-    (7.0.0, codex round 4 at c75e1169), as the check reads it."""
-    if not issubclass(type(lineage_result), dict):
+    (7.0.0, codex round 4 at c75e1169), as the check reads it. Only into a dict whose every key is an exact ``str``
+    (`errors._nur_textschluessel`), and inside the boundary: a stored key of another type whose hash met a field's text
+    ran its ``__eq__`` inside ``dict.__setitem__`` (codex round 5 at 48667727, P1). Such a lineage is not stamped, and
+    nothing leaves this function."""
+    try:
+        if not issubclass(type(lineage_result), dict):
+            return
+        _nur_textschluessel(lineage_result)
+        dict.__setitem__(lineage_result, "verified_successor_key_b64", successor_key_b64)
+        dict.__setitem__(lineage_result, "verified_origin", _origin_token(
+            _RELATION_LINEAGE_DOMAIN, (successor_key_b64, _lineage_edges(lineage_result), superseded)))
+    except Exception:  # noqa: BLE001 — 7.0.0: a lineage whose store cannot be written safely is not stamped
         return
-    dict.__setitem__(lineage_result, "verified_successor_key_b64", successor_key_b64)
-    dict.__setitem__(lineage_result, "verified_origin", _origin_token(
-        _RELATION_LINEAGE_DOMAIN, (successor_key_b64, _lineage_edges(lineage_result), superseded)))
 
 
 def _lineage_signer_bound(lineage_result: Any, successor_key_b64: str | None, superseded: Any = None) -> bool:

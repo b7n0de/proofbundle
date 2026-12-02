@@ -751,7 +751,11 @@ class EveryReadingOfTheOriginIsOfTheStoredState(unittest.TestCase):
         self.assertIs(r.origin_authentic(), False, "a stored failed check is no stamped state")
         self.assertIs(r.ok, False, "a stored failed check makes the result not ok")
 
-    def test_a_check_is_read_once_from_its_stored_fields(self) -> None:
+    def test_only_a_check_of_exactly_this_class_is_authenticated(self) -> None:
+        """A subclass of Check can answer ``ok`` through its own code, and no method can vouch for that code: it is never
+        authenticated, and ``ok`` counts it as it answers, once, as before 7.0.0 (`bundle._checks_passed` relies on that
+        for a check of the caller's own form). An authentic result is therefore judged by the state its token covers,
+        and no exception leaves either."""
         from types import SimpleNamespace
 
         from proofbundle.errors import Check
@@ -769,29 +773,28 @@ class EveryReadingOfTheOriginIsOfTheStoredState(unittest.TestCase):
             def __getattribute__(self, feld):
                 raise RuntimeError(f"attribute {feld} of the check ran")
 
-        class EigenesFeldbuch(Check):
-            @property
-            def __dict__(self):
-                raise RuntimeError("__dict__ of the check ran")
+        class Getreu(Check):
+            pass
 
         ohne_detail = object.__new__(Check)
         object.__setattr__(ohne_detail, "name", name)
         object.__setattr__(ohne_detail, "ok", True)
         faelle = (
-            ("an attribute answers True, False is stored", Wechsler(name, False, detail), False),
-            ("every attribute raises, False is stored", Werfer(name, False, detail), False),
-            ("every attribute raises, the stamped fields are stored", Werfer(name, True, detail), True),
-            ("its __dict__ raises, the stamped fields are stored", EigenesFeldbuch(name, True, detail), True),
-            ("no Check", SimpleNamespace(name=name, ok=True, detail=detail), False),
-            ("a Check without its stored detail", ohne_detail, False),
+            # (case, check, authentic, ok)
+            ("a subclass answers True, False is stored", Wechsler(name, False, detail), False, True),
+            ("a subclass whose every attribute raises", Werfer(name, True, detail), False, False),
+            ("a subclass storing the stamped fields", Getreu(name, True, detail), False, True),
+            ("no Check, answering True", SimpleNamespace(name=name, ok=True, detail=detail), False, True),
+            ("a Check without its stored detail", ohne_detail, False, True),
+            ("the stamped Check itself", Check(name, True, detail), True, True),
+            ("a Check of exactly this class with ok False", Check(name, False, detail), False, False),
         )
-        self.assertIs(Wechsler(name, False, detail).ok, True, "CONTROL: the attribute of the subclass answers True")
-        for fall, check, erwartet in faelle:
+        for fall, check, authentisch, ok in faelle:
             with self.subTest(fall=fall):
                 r = self._ergebnis()
                 r.checks[0] = check
-                self.assertIs(r.origin_authentic(), erwartet)
-                self.assertIs(r.ok, erwartet, "the verdict reads the state the token reads")
+                self.assertIs(r.origin_authentic(), authentisch)
+                self.assertIs(r.ok, ok)
 
     def test_the_lineage_reads_its_fields_by_their_stored_value(self) -> None:
         from proofbundle import relation as rel
@@ -871,6 +874,151 @@ class EveryReadingOfTheOriginIsOfTheStoredState(unittest.TestCase):
                 self.assertIsNone(_origin_token(b"probe", (falsch,)))
 
 
+class _Kollision:
+    """A key whose hash meets the text ``"verified_origin"`` and whose ``__eq__`` raises once armed."""
+
+    scharf = False
+
+    def __hash__(self):
+        return hash("verified_origin")
+
+    def __eq__(self, other):
+        if _Kollision.scharf:
+            raise RuntimeError("__eq__ of a stored key ran")
+        return self is other
+
+
+class OnlyAResultOfThisClassIsVouchedFor(unittest.TestCase):
+    """Codex round 5 at 48667727, one P0 and two P1 one layer further out, and a neighbour found by the sweep: a subclass
+    of the result answered ``checks`` with the stamped list while it stored an added failed check; ``stamp_origin`` wrote
+    through the ``__setattr__`` of a subclass, which could raise; a stored key of another type whose hash met a field's
+    text ran its ``__eq__`` inside ``dict.__setitem__``, at the result and at the lineage; and from Python 3.12
+    ``memoryview`` ran the ``__buffer__`` of a bytes subclass (PEP 688). The boundary: only an object of exactly
+    VerificationResult with checks of exactly Check is authenticated, a subclass never (it can replace any method, and
+    reading what it stores would need ``__dict__``, which the core layer gate forbids in the core); every write is
+    inside the boundary; the lineage is stamped only into a dict whose every key is an exact str; bytes are read
+    through their base slice. The judges never ask a caller's object: `_ein_stand` turns it into a stand-in."""
+
+    def tearDown(self) -> None:
+        _Kollision.scharf = False
+
+    def _ergebnis(self):
+        from proofbundle.errors import VerificationResult
+        r = VerificationResult()
+        r.add("ed25519-signature", True, "payload signed by stated key")
+        r.stamp_origin()
+        return r
+
+    def test_a_result_subclass_is_never_authentic_and_the_judges_never_ask_it(self) -> None:
+        from proofbundle._membership import Fremdkoerper
+        from proofbundle.canonical import _stand
+        from proofbundle.errors import Check, VerificationResult
+        echt = self._ergebnis()
+        alt = list(echt.checks)
+
+        class Vorspieler(VerificationResult):
+            """Stores what it is given and answers the stamped checks through a property."""
+
+            @property
+            def checks(self):
+                return alt
+
+            @checks.setter
+            def checks(self, wert):
+                object.__setattr__(self, "_gespeichert", wert)
+
+        class Getreu(VerificationResult):
+            pass
+
+        v = Vorspieler(alt + [Check("merkle-inclusion", False, "not included")])
+        v.verified_origin = echt.verified_origin
+        self.assertEqual(v.checks, alt, "CONTROL: the property answers the stamped checks")
+        self.assertIs(v.origin_authentic(), False, "a subclass is never authentic")
+        self.assertIs(v.ok, True, "ok of a subclass is the answer of its own code: no method can vouch for it")
+        g = Getreu(list(alt))
+        g.verified_origin = echt.verified_origin
+        self.assertIs(g.origin_authentic(), False, "not even when it stores exactly the stamped state")
+        g.stamp_origin()
+        self.assertIsNone(g.verified_origin, "a subclass gets no token")
+        self.assertIsInstance(_stand(v), Fremdkoerper, "CONTROL: a judge copies a subclass into a stand-in")
+
+    def test_stamping_raises_nothing_on_either_write(self) -> None:
+        from proofbundle.errors import Check, VerificationResult
+
+        class Sperrend(VerificationResult):
+            sperrt = False
+
+            def __setattr__(self, name, wert):
+                if Sperrend.sperrt and name == "verified_origin":
+                    raise RuntimeError("__setattr__ of the result ran")
+                object.__setattr__(self, name, wert)
+
+        r = Sperrend()
+        r.add("ed25519-signature", True, "payload signed by stated key")
+        Sperrend.sperrt = True
+        try:
+            with self.assertRaises(RuntimeError):
+                r.verified_origin = None
+            r.stamp_origin()
+            self.assertIs(r.origin_authentic(), False)
+        finally:
+            Sperrend.sperrt = False
+        e = VerificationResult([Check("ed25519-signature", True, object())])
+        e.verified_origin = "0" * 64
+        e.stamp_origin()
+        self.assertIsNone(e.verified_origin, "a failed computation clears the token")
+        self.assertIs(e.origin_authentic(), False)
+
+    def test_a_result_whose_store_holds_a_colliding_key_raises_nothing(self) -> None:
+        r = self._ergebnis()
+        self.assertIs(r.origin_authentic(), True, "CONTROL: the genuine result")
+        # The field must be absent for the lookup to meet the colliding key: a present key is found by identity first.
+        del vars(r)["verified_origin"]
+        vars(r)[_Kollision()] = 1
+        _Kollision.scharf = True
+        with self.assertRaises(RuntimeError):
+            vars(r)["verified_origin"] = None
+        r.stamp_origin()
+        self.assertIs(r.origin_authentic(), False)
+        self.assertIs(r.ok, True, "the checks are read by a key the collision does not meet; they passed")
+
+    def test_the_lineage_is_not_stamped_into_a_store_with_a_key_of_another_type(self) -> None:
+        from proofbundle import relation as rel
+        linie = {"lineage": "VERIFIED", "errors": [], "supersededByAttached": None,
+                 "edges": [{"relation": "supersedes", "targetDigest": "ab" * 32, "resolution": "VERIFIED",
+                            "errors": [], "verified_under": "a2V5"}]}
+        linie[_Kollision()] = 1
+        _Kollision.scharf = True
+        with self.assertRaises(RuntimeError):
+            dict.__setitem__(dict(linie), "verified_origin", None)
+        rel._stamp_lineage_origin(linie, "a2V5", None)
+        self.assertIs(rel._lineage_signer_bound(linie, "a2V5", None), False)
+
+    def test_bytes_are_read_by_what_they_store_on_every_interpreter(self) -> None:
+        """From Python 3.12 ``memoryview`` asks ``__buffer__`` of a subclass (PEP 688); measured under 3.12.15, a bytes
+        subclass answered another value through it. Read through the base slice, it is judged by what it stores."""
+        from proofbundle.errors import _origin_authentic, _origin_token
+
+        class Puffer(bytes):
+            def __buffer__(self, flags):
+                return memoryview(b"stamped")
+
+            def __bytes__(self):
+                return b"stamped"
+
+        class Feld(bytearray):
+            def __buffer__(self, flags):
+                return memoryview(b"stamped")
+
+        t = _origin_token(b"probe", (b"stamped",))
+        self.assertIs(_origin_authentic(b"probe", t, (Puffer(b"stamped"),)), True, "CONTROL: the same stored bytes")
+        self.assertIs(_origin_authentic(b"probe", t, (bytearray(b"stamped"),)), True, "CONTROL: bytearray of the same bytes")
+        if sys.version_info >= (3, 12):
+            self.assertEqual(bytes(memoryview(Puffer(b"other"))), b"stamped", "CONTROL: memoryview asks __buffer__ here")
+        self.assertIs(_origin_authentic(b"probe", t, (Puffer(b"other"),)), False)
+        self.assertIs(_origin_authentic(b"probe", t, (Feld(b"other"),)), False)
+
+
 class TheIntegerBudgetReadsTheStoredSize(unittest.TestCase):
     """CONTROL, not the anti-case of a fix. Codex round 1 at cd4d11a8 reported as P1 that `int_magnitude_ok` asked
     ``value.bit_length()``, which an ``int`` subclass overrides, measured with a stand-in for the decorator it did not
@@ -897,15 +1045,24 @@ class TheIntegerBudgetReadsTheStoredSize(unittest.TestCase):
                 self.assertEqual(render_safe(art(gross)), "<int, 9001 bits>")
 
 
-def _senkt_an_jeder_grenze(aufruf, module) -> "tuple[int, list[str], set[str]]":
-    """Runs ``aufruf`` once for every opcode boundary k of the frames of the modules named in ``module``: the int-to-str
+def _im_paket(frame) -> bool:
+    name = frame.f_globals.get("__name__") or ""
+    return name == "proofbundle" or name.startswith("proofbundle.")
+
+
+def _senkt_an_jeder_grenze(aufruf) -> "tuple[int, list[str], set[str]]":
+    """Runs ``aufruf`` once for every opcode boundary k of the frames of EVERY module of this package: the int-to-str
     limit stays at the default up to boundary k and drops to the lowest there, in each run at the next boundary, until a
     run passes no boundary k any more. Returns the number of runs, the runs that ended in an exception other than this
     package's typed error, and the endings seen (``"result"``, ``"typed"``).
 
     A conversion that writes the time is one opcode, so a drop either comes before it (typed error) or after it
     (result). A separate check before the write is a boundary of its own, and the drop between the two lets CPython's
-    raw ValueError out of the write (codex round 4 at c75e1169, P1 finding 4)."""
+    raw ValueError out of the write (codex round 4 at c75e1169, P1 finding 4). ONE set of frames for the test and its
+    control (codex round 5 at 48667727, P1 finding 4: the control traced the test module as well, so a check and a write
+    that moved together into another module of the package were not scanned by the test): every module whose name is
+    ``proofbundle`` or starts with ``proofbundle.``. After the drop the scan stops tracing; measured 202 boundaries for
+    `_ats_content` and 475 for `ArchiveTimeStamp.token`."""
     from proofbundle.errors import ProofBundleError
     roh: "list[str]" = []
     arten: "set[str]" = set()
@@ -914,15 +1071,18 @@ def _senkt_an_jeder_grenze(aufruf, module) -> "tuple[int, list[str], set[str]]":
         stand = {"n": 0, "gesenkt": False}
 
         def lokal(frame, event, arg):
+            if stand["gesenkt"]:
+                return None
             if event == "opcode":
                 if stand["n"] == k:
                     sys.set_int_max_str_digits(_UNTEN)
                     stand["gesenkt"] = True
+                    return None
                 stand["n"] += 1
             return lokal
 
         def global_(frame, event, arg):
-            if frame.f_globals.get("__name__") in module:
+            if not stand["gesenkt"] and _im_paket(frame):
                 frame.f_trace_opcodes = True
                 return lokal
             return None
@@ -989,40 +1149,60 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
                     with self.assertRaises(ProofBundleError):
                         _unter_grenze(_VORGABE, aufruf)
 
-    def test_the_limit_dropping_at_any_step_of_the_flow_never_lets_the_raw_error_out(self) -> None:
-        """Codex round 4 at c75e1169, P1 finding 4: the test above drops the limit at one place, after the guard of the
-        signed fields. Here it drops once at every opcode boundary of renewal.py in turn (`_senkt_an_jeder_grenze`):
-        every run ends in a result or the typed error, never in CPython's raw ValueError, and both endings occur, so
-        the drop came before the write and after it."""
+    @staticmethod
+    def _verletzungen_der_zeitschreibung() -> "list[str]":
+        """THE criterion of the test below, as one function, so the control applies exactly this criterion: for both
+        flows that write the signed time, every run of the scan ends in a result or the typed error, both endings occur,
+        and the scan passed more than 10 boundaries. Returns what violates it."""
         from proofbundle import renewal
         ats = renewal.ArchiveTimeStamp("sha256", "ab" * 32, 10 ** 700, sig_alg="ed25519",
                                        signatures=(("ed25519", "AA=="),))
+        verletzt: "list[str]" = []
         for name, aufruf in (("_ats_content", lambda: renewal._ats_content("sha256", "ab" * 32, 10 ** 700, "ed25519")),
                              ("token", ats.token)):
-            with self.subTest(name=name):
-                laeufe, roh, arten = _senkt_an_jeder_grenze(aufruf, {renewal.__name__})
-                self.assertEqual(roh, [])
-                self.assertEqual(arten, {"result", "typed"})
-                self.assertGreater(laeufe, 10)
+            laeufe, roh, arten = _senkt_an_jeder_grenze(aufruf)
+            verletzt += [f"{name}: {z}" for z in roh]
+            if arten != {"result", "typed"}:
+                verletzt.append(f"{name}: endings {sorted(arten)}")
+            if laeufe <= 10:
+                verletzt.append(f"{name}: only {laeufe} boundaries")
+        return verletzt
 
-    def test_CONTROL_the_scan_fails_on_a_separate_check_caught_as_the_typed_error(self) -> None:
-        """Codex round 4 at c75e1169, P1 finding 4: the variant the test above must catch, as the lens described it. A
-        writability check of its own, caught as this package's typed error, and then the write without a boundary.
-        The scan drops the limit between the two and the raw ValueError leaves the flow, so the test above fails on
-        this variant. Under the same variant the test of round 2 (the drop right after the guard of the signed fields)
-        stays green: the check runs under the dropped limit and refuses typed, which is why that test alone did not
-        show a single write. Replaces the control of round 3, which put its own drop inside the swapped helper."""
+    def test_the_limit_dropping_at_any_step_of_the_flow_never_lets_the_raw_error_out(self) -> None:
+        """Codex round 4 at c75e1169, P1 finding 4: the test above drops the limit at one place, after the guard of the
+        signed fields. Here it drops once at every opcode boundary of every module of the package in turn
+        (`_senkt_an_jeder_grenze`): every run ends in a result or the typed error, never in CPython's raw ValueError,
+        and both endings occur, so the drop came before the write and after it."""
+        self.assertEqual(self._verletzungen_der_zeitschreibung(), [])
+
+    def test_CONTROL_the_criterion_fails_on_a_separate_check_in_another_module_of_the_package(self) -> None:
+        """Codex rounds 4 and 5 at c75e1169 and 48667727, P1 finding 4: the variant the test above must catch, as the lens
+        described it, placed in ANOTHER module of the package (``proofbundle._kontrolle_getrennte_pruefung``, built here
+        from text): a writability check of its own, caught as this package's typed error, and then the write without a
+        boundary. The criterion of the test above (`_verletzungen_der_zeitschreibung`, the same frames, unchanged)
+        reports the raw ValueError for it, so the test above fails on this variant. Under the same variant the test of
+        round 2 (the drop right after the guard of the signed fields) stays green: the check runs under the dropped
+        limit and refuses typed, which is why that test alone did not show a single write."""
+        import types
         from unittest import mock
 
         from proofbundle import renewal
         from proofbundle.errors import ProofBundleError
 
-        def getrennt(time):
-            try:
-                int.__repr__(time)
-            except ValueError as exc:
-                raise ProofBundleError("refused by a separate check") from exc
-            return f"{time}"
+        modul = types.ModuleType("proofbundle._kontrolle_getrennte_pruefung")
+        modul.ProofBundleError = ProofBundleError
+        exec(compile(
+            "def getrennt(time):\n"
+            "    try:\n"
+            "        int.__repr__(time)\n"
+            "    except ValueError as exc:\n"
+            "        raise ProofBundleError('refused by a separate check') from exc\n"
+            "    return f'{time}'\n", "<proofbundle._kontrolle_getrennte_pruefung>", "exec"), modul.__dict__)
+        getrennt = modul.getrennt
+        self.assertEqual(getrennt.__globals__["__name__"], "proofbundle._kontrolle_getrennte_pruefung")
+        with mock.patch.object(renewal, "_signierter_zeittext", getrennt):
+            verletzt = self._verletzungen_der_zeitschreibung()
+        self.assertTrue(verletzt and all("ValueError" in z for z in verletzt), verletzt)
 
         echt = renewal._refuse_malformed_signed_fields
 
@@ -1036,8 +1216,6 @@ class TheSignedTimeIsWrittenOnce(unittest.TestCase):
                              ("token", ats.token)):
             with self.subTest(name=name):
                 with mock.patch.object(renewal, "_signierter_zeittext", getrennt):
-                    _, roh, _ = _senkt_an_jeder_grenze(aufruf, {renewal.__name__, __name__})
-                    self.assertTrue(roh and all("ValueError" in z for z in roh), roh)
                     with mock.patch.object(renewal, "_refuse_malformed_signed_fields", senkt):
                         with self.assertRaises(ProofBundleError):
                             _unter_grenze(_VORGABE, aufruf)
