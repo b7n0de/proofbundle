@@ -19,8 +19,6 @@ the RFC 6962 and CCF constructions are the own reference of tests/test_557_consi
 """
 from __future__ import annotations
 
-import base64
-
 import pytest
 
 from proofbundle import dsse, generate_signer
