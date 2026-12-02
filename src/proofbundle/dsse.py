@@ -209,6 +209,16 @@ def _read_entries_as_the_verifier_reads(payload_type: str, body: bytes, eintraeg
             # so the status list and enclave issuers read their tokens with the full reader instead.
             # `_strict_json.enforce_budget_only` holds them now, for this primitive and for those issuers alike.
             enforce_budget_only(body)
+        # THE BYTES EVERY WRITER MUST PRODUCE (deep gate D for 7.0.0, C700R2-L1-07, P2). The checks above count
+        # characters and structure, while the readers bound the WRITTEN text: `loads_strict` and `pb_verify_rs
+        # verify-dsse` refuse an envelope over `input_bytes`. RFC 8259 forces an escape for every control character,
+        # so a keyid of 1,000,000 x U+0001 passed here as 1,000,000 characters and is written as 6,000,000 bytes;
+        # with such a payload type the envelope signed at 72207f43 took 12,000,069 bytes and both readers refused it.
+        # Measured here is the shortest text a conforming writer can produce (compact, every character that needs no
+        # escape as its UTF-8 bytes); when even that is over the bound, every reader refuses the envelope.
+        import json  # noqa: PLC0415 - local, as the imports above
+        kuerzeste = json.dumps(probe, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        DEFAULT_BUDGET.check("input_bytes", len(kuerzeste))
     except ProofBundleError as exc:
         raise BundleFormatError(f"DSSE sign_envelope: the envelope would exceed the verification budget of "
                                 f"verify_envelope, so nothing is signed (fail-closed): {exc}") from exc
