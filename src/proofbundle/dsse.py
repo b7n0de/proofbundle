@@ -215,7 +215,8 @@ def _read_entries_as_the_verifier_reads(payload_type: str, body: bytes, eintraeg
             # ONE DEFINITION OF THE BUDGET FOR EVERY PRODUCER (deep gate 6.6.0 at c71eeb12, Z7B): the parse, the
             # depth, the lone surrogate left to the verifier and the structural walk stood here and nowhere else,
             # so the status list and enclave issuers read their tokens with the full reader instead.
-            # `_strict_json.enforce_budget_only` holds them now, for this primitive and for those issuers alike.
+            # `_strict_json.enforce_budget_only` holds them now for this primitive and `sign_trust_pack`; since 7.0.0
+            # the two token issuers read their segments with `loads_strict` again (finding L2-B1 of a witness).
             enforce_budget_only(body)
         # THE BYTES EVERY WRITER MUST PRODUCE (deep gate D for 7.0.0, C700R2-L1-07, P2). The checks above count
         # characters and structure, while the readers bound the WRITTEN text: `loads_strict` and `pb_verify_rs
