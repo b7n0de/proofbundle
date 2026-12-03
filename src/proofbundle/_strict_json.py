@@ -320,7 +320,13 @@ def enforce_budget_only(data: Union[str, bytes], *, budget: Any = None) -> None:
     that since the fix at d8881edc; ``issue_status_list_token`` and ``issue_enclave_attestation`` called
     ``loads_strict`` and so asked every question of the verifier's reader. Measured at c71eeb12: an ``iat`` of
     ``2**53`` is 54 bits, far inside ``int_bits``, and both producers refused it for the I-JSON integer range, a
-    question of form that their verifiers answer. One function now holds the budget for every such producer.
+    question of form that their verifiers answer. One function then held the budget for every such producer.
+
+    SINCE 7.0.0 the two token issuers read their segments with ``loads_strict`` again: a witness of the P2 fixes
+    found that ``issue_status_list_token`` signed an ``iat`` of ``2**60`` its verifier refuses (finding L2-B1), and
+    7.0.0 holds every producer to the reader of its own verifier. This function stays the check of
+    ``dsse.sign_envelope`` and ``sign_trust_pack`` over a ``+json`` body, whose own verifier ``verify_envelope``
+    reads no body.
 
     Judged here, as ``loads_strict`` judges them: ``input_bytes`` over the bytes, ``json_depth`` (also as the
     ``RecursionError`` of the parser), and ``json_nodes``, ``string_len`` and ``int_bits`` over the parsed value;

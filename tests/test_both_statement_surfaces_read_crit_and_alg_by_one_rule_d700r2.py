@@ -16,6 +16,12 @@ THE PROPERTY. For each form below, on a statement that is otherwise a v1 hash en
 statement status: Python's `verify_statement_signature`, the `statement_status` of Python's
 `verify_transparent_statement`, and the two matching subcommands of `pb_verify_rs`. The statement carries no receipt,
 so the transparent verdict itself is malformed; its statement status is computed all the same and is the one compared.
+
+THE ABSENT RULE ON ITS OWN (witness of the fix, CLOUD-Z01-B4, P3). Every absent form in FORMS lists 99, which v1 does not
+process either, so mutant R03, a Rust `crit_ok` without the presence check, kept this test green. FORMS_WITHOUT_258
+lists 258, which v1 processes, on a protected header without 258. There the profile surface refuses the statement for
+the missing 258 already, so the signature surface is the one that isolates the rule: it confirms the header without
+crit and must refuse it with crit [258] or crit [1, 258].
 """
 from __future__ import annotations
 
@@ -54,6 +60,14 @@ FORMS = (
     ("alg absent", None, [], b"\xa0", "outside_profile"),
 )
 
+#: (name, extra protected pairs, status of the signature surface, statement status of the profile surface), on a
+#: protected header without label 258
+FORMS_WITHOUT_258 = (
+    ("CONTROL no 258, no crit", [], "confirmed", "outside_profile"),
+    ("crit lists 258, absent", [(CRIT, b"\x81\x19\x01\x02")], "outside_profile", "outside_profile"),
+    ("crit lists alg and 258, 258 absent", [(CRIT, b"\x82\x01\x19\x01\x02")], "outside_profile", "outside_profile"),
+)
+
 
 def _generator():
     """The vector generator of this surface, for its CBOR, certificate and SPKI helpers. It makes no key at import."""
@@ -65,7 +79,8 @@ def _generator():
 
 
 def _statements() -> tuple[list, bytes]:
-    """[(name, statement, want)] under one throwaway P-256 key, and that key's SPKI. Made at run time, never stored."""
+    """[(name, statement, status of the signature surface, statement status of the profile surface)] under one
+    throwaway P-256 key, and that key's SPKI. Made at run time, never stored."""
     from cryptography.hazmat.primitives import hashes  # noqa: PLC0415
     from cryptography.hazmat.primitives.asymmetric import ec, utils  # noqa: PLC0415
 
@@ -77,13 +92,20 @@ def _statements() -> tuple[list, bytes]:
     # only rules a form can break
     cwt = (b"\x0f", b"\xa2\x01\x61i\x02\x61s")
     out = []
-    for name, alg, extra, unprot, want in FORMS:
-        pairs = ([(b"\x01", alg)] if alg is not None else []) + [(gen.uint(258), gen.uint(-16)), (gen.uint(33), leaf),
-                                                                  cwt] + list(extra)
+
+    def statement(pairs: list, unprot: bytes) -> bytes:
         prot = gen.Builder.cbor_map(pairs)
         r, s = utils.decode_dss_signature(key.sign(_sig_structure(prot, PAYLOAD), ec.ECDSA(hashes.SHA256())))
         sig = r.to_bytes(32, "big") + s.to_bytes(32, "big")
-        out.append((name, b"\xd2\x84" + gen.bstr(prot) + unprot + gen.bstr(PAYLOAD) + gen.bstr(sig), want))
+        return b"\xd2\x84" + gen.bstr(prot) + unprot + gen.bstr(PAYLOAD) + gen.bstr(sig)
+
+    for name, alg, extra, unprot, want in FORMS:
+        pairs = ([(b"\x01", alg)] if alg is not None else []) + [(gen.uint(258), gen.uint(-16)), (gen.uint(33), leaf),
+                                                                  cwt] + list(extra)
+        out.append((name, statement(pairs, unprot), want, want))
+    for name, extra, want_signature, want_profile in FORMS_WITHOUT_258:
+        pairs = [(b"\x01", ES256), (gen.uint(33), leaf), cwt] + list(extra)
+        out.append((name, statement(pairs, b"\xa0"), want_signature, want_profile))
     return out, gen.spki(key)
 
 
@@ -93,12 +115,12 @@ class BothStatementSurfacesGiveOneStatus(unittest.TestCase):
     def test_python_both_surfaces(self) -> None:
         from proofbundle.scitt_ccf import verify_statement_signature, verify_transparent_statement  # noqa: PLC0415
         statements, spki = _statements()
-        for name, statement, want in statements:
+        for name, statement, want, want_profile in statements:
             with self.subTest(name):
                 signature = verify_statement_signature(statement, statement_keys=[spki])
                 profile = verify_transparent_statement(statement, canonical_root=PAYLOAD,
                                                        rp_trust={"scitt_statement_keys": [spki]})
-                self.assertEqual((signature[0], profile.statement_status), (want, want))
+                self.assertEqual((signature[0], profile.statement_status), (want, want_profile))
                 self.assertEqual(signature[1], True if want == "confirmed" else None)
 
     def test_rust_both_subcommands(self) -> None:
@@ -107,7 +129,7 @@ class BothStatementSurfacesGiveOneStatus(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path, trust = Path(tmp) / "statement.cbor", Path(tmp) / "trust.json"
             trust.write_text(json.dumps({"scitt_statement_keys": [spki.hex()]}), encoding="utf-8")
-            for name, statement, want in statements:
+            for name, statement, want, want_profile in statements:
                 with self.subTest(name):
                     path.write_bytes(statement)
                     sig = subprocess.run([str(binary), "verify-scitt-statement-signature", str(path), spki.hex()],
@@ -116,7 +138,7 @@ class BothStatementSurfacesGiveOneStatus(unittest.TestCase):
                                          str(trust)], capture_output=True, text=True, timeout=60)
                     shown = "true" if want == "confirmed" else "none"
                     self.assertEqual(sig.stdout.split(), [want, shown], sig.stderr)
-                    self.assertEqual(json.loads(tr.stdout)["statement_status"], want, tr.stderr)
+                    self.assertEqual(json.loads(tr.stdout)["statement_status"], want_profile, tr.stderr)
 
 
 if __name__ == "__main__":

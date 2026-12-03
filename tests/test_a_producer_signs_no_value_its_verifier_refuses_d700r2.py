@@ -90,6 +90,19 @@ class EveryLegacyExporterSignsOnlyWhatItsVerifierReads(unittest.TestCase):
                     with self.assertRaises(BundleFormatError):
                         exportiere(wert)
 
+    def test_a_string_past_the_budget_is_refused_as_the_documented_error(self) -> None:
+        """Witness of the fix, CLOUD-Z01 mutant M26 (P3): `loads_strict` refuses a string past `string_len` with
+        BudgetExceeded, which is no BundleFormatError, and the producer maps it to the error its refusal names. The
+        mutant narrowed that catch to TypeError and survived, because every refusal above is a BundleFormatError
+        already."""
+        # capped by the memory a test may use (LAUF11-L3); the cap is 64 MiB of characters and cuts no legitimate value
+        lang = "a" * (gedeckelt(DEFAULT_BUDGET.string_len, bytes_je_element=1) + 1)
+        for name, (exportiere, _pruefe) in _EXPORTER.items():
+            with self.subTest(exporter=name):
+                with self.assertRaises(BundleFormatError) as fall:
+                    exportiere(lang)
+                self.assertIn("nothing is signed", str(fall.exception))
+
     def test_CONTROL_a_value_ijson_carries_is_signed_and_verifies(self) -> None:
         for name, (exportiere, pruefe) in _EXPORTER.items():
             for wert_name, wert in _IJSON:
