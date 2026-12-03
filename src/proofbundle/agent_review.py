@@ -2076,10 +2076,10 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         # Es gibt keinen "extra algorithm". Ein Verbraucher konnte "Digest fehlt" nicht von
         # "Digest hat zu viele" unterscheiden, und der Satz erklaerte ihm den falschen Fall —
         # zwei entgegengesetzte Zustaende unter einem Namen.
-        # Die Schluessel von `dig` gibt der Aufrufer vor, nicht das Paket (deep gate E fuer 7.0.0, Fund L6-01): `sorted(dig)`
-        # schrieb sie roh in den Satz, und ein Schluessel 10**5000 warf CPythons ValueError, zwei Schluessel verschiedenen Typs
-        # einen TypeError, wo diese Funktion eine Fehlerliste verspricht. `render_key_list` gibt fuer Textschluessel dieselben
-        # Bytes wie `str(sorted(dig))` und wirft fuer keinen.
+        # The keys of `dig` are the caller's, not the package's (deep gate E for 7.0.0, finding L6-01): `sorted(dig)`
+        # wrote them raw into the sentence, and a key 10**5000 raised CPython's ValueError, two keys of different types
+        # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes
+        # `str(sorted(dig))` gave for text keys and raises for none.
         if not dig:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_EMPTY",
