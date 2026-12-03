@@ -144,10 +144,11 @@ class TheWrittenEnvelopeFitsItsReaders(unittest.TestCase):
         typ = _typ("\x01", 6)
         zaehler = _Zaehler()
         an_der_grenze = _signiert(typ, _keyid_fuer(_GRENZE, typ, "\ud800", 6), zaehler)
+        self.assertEqual(zaehler.aufrufe, 1, "CONTROL: the envelope at the bound is signed")
         self.assertEqual(len(dsse._written_text(an_der_grenze)), _GRENZE)
         with self.assertRaises(BundleFormatError):
             _signiert(typ, _keyid_fuer(_GRENZE + 1, typ, "\ud800", 6), zaehler)
-        self.assertEqual(zaehler.aufrufe, 1, "signed at the bound, nothing signed one byte over it")
+        self.assertEqual(zaehler.aufrufe, 1, "one byte over the bound nothing is signed")
 
     def test_what_is_signed_is_taken_by_both_readers_at_the_bound(self) -> None:
         """The Rust reader, where it is built: the written text at the bound is read, the hand-built one a byte over it
@@ -269,32 +270,87 @@ _BEFEHLE = {
 }
 
 
-#: The other subcommands that take --key or --new-key, each with the reason it writes no DSSE envelope. Reviewed by
-#: reading each function on 2026-12-03; a new entry here needs the same reading.
-_OHNE_UMSCHLAG = {
-    "_cmd_emit": "writes a proofbundle receipt bundle from emit_bundle, no DSSE envelope",
-    "_cmd_emit_eval": "writes an eval-claim bundle from emit_eval_receipt, or with --format eval-receipt-v1 the receipt "
-                      "bytes emit_signed_eval_receipt returns, no DSSE envelope",
-    "_cmd_verify_trace": "its --key names trusted public keys to verify with; it signs nothing",
+#: Every other leaf subcommand of the CLI, with why it writes no DSSE envelope. Classified on 2026-12-03 from its name,
+#: its help text and the reach of its function in cli.py (no producer of a signed envelope is called by name, which
+#: `test_no_command_named_here_reaches_a_producer` measures), not from a full reading of each body. A new subcommand is in
+#: neither list, and the test fails until someone classifies it.
+_KEIN_UMSCHLAG = {
+    "verify": "verifies a receipt bundle",
+    "emit": "writes a receipt bundle from emit_bundle",
+    "emit-eval": "writes an eval-claim bundle, or the bytes of a signed evaluation receipt",
+    "show-eval": "shows a decoded eval claim",
+    "verify-proof": "verifies a tlog-proof",
+    "hf-token": "packs a receipt bundle into a token",
+    "audit-challenge": "derives the sample challenge of an audit",
+    "verify-opening": "verifies a sample opening",
+    "verify-enclave": "verifies an enclave attestation",
+    "verify-trace": "verifies a trace under trusted public keys",
+    "verify-sigstore": "verifies a Sigstore bundle",
+    "demo": "runs the demonstration",
+    "policy explain": "explains a policy",
+    "policy lint": "lints a policy",
+    "policy list-profiles": "lists the policy profiles",
+    "policy instantiate": "instantiates a policy profile",
+    "prereg": "works with a preregistration",
+    "evalcard": "renders an eval card",
+    "decision init": "writes a template predicate",
+    "decision verify": "verifies a decision receipt",
+    "decision inspect": "shows a decision receipt",
+    "outcome init": "writes a template predicate",
+    "outcome verify": "verifies an outcome receipt",
+    "outcome inspect": "shows an outcome receipt",
+    "relation-statement init": "writes a template predicate",
+    "relation-statement verify": "verifies a relation statement",
+    "relation-statement inspect": "shows a relation statement",
+    "scitt match": "matches SCITT receipts",
+    "anchor upgrade": "writes an evidence pack, which is not signed",
+    "anchor verify-pack": "verifies an evidence pack",
+    "anchor inspect": "shows an anchor proof",
 }
 
 
-def _befehle_mit_schluessel(parser) -> dict:
-    """{'sub command': name of the function it dispatches to} for every subcommand that takes --key or --new-key."""
+def _blaetter(parser) -> dict:
+    """{'sub command': name of the function it dispatches to} for every leaf subcommand of the parser."""
     import argparse
     aus: dict = {}
 
     def gehe(p, pfad: tuple) -> None:
-        optionen = {o for a in p._actions for o in a.option_strings}
-        if pfad and optionen & {"--key", "--new-key"}:
+        unter = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
+        if not unter and pfad:
             aus[" ".join(pfad)] = getattr(p.get_default("func"), "__name__", None)
-        for a in p._actions:
-            if isinstance(a, argparse._SubParsersAction):
-                for name, unter in a.choices.items():
-                    gehe(unter, pfad + (name,))
+        for a in unter:
+            for name, u in a.choices.items():
+                gehe(u, pfad + (name,))
 
     gehe(parser, ())
     return aus
+
+
+def _pfad(argv: list) -> str:
+    return " ".join(a for a in argv if not a.startswith(("<", "-")))
+
+
+def _unklassifiziert(blaetter: dict) -> set:
+    return set(blaetter) - {_pfad(argv) for argv in _BEFEHLE.values()} - set(_KEIN_UMSCHLAG)
+
+
+def _erreichte_aufrufe(quelle: str, funktion: str) -> set:
+    """The names every function of the source reached from ``funktion`` calls by name, through the functions of the
+    same source, to the fixpoint."""
+    import ast
+    funktionen = {f.name: f for f in ast.walk(ast.parse(quelle)) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    gesehen: set = set()
+    offen = [funktion]
+    rufe: set = set()
+    while offen:
+        name = offen.pop()
+        if name in gesehen or name not in funktionen:
+            continue
+        gesehen.add(name)
+        hier = {_aufgerufen(c) for c in ast.walk(funktionen[name]) if isinstance(c, ast.Call)}
+        rufe |= hier
+        offen.extend(hier & set(funktionen))
+    return rufe
 
 
 def _cli(*argv) -> int:
@@ -390,24 +446,39 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
         self.assertEqual(set(funktionen), set(_BEFEHLE), "a command that signs an envelope is missing from the run above")
         self.assertEqual({n: v for n, v in funktionen.items() if v != (True, False)}, {})
 
-    def test_every_command_that_takes_a_key_is_run_above_or_named_as_writing_no_envelope(self) -> None:
-        """Codex reading, round 5 (P1): the scan has a named limit (a producer reached by a call that is not by name),
-        and that limit needs a second safeguard that follows no data. A command that signs needs a key: every
-        subcommand that takes --key or --new-key is one of the five run above, or is named in `_OHNE_UMSCHLAG` with the
-        reason it writes no envelope. A new signing command fails here, however it obtains its envelope."""
+    def test_every_leaf_subcommand_is_run_above_or_named_as_writing_no_envelope(self) -> None:
+        """Codex reading, rounds 5 and 6 (P1 each): the producer scan has a named limit, and a second safeguard that
+        keyed on the option names --key and --new-key missed a key under another name. The CLI surface is finite, so it
+        is enumerated: every leaf subcommand is one of the five run against the byte oracle above, or is named in
+        `_KEIN_UMSCHLAG`. A new subcommand fails here, whatever its options are called and however it obtains an
+        envelope."""
         from proofbundle.cli import build_parser
-        mit_schluessel = _befehle_mit_schluessel(build_parser())
-        self.assertEqual(sorted(set(mit_schluessel.values())), sorted(set(_BEFEHLE) | set(_OHNE_UMSCHLAG)))
+        blaetter = _blaetter(build_parser())
+        self.assertEqual(_unklassifiziert(blaetter), set(), "a subcommand nobody has classified")
+        self.assertEqual(set(_KEIN_UMSCHLAG) - set(blaetter), set(), "a classified subcommand that no longer exists")
         for befehl, argv in _BEFEHLE.items():
-            self.assertEqual(mit_schluessel[" ".join(a for a in argv if not a.startswith(("<", "-")))], befehl)
+            self.assertEqual(blaetter[_pfad(argv)], befehl)
 
-    def test_meta_a_planted_command_with_a_key_is_found(self) -> None:
+    def test_no_command_named_here_reaches_a_producer(self) -> None:
+        """The mechanical support of `_KEIN_UMSCHLAG`: no function such a command dispatches to reaches a producer of a
+        signed envelope by name, through the functions of cli.py; each of the five does."""
+        from proofbundle.cli import build_parser
+        quelle = (REPO / "src" / "proofbundle" / "cli.py").read_text(encoding="utf-8")
+        erzeuger = _erzeuger_von_umschlaegen()
+        blaetter = _blaetter(build_parser())
+        reicht = {befehl: sorted(_erreichte_aufrufe(quelle, blaetter[befehl]) & erzeuger) for befehl in _KEIN_UMSCHLAG}
+        self.assertEqual({b: r for b, r in reicht.items() if r}, {})
+        for befehl, argv in _BEFEHLE.items():
+            self.assertTrue(_erreichte_aufrufe(quelle, befehl) & erzeuger, befehl)
+
+    def test_meta_a_planted_subcommand_is_unclassified(self) -> None:
+        """A planted subcommand that takes its key as a positional argument under another name is unclassified."""
         import argparse
         parser = argparse.ArgumentParser()
         unter = parser.add_subparsers().add_parser("sign-anew")
-        unter.add_argument("--new-key")
+        unter.add_argument("seed_file")
         unter.set_defaults(func=_cli)
-        self.assertEqual(_befehle_mit_schluessel(parser), {"sign-anew": "_cli"})
+        self.assertEqual(_unklassifiziert(_blaetter(parser)), {"sign-anew"})
 
     def test_no_other_writer_of_an_envelope_stands_in_the_cli(self) -> None:
         quelle = (REPO / "src" / "proofbundle" / "cli.py").read_text(encoding="utf-8")
