@@ -174,12 +174,20 @@ def _aufgerufen(call) -> str:
 
 
 def _erzeuger_von_umschlaegen() -> set:
-    """The functions of the package that return a signed DSSE envelope: a `return` of a call to `sign_envelope`, or of a
-    call to such a function, to the fixpoint. Derived from the source, so a new producer is in the set without an edit
-    here."""
+    """The functions of the package that return a signed DSSE envelope, `sign_envelope` itself included: the primitive,
+    every public function that runs the shared preflight of the signed bytes (`_read_entries_as_the_verifier_reads`,
+    `sign_trust_pack` among them), and every function whose `return` is a call to one of these, to the fixpoint. Derived
+    from the source, so a new producer is in the set without an edit here. Codex reading, round 2 (P1): the first form
+    left `sign_envelope` out, so a command that signed directly was not held."""
     import ast
     baeume = [ast.parse(f.read_text(encoding="utf-8")) for f in sorted((REPO / "src" / "proofbundle").rglob("*.py"))]
     namen = {"sign_envelope"}
+    for baum in baeume:
+        for fn in ast.walk(baum):
+            if (isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and not fn.name.startswith("_")
+                    and any(isinstance(c, ast.Call) and _aufgerufen(c) == "_read_entries_as_the_verifier_reads"
+                            for c in ast.walk(fn))):
+                namen.add(fn.name)
     geaendert = True
     while geaendert:
         geaendert = False
@@ -191,7 +199,7 @@ def _erzeuger_von_umschlaegen() -> set:
                        for r in ast.walk(fn)):
                     namen.add(fn.name)
                     geaendert = True
-    return namen - {"sign_envelope"}
+    return namen
 
 
 def _cli_funktionen_mit_umschlag(quelle: str, erzeuger: set) -> dict:
@@ -236,7 +244,19 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
     for byte, and every CLI function that obtains an envelope from a producer is held to the one writer."""
 
     def test_each_command_that_signs_an_envelope_writes_the_measured_bytes(self) -> None:
+        """Codex reading, round 2 (P1): comparing the file with a new serialization of its own content held for any
+        file, `{}` included. The envelope `sign_envelope` returns during the command is recorded, and the file must be
+        exactly its written text, signed once, and verify under the key the command was given."""
+        from unittest import mock
+
         from proofbundle.evalclaim import build_eval_claim, emit_eval_receipt, issuer_fingerprint
+        echt = dsse.sign_envelope
+        signiert: list = []
+
+        def aufzeichnen(*args, **kwargs):
+            umschlag = echt(*args, **kwargs)
+            signiert.append(umschlag)
+            return umschlag
         with tempfile.TemporaryDirectory() as d:
             ort = Path(d)
             claim, _ = build_eval_claim(suite="s", suite_version="1", metric="m", comparator=">=", threshold="0.5",
@@ -252,9 +272,14 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
             for name, argv in _BEFEHLE.items():
                 with self.subTest(name):
                     ziel = ort / f"{name}.json"
-                    self.assertEqual(_cli(*[felder.get(a, a) for a in argv], "--out", ziel), 0, "the command wrote")
+                    signiert.clear()
+                    with mock.patch.object(dsse, "sign_envelope", aufzeichnen):
+                        rc = _cli(*[felder.get(a, a) for a in argv], "--out", ziel)
+                    self.assertEqual(rc, 0, "the command wrote")
+                    self.assertEqual(len(signiert), 1, "the command signed exactly one envelope")
                     geschrieben = ziel.read_bytes()
-                    self.assertEqual(geschrieben, dsse._written_text(json.loads(geschrieben)))
+                    self.assertEqual(geschrieben, dsse._written_text(signiert[0]))
+                    self.assertIs(dsse.verify_envelope(loads_strict(geschrieben.decode("ascii")), _PUB), True)
 
     def test_every_cli_function_that_obtains_an_envelope_writes_it_through_the_one_writer(self) -> None:
         quelle = (REPO / "src" / "proofbundle" / "cli.py").read_text(encoding="utf-8")
@@ -272,9 +297,12 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
         self.assertEqual(_eigene_schreiber(gepflanzt), ["2 json.dump(env)", "3 json.dumps(envelope)"])
         cli = ("def eigener(a, out):\n    x = emit_decision_receipt(a, s)\n    json.dump(x, out)\n"
                "def ohne(a):\n    x = emit_outcome_receipt(a, s)\n"
-               "def gut(a, out):\n    x = export_svr_dsse(a, s)\n    _write_envelope(out, x)\n")
+               "def gut(a, out):\n    x = export_svr_dsse(a, s)\n    _write_envelope(out, x)\n"
+               "def direkt(b, out):\n    beleg = _dsse.sign_envelope(b, s, payload_type='t')\n    json.dump(beleg, out)\n"
+               "def paket(p, out):\n    beleg = sign_trust_pack(p, [s])\n    out.write(json.dumps(beleg))\n")
         self.assertEqual(_cli_funktionen_mit_umschlag(cli, _erzeuger_von_umschlaegen()),
-                         {"eigener": (False, True), "ohne": (False, False), "gut": (True, False)})
+                         {"eigener": (False, True), "ohne": (False, False), "gut": (True, False),
+                          "direkt": (False, True), "paket": (False, True)})
 
 
 if __name__ == "__main__":
