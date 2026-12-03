@@ -173,40 +173,32 @@ def _aufgerufen(call) -> str:
     return f.attr if hasattr(f, "attr") else getattr(f, "id", "")
 
 
-def _gibt_erzeugtes_zurueck(fn, namen: set) -> bool:
-    """Whether the function returns what a producer in ``namen`` returned: a `return` of a call to one, or of a local
-    name bound to such a call or to such a name, to the fixpoint within the function. Codex reading, round 3 (P1): the
-    first form saw only a `return` of a call, so a producer that returned the envelope through a local name was not
-    in the set."""
+def _ruft_und_gibt_zurueck(fn, namen: set) -> bool:
+    """Whether the function calls a producer in ``namen`` anywhere in its body and returns a value. An over-approximation
+    on purpose: Codex reading, rounds 3 and 4 (P1 each), found a producer that forwarded the envelope through a local
+    name, then through a tuple it unpacked; a scan that follows the data inside a function finds the next form each
+    round. This rule follows no data: whatever a function does with the envelope, if it calls a producer and returns
+    something, it counts. Measured at e3732d7c: it gives the same 13 producers as the precise scan and flags no other
+    CLI function."""
     import ast
-
-    def erzeugt(knoten, gebunden: set) -> bool:
-        return ((isinstance(knoten, ast.Call) and _aufgerufen(knoten) in namen)
-                or (isinstance(knoten, ast.Name) and knoten.id in gebunden))
-
-    gebunden: set = set()
-    geaendert = True
-    while geaendert:
-        geaendert = False
-        for k in ast.walk(fn):
-            ziele = k.targets if isinstance(k, ast.Assign) else [k.target] if isinstance(k, ast.AnnAssign) else []
-            if ziele and k.value is not None and erzeugt(k.value, gebunden):
-                for z in ziele:
-                    if isinstance(z, ast.Name) and z.id not in gebunden:
-                        gebunden.add(z.id)
-                        geaendert = True
-    return any(isinstance(r, ast.Return) and r.value is not None and erzeugt(r.value, gebunden) for r in ast.walk(fn))
+    ruft = any(isinstance(c, ast.Call) and _aufgerufen(c) in namen for c in ast.walk(fn))
+    return ruft and any(isinstance(r, ast.Return) and r.value is not None
+                        and not (isinstance(r.value, ast.Constant) and r.value.value is None) for r in ast.walk(fn))
 
 
 def _erzeuger_von_umschlaegen(zusatz: tuple = ()) -> set:
     """The functions of the package that return a signed DSSE envelope, `sign_envelope` itself included: the primitive,
     every public function that runs the shared preflight of the signed bytes (`_read_entries_as_the_verifier_reads`,
-    `sign_trust_pack` among them), and every function that returns what one of these returned, to the fixpoint.
-    Derived from the source, so a new producer is in the set without an edit here; ``zusatz`` adds sources for the
-    planted cases. Codex reading, round 2 (P1): the first form left `sign_envelope` out, so a command that signed
-    directly was not held."""
+    `sign_trust_pack` among them), and every library function that calls one of these and returns a value, to the
+    fixpoint (`_ruft_und_gibt_zurueck`). The CLI is the consumer and is not read here. Derived from the source, so a new
+    producer is in the set without an edit here; ``zusatz`` adds sources for the planted cases. Codex reading, round 2
+    (P1): the first form left `sign_envelope` out, so a command that signed directly was not held.
+
+    THE LIMIT, named: a producer is found by a call BY NAME (a plain name or an attribute). A call through `getattr`, a
+    stored function object or a callback is not followed; such a CLI command would be found by none of these scans."""
     import ast
-    quellen = [f.read_text(encoding="utf-8") for f in sorted((REPO / "src" / "proofbundle").rglob("*.py"))]
+    quellen = [f.read_text(encoding="utf-8") for f in sorted((REPO / "src" / "proofbundle").rglob("*.py"))
+               if f.name != "cli.py"]
     baeume = [ast.parse(q) for q in [*quellen, *zusatz]]
     namen = {"sign_envelope"}
     for baum in baeume:
@@ -222,7 +214,7 @@ def _erzeuger_von_umschlaegen(zusatz: tuple = ()) -> set:
             for fn in ast.walk(baum):
                 if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or fn.name in namen:
                     continue
-                if _gibt_erzeugtes_zurueck(fn, namen):
+                if _ruft_und_gibt_zurueck(fn, namen):
                     namen.add(fn.name)
                     geaendert = True
     return namen
@@ -362,14 +354,21 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
         self.assertEqual(_cli_funktionen_mit_umschlag(cli, _erzeuger_von_umschlaegen()),
                          {"eigener": (False, True), "ohne": (False, False), "gut": (True, False),
                           "direkt": (False, True), "paket": (False, True)})
-        # Codex round 3 (P1): a producer that returns the envelope through local names, and a command that writes it
+        # Codex rounds 3 and 4 (P1): producers that forward the envelope through local names, through a tuple they
+        # unpack, and through a container; a command that writes what one of them returned on its own is caught
         weiter = ("def weiterreichen(b, s):\n    umschlag = sign_envelope(b, s, payload_type='t')\n"
-                  "    ergebnis: dict = umschlag\n    return ergebnis\n")
+                  "    ergebnis: dict = umschlag\n    return ergebnis\n"
+                  "def auspacken(b, s):\n    (umschlag,) = (sign_envelope(b, s, payload_type='t'),)\n"
+                  "    zweiter, = (umschlag,)\n    return zweiter\n"
+                  "def im_behaelter(b, s):\n    kiste = {'u': emit_decision_receipt(b, s)}\n    return kiste['u']\n"
+                  "def nur_pruefen(b, s):\n    sign_envelope(b, s, payload_type='t')\n    return None\n")
         erzeuger = _erzeuger_von_umschlaegen((weiter,))
-        self.assertIn("weiterreichen", erzeuger)
+        self.assertLessEqual({"weiterreichen", "auspacken", "im_behaelter"}, erzeuger)
+        self.assertNotIn("nur_pruefen", erzeuger, "CONTROL: a function that returns nothing is no producer")
         self.assertNotIn("weiterreichen", _erzeuger_von_umschlaegen())
-        neu = "def neu(b, out):\n    beleg = weiterreichen(b, s)\n    json.dump(beleg, out)\n"
-        self.assertEqual(_cli_funktionen_mit_umschlag(neu, erzeuger), {"neu": (False, True)})
+        neu = ("def neu(b, out):\n    beleg = weiterreichen(b, s)\n    json.dump(beleg, out)\n"
+               "def neu2(b, out):\n    (x, y) = (auspacken(b, s), 1)\n    out.write(json.dumps(x))\n")
+        self.assertEqual(_cli_funktionen_mit_umschlag(neu, erzeuger), {"neu": (False, True), "neu2": (False, True)})
 
 
 if __name__ == "__main__":
