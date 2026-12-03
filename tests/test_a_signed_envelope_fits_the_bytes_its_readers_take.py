@@ -114,6 +114,17 @@ class TheWrittenEnvelopeFitsItsReaders(unittest.TestCase):
                 with self.assertRaises(BundleFormatError):
                     _signiert(typ, _keyid_fuer(_GRENZE + 1, typ, zeichen, breite))
 
+    def test_a_lone_surrogate_is_counted_as_it_is_written(self) -> None:
+        """Codex reading of this fix, round 1: the readings take a keyid with a lone surrogate as an ordinary character
+        (`dsse._messkopie`), while the written text holds it as a six-byte escape. An envelope whose keyid holds such
+        characters and whose written text sits at the bound is signed; one byte over it nothing is signed. Such an
+        envelope is malformed for its readers anyway; the bound holds for what is signed all the same."""
+        typ = _typ("\x01", 6)
+        an_der_grenze = _signiert(typ, _keyid_fuer(_GRENZE, typ, "\ud800", 6))
+        self.assertEqual(len(dsse._written_text(an_der_grenze)), _GRENZE)
+        with self.assertRaises(BundleFormatError):
+            _signiert(typ, _keyid_fuer(_GRENZE + 1, typ, "\ud800", 6))
+
     def test_what_is_signed_is_taken_by_both_readers_at_the_bound(self) -> None:
         """The Rust reader, where it is built: the written text at the bound is read, the hand-built one a byte over it
         is refused for `input_bytes`, as Python's reader refuses it."""
@@ -157,27 +168,113 @@ def _eigene_schreiber(quelle: str) -> list:
     return sorted(funde)
 
 
+def _aufgerufen(call) -> str:
+    f = call.func
+    return f.attr if hasattr(f, "attr") else getattr(f, "id", "")
+
+
+def _erzeuger_von_umschlaegen() -> set:
+    """The functions of the package that return a signed DSSE envelope: a `return` of a call to `sign_envelope`, or of a
+    call to such a function, to the fixpoint. Derived from the source, so a new producer is in the set without an edit
+    here."""
+    import ast
+    baeume = [ast.parse(f.read_text(encoding="utf-8")) for f in sorted((REPO / "src" / "proofbundle").rglob("*.py"))]
+    namen = {"sign_envelope"}
+    geaendert = True
+    while geaendert:
+        geaendert = False
+        for baum in baeume:
+            for fn in ast.walk(baum):
+                if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or fn.name in namen:
+                    continue
+                if any(isinstance(r, ast.Return) and isinstance(r.value, ast.Call) and _aufgerufen(r.value) in namen
+                       for r in ast.walk(fn)):
+                    namen.add(fn.name)
+                    geaendert = True
+    return namen - {"sign_envelope"}
+
+
+def _cli_funktionen_mit_umschlag(quelle: str, erzeuger: set) -> dict:
+    """{function: (calls `_write_envelope`, calls `json.dump` or `json.dumps`)} for every function of the CLI source that
+    calls a producer of a signed envelope."""
+    import ast
+    aus = {}
+    for fn in ast.walk(ast.parse(quelle)):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        rufe = {_aufgerufen(c) for c in ast.walk(fn) if isinstance(c, ast.Call)}
+        if rufe & erzeuger:
+            aus[fn.name] = ("_write_envelope" in rufe, bool(rufe & {"dump", "dumps"}))
+    return aus
+
+
+#: The five commands that sign an envelope, with the arguments that make each write one. `<receipt>`, `<key>` and the
+#: predicates are filled in by the test.
+_BEFEHLE = {
+    "_cmd_intoto": ["intoto", "<receipt>", "--key", "<key>"],
+    "_cmd_svr": ["svr", "<receipt>", "--key", "<key>"],
+    "_cmd_decision_emit": ["decision", "emit", "<decision>", "--key", "<key>"],
+    "_cmd_outcome_emit": ["outcome", "emit", "<outcome>", "--key", "<key>"],
+    "_cmd_relation_statement_emit": ["relation-statement", "emit", "<relation>", "--key", "<key>"],
+}
+
+
+def _cli(*argv) -> int:
+    import contextlib
+    import io
+    from proofbundle.cli import main
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return main([str(a) for a in argv])
+
+
 class TheCliWritesTheMeasuredBytes(unittest.TestCase):
     """The class, not the instance: the bound holds only while the CLI writes the text that was measured. The five
-    commands that sign an envelope each had their own `json.dump`; they go through `_write_envelope` now, and no other
-    `json.dump` of a value named like an envelope stands in the CLI."""
+    commands that sign an envelope each had their own `json.dump`; they go through `_write_envelope` now.
 
-    def test_the_cli_writes_the_bytes_of_the_one_writer(self) -> None:
-        from proofbundle import cli
-        umschlag = _signiert("application/vnd.in-toto+json", "ék")
+    Codex reading of this fix, round 1 (P1): the first form of this test called the shared writer directly, so a command
+    that no longer wrote, or wrote by another name, left it green. Each command now runs and its file is compared byte
+    for byte, and every CLI function that obtains an envelope from a producer is held to the one writer."""
+
+    def test_each_command_that_signs_an_envelope_writes_the_measured_bytes(self) -> None:
+        from proofbundle.evalclaim import build_eval_claim, emit_eval_receipt, issuer_fingerprint
         with tempfile.TemporaryDirectory() as d:
-            pfad = Path(d) / "env.json"
-            cli._write_envelope(str(pfad), umschlag)
-            self.assertEqual(pfad.read_bytes(), dsse._written_text(umschlag))
+            ort = Path(d)
+            claim, _ = build_eval_claim(suite="s", suite_version="1", metric="m", comparator=">=", threshold="0.5",
+                                        score="0.9", n=10, model_id="x", dataset_id="y",
+                                        issuer=issuer_fingerprint(_SK), timestamp="2026-07-05T12:00:00Z",
+                                        model_salt=b"\x11" * 16, dataset_salt=b"\x11" * 16)
+            felder = {"<receipt>": ort / "receipt.json", "<key>": ort / "key.bin"}
+            felder["<receipt>"].write_text(json.dumps(emit_eval_receipt(claim, _SK)), encoding="utf-8")
+            felder["<key>"].write_bytes(bytes(range(32)))
+            for art, befehl in (("<decision>", "decision"), ("<outcome>", "outcome"), ("<relation>", "relation-statement")):
+                felder[art] = ort / f"{befehl}.json"
+                self.assertEqual(_cli(befehl, "init", "--out", felder[art]), 0, f"CONTROL: {befehl} init")
+            for name, argv in _BEFEHLE.items():
+                with self.subTest(name):
+                    ziel = ort / f"{name}.json"
+                    self.assertEqual(_cli(*[felder.get(a, a) for a in argv], "--out", ziel), 0, "the command wrote")
+                    geschrieben = ziel.read_bytes()
+                    self.assertEqual(geschrieben, dsse._written_text(json.loads(geschrieben)))
+
+    def test_every_cli_function_that_obtains_an_envelope_writes_it_through_the_one_writer(self) -> None:
+        quelle = (REPO / "src" / "proofbundle" / "cli.py").read_text(encoding="utf-8")
+        funktionen = _cli_funktionen_mit_umschlag(quelle, _erzeuger_von_umschlaegen())
+        self.assertEqual(set(funktionen), set(_BEFEHLE), "a command that signs an envelope is missing from the run above")
+        self.assertEqual({n: v for n, v in funktionen.items() if v != (True, False)}, {})
 
     def test_no_other_writer_of_an_envelope_stands_in_the_cli(self) -> None:
         quelle = (REPO / "src" / "proofbundle" / "cli.py").read_text(encoding="utf-8")
         self.assertEqual(_eigene_schreiber(quelle), [])
 
-    def test_meta_the_scan_catches_a_planted_writer(self) -> None:
+    def test_meta_the_scans_catch_a_planted_writer(self) -> None:
         gepflanzt = ("def f(env, envelope, handle):\n    json.dump(env, handle, indent=2)\n"
                      "    handle.write(json.dumps(envelope))\n")
         self.assertEqual(_eigene_schreiber(gepflanzt), ["2 json.dump(env)", "3 json.dumps(envelope)"])
+        cli = ("def eigener(a, out):\n    x = emit_decision_receipt(a, s)\n    json.dump(x, out)\n"
+               "def ohne(a):\n    x = emit_outcome_receipt(a, s)\n"
+               "def gut(a, out):\n    x = export_svr_dsse(a, s)\n    _write_envelope(out, x)\n")
+        self.assertEqual(_cli_funktionen_mit_umschlag(cli, _erzeuger_von_umschlaegen()),
+                         {"eigener": (False, True), "ohne": (False, False), "gut": (True, False)})
 
 
 if __name__ == "__main__":

@@ -193,13 +193,21 @@ def _read_entries_as_the_verifier_reads(payload_type: str, body: bytes, eintraeg
     from .budget import DEFAULT_BUDGET  # noqa: PLC0415
     from .errors import ProofBundleError  # noqa: PLC0415
     signaturen: list = []
+    written_entries: list = []
     for kid, laenge in eintraege:
         entry: dict = {"sig": base64.b64encode(bytes(laenge)).decode("ascii")}
         if kid is not None:
+            written_entries.append({"keyid": kid, "sig": entry["sig"]})
             entry = {"keyid": _messkopie(kid), "sig": entry["sig"]}
+        else:
+            written_entries.append(entry)
         signaturen.append(entry)
     probe = {"payload": base64.b64encode(body).decode("ascii"), "payloadType": _messkopie(payload_type),
              "signatures": signaturen}
+    # The envelope as it is written, with the caller's own characters: the bytes below are counted on it, because a
+    # lone surrogate that `_messkopie` turns into one ordinary character for the readings above is written as a
+    # six-byte escape (Codex reading of CLOUD-Z01-B1, round 1).
+    written = {"payload": probe["payload"], "payloadType": payload_type, "signatures": written_entries}
     try:
         DEFAULT_BUDGET.check("signatures", len(signaturen))
         _payload_of(_read_once(probe))
@@ -224,7 +232,7 @@ def _read_entries_as_the_verifier_reads(payload_type: str, body: bytes, eintraeg
         # Measured now is that longest form. No writer of this package and no default `json.dumps` exceeds it: an
         # escape is never shorter than the UTF-8 bytes of its character, and indenting replaces each separator with a
         # longer one.
-        DEFAULT_BUDGET.check("input_bytes", len(_written_text(probe)))
+        DEFAULT_BUDGET.check("input_bytes", len(_written_text(written)))
     except ProofBundleError as exc:
         raise BundleFormatError(f"DSSE sign_envelope: the envelope would exceed the verification budget of "
                                 f"verify_envelope, so nothing is signed (fail-closed): {exc}") from exc
