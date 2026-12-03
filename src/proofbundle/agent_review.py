@@ -54,7 +54,7 @@ from typing import Any, TypeGuard
 from ._membership import as_dict, as_list, is_member, require_switch
 # The one renderer for a value from outside in a message: an integer too long to write in decimal
 # (CVE-2020-10735 cap) is described, not printed, and an ordinary value renders as repr() did.
-from .budget import render_safe
+from .budget import render_key_list, render_safe
 from .canonical import (_ein_stand, _eine_kopie, _feld_von, _folge_von, _pruefkopie,
                         _richtlinie_von, _zeichen_von)
 from .errors import ProofBundleError
@@ -2076,6 +2076,10 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         # Es gibt keinen "extra algorithm". Ein Verbraucher konnte "Digest fehlt" nicht von
         # "Digest hat zu viele" unterscheiden, und der Satz erklaerte ihm den falschen Fall —
         # zwei entgegengesetzte Zustaende unter einem Namen.
+        # Die Schluessel von `dig` gibt der Aufrufer vor, nicht das Paket (deep gate E fuer 7.0.0, Fund L6-01): `sorted(dig)`
+        # schrieb sie roh in den Satz, und ein Schluessel 10**5000 warf CPythons ValueError, zwei Schluessel verschiedenen Typs
+        # einen TypeError, wo diese Funktion eine Fehlerliste verspricht. `render_key_list` gibt fuer Textschluessel dieselben
+        # Bytes wie `str(sorted(dig))` und wirft fuer keinen.
         if not dig:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_EMPTY",
@@ -2083,13 +2087,13 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         elif "sha256" not in dig:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_SHA256_ABSENT",
-                f"subject[0].digest carries {sorted(dig)} but no sha256 — the subject is bound "
+                f"subject[0].digest carries {render_key_list(dig)} but no sha256 — the subject is bound "
                 "by an algorithm this verifier does not read, which is not the same as being "
                 "unbound: a producer can point the two at different objects"))
         else:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_EXTRA_ALGORITHMS",
-                f"subject[0].digest must carry exactly sha256, got {sorted(dig)} "
+                f"subject[0].digest must carry exactly sha256, got {render_key_list(dig)} "
                 "(an extra algorithm lets a producer choose which one a verifier reads)"))
     elif not (isinstance(dig["sha256"], str) and _HEX64.match(dig["sha256"])):
         errs.append(_shape_err(
