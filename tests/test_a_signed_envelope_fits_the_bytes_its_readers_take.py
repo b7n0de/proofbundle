@@ -65,8 +65,23 @@ def _jede_schreibweise(envelope: dict) -> dict:
             "shortest": _kuerzeste(envelope)}
 
 
-def _signiert(payload_type: str, keyid: str) -> dict:
-    return dsse.sign_envelope(b'{"a":1}', _SK, payload_type=payload_type, keyid=keyid)
+class _Zaehler:
+    """A signer that counts its calls: a refusal must come before anything is signed (Codex reading, round 5, P1: a
+    producer that signed first and raised afterwards would have passed a test that only expects the error)."""
+
+    def __init__(self) -> None:
+        self.aufrufe = 0
+
+    def sign(self, nachricht: bytes) -> bytes:
+        self.aufrufe += 1
+        return _SK.sign(nachricht)
+
+    def public_key(self):
+        return _SK.public_key()
+
+
+def _signiert(payload_type: str, keyid: str, signer=None) -> dict:
+    return dsse.sign_envelope(b'{"a":1}', signer if signer is not None else _SK, payload_type=payload_type, keyid=keyid)
 
 
 def _typ(zeichen: str, breite: int) -> str:
@@ -87,9 +102,11 @@ def _keyid_fuer(laenge_in_bytes: int, payload_type: str, zeichen: str, breite: i
 class TheWrittenEnvelopeFitsItsReaders(unittest.TestCase):
 
     def test_the_envelope_of_the_finding_is_not_signed(self) -> None:
+        zaehler = _Zaehler()
         with self.assertRaises(BundleFormatError) as fall:
-            _signiert("application/x" + "\x01" * 999_980, "\x01" * 1_000_000)
+            _signiert("application/x" + "\x01" * 999_980, "\x01" * 1_000_000, zaehler)
         self.assertIn("input_bytes", str(fall.exception))
+        self.assertEqual(zaehler.aufrufe, 0, "nothing is signed")
 
     def test_the_envelope_of_the_witness_is_not_signed(self) -> None:
         """CLOUD-Z01-B1, second case: half the budget in the shortest text, past it in the text the package writes."""
@@ -97,22 +114,27 @@ class TheWrittenEnvelopeFitsItsReaders(unittest.TestCase):
         probe = {"payload": base64.b64encode(b'{"a":1}').decode(), "payloadType": typ,
                  "signatures": [{"keyid": kid, "sig": base64.b64encode(bytes(64)).decode()}]}
         self.assertLess(len(_kuerzeste(probe)), _GRENZE // 2 + 100_000, "CONTROL: about half the budget, shortest")
+        zaehler = _Zaehler()
         with self.assertRaises(BundleFormatError) as fall:
-            _signiert(typ, kid)
+            _signiert(typ, kid, zaehler)
         self.assertIn("input_bytes", str(fall.exception))
+        self.assertEqual(zaehler.aufrufe, 0, "nothing is signed")
 
     def test_at_the_bound_every_writer_is_read_and_one_byte_over_it_nothing_is_signed(self) -> None:
         for name, zeichen, breite in _KLASSEN:
             with self.subTest(name):
                 typ = _typ(zeichen, breite)
-                an_der_grenze = _signiert(typ, _keyid_fuer(_GRENZE, typ, zeichen, breite))
+                zaehler = _Zaehler()
+                an_der_grenze = _signiert(typ, _keyid_fuer(_GRENZE, typ, zeichen, breite), zaehler)
+                self.assertEqual(zaehler.aufrufe, 1, "CONTROL: the envelope at the bound is signed")
                 texte = _jede_schreibweise(an_der_grenze)
                 self.assertEqual(len(texte["written"]), _GRENZE, "CONTROL: the written text sits exactly at the bound")
                 for schreiber, text in texte.items():
                     self.assertLessEqual(len(text), _GRENZE, schreiber)
                     self.assertIs(dsse.verify_envelope(loads_strict(text.decode("utf-8")), _PUB), True, schreiber)
                 with self.assertRaises(BundleFormatError):
-                    _signiert(typ, _keyid_fuer(_GRENZE + 1, typ, zeichen, breite))
+                    _signiert(typ, _keyid_fuer(_GRENZE + 1, typ, zeichen, breite), zaehler)
+                self.assertEqual(zaehler.aufrufe, 1, "one byte over the bound nothing is signed")
 
     def test_a_lone_surrogate_is_counted_as_it_is_written(self) -> None:
         """Codex reading of this fix, round 1: the readings take a keyid with a lone surrogate as an ordinary character
@@ -120,10 +142,12 @@ class TheWrittenEnvelopeFitsItsReaders(unittest.TestCase):
         characters and whose written text sits at the bound is signed; one byte over it nothing is signed. Such an
         envelope is malformed for its readers anyway; the bound holds for what is signed all the same."""
         typ = _typ("\x01", 6)
-        an_der_grenze = _signiert(typ, _keyid_fuer(_GRENZE, typ, "\ud800", 6))
+        zaehler = _Zaehler()
+        an_der_grenze = _signiert(typ, _keyid_fuer(_GRENZE, typ, "\ud800", 6), zaehler)
         self.assertEqual(len(dsse._written_text(an_der_grenze)), _GRENZE)
         with self.assertRaises(BundleFormatError):
-            _signiert(typ, _keyid_fuer(_GRENZE + 1, typ, "\ud800", 6))
+            _signiert(typ, _keyid_fuer(_GRENZE + 1, typ, "\ud800", 6), zaehler)
+        self.assertEqual(zaehler.aufrufe, 1, "signed at the bound, nothing signed one byte over it")
 
     def test_what_is_signed_is_taken_by_both_readers_at_the_bound(self) -> None:
         """The Rust reader, where it is built: the written text at the bound is read, the hand-built one a byte over it
@@ -245,6 +269,34 @@ _BEFEHLE = {
 }
 
 
+#: The other subcommands that take --key or --new-key, each with the reason it writes no DSSE envelope. Reviewed by
+#: reading each function on 2026-12-03; a new entry here needs the same reading.
+_OHNE_UMSCHLAG = {
+    "_cmd_emit": "writes a proofbundle receipt bundle from emit_bundle, no DSSE envelope",
+    "_cmd_emit_eval": "writes an eval-claim bundle from emit_eval_receipt, or with --format eval-receipt-v1 the receipt "
+                      "bytes emit_signed_eval_receipt returns, no DSSE envelope",
+    "_cmd_verify_trace": "its --key names trusted public keys to verify with; it signs nothing",
+}
+
+
+def _befehle_mit_schluessel(parser) -> dict:
+    """{'sub command': name of the function it dispatches to} for every subcommand that takes --key or --new-key."""
+    import argparse
+    aus: dict = {}
+
+    def gehe(p, pfad: tuple) -> None:
+        optionen = {o for a in p._actions for o in a.option_strings}
+        if pfad and optionen & {"--key", "--new-key"}:
+            aus[" ".join(pfad)] = getattr(p.get_default("func"), "__name__", None)
+        for a in p._actions:
+            if isinstance(a, argparse._SubParsersAction):
+                for name, unter in a.choices.items():
+                    gehe(unter, pfad + (name,))
+
+    gehe(parser, ())
+    return aus
+
+
 def _cli(*argv) -> int:
     import contextlib
     import io
@@ -337,6 +389,25 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
         funktionen = _cli_funktionen_mit_umschlag(quelle, _erzeuger_von_umschlaegen())
         self.assertEqual(set(funktionen), set(_BEFEHLE), "a command that signs an envelope is missing from the run above")
         self.assertEqual({n: v for n, v in funktionen.items() if v != (True, False)}, {})
+
+    def test_every_command_that_takes_a_key_is_run_above_or_named_as_writing_no_envelope(self) -> None:
+        """Codex reading, round 5 (P1): the scan has a named limit (a producer reached by a call that is not by name),
+        and that limit needs a second safeguard that follows no data. A command that signs needs a key: every
+        subcommand that takes --key or --new-key is one of the five run above, or is named in `_OHNE_UMSCHLAG` with the
+        reason it writes no envelope. A new signing command fails here, however it obtains its envelope."""
+        from proofbundle.cli import build_parser
+        mit_schluessel = _befehle_mit_schluessel(build_parser())
+        self.assertEqual(sorted(set(mit_schluessel.values())), sorted(set(_BEFEHLE) | set(_OHNE_UMSCHLAG)))
+        for befehl, argv in _BEFEHLE.items():
+            self.assertEqual(mit_schluessel[" ".join(a for a in argv if not a.startswith(("<", "-")))], befehl)
+
+    def test_meta_a_planted_command_with_a_key_is_found(self) -> None:
+        import argparse
+        parser = argparse.ArgumentParser()
+        unter = parser.add_subparsers().add_parser("sign-anew")
+        unter.add_argument("--new-key")
+        unter.set_defaults(func=_cli)
+        self.assertEqual(_befehle_mit_schluessel(parser), {"sign-anew": "_cli"})
 
     def test_no_other_writer_of_an_envelope_stands_in_the_cli(self) -> None:
         quelle = (REPO / "src" / "proofbundle" / "cli.py").read_text(encoding="utf-8")
