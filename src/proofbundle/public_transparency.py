@@ -435,10 +435,14 @@ def evaluate_public_transparency(
         # diese Flaeche Ursprung/Groesse/Wurzel aus dem ERSTEN Tripel einer Note, deren Signatur ueber
         # einen ANDEREN Text laeuft — zwei Rahmungen an einer Note sind zwei Wahrheiten, und die
         # Statusfelder ROOT_BYTES_AUTHENTICITY / TREE_CONTEXT_AUTHENTICITY haengen genau daran.
-        note_text = cp._split_signed_note(signed_note)[0]
+        # AND THE SAME RULES FOR THE BODY (deep gate D for 7.0.0, C700R2-L2-04): the size was read with
+        # int(), which takes "+7", " 7", "07" and the Arabic-Indic digit seven, so a note the checkpoint verifier
+        # refuses as malformed got CONSISTENCY and TREE_CONTEXT_AUTHENTICITY PASS here. The body is read by the
+        # checkpoint module's own validated framing, and the size by its one rule.
+        note_text = cp._note_body_and_sigs(signed_note)[0]
         lines = note_text.split("\n")
         origin = lines[0]
-        tree_size = int(lines[1])
+        tree_size = cp._baumgroesse_der_note(lines[1])
         root = lines[2]  # base64 root as-is
     except (ProofBundleError, ValueError, IndexError):
         parsed_ok = False

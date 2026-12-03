@@ -285,6 +285,10 @@ v1 turns the SHOULD into a MUST: a label in both buckets is `malformed`. `crit` 
 bucket, a listed label absent from the protected bucket, or a listed label v1 does not process is
 `outside_profile`. An empty `crit`, a null one, or one that is no array of labels is `malformed`,
 because the CDDL pass refuses its type first (Decision 16). No real receipt measured carries `crit`.
+These rules hold on both statement surfaces, `verify_statement_signature` as well as
+`verify_transparent_statement`: a recipient that does not process a critical label rejects the message, so
+they decide whether a signature check means anything at all, as the algorithm rule of Decision 6 does. The
+signature surface skipped them until deep gate D for 7.0.0 (C700R2-L1-06) and confirmed such a statement.
 
 ### 8. Resource, tag and encoding limits
 

@@ -1019,6 +1019,21 @@ def _statement_alg_outside(ph: dict) -> Optional[str]:
     return None
 
 
+def _statement_crit_outside(st: CoseSign1) -> Optional[str]:
+    """None if the statement's crit is one v1 processes, else why it is outside the profile.
+
+    ADR 0009, Decision 7, from RFC 9052: crit stands in the protected bucket, and every label it lists is present there;
+    v1 processes alg and 258 of a statement and no other label. A recipient that does not process a critical label
+    rejects the message, so this rule decides whether a signature check means anything at all, and it is a rule of
+    both statement surfaces, as the algorithm rule of Decision 6 is since finding B53-6. Deep gate D for 7.0.0,
+    C700R2-L1-06 (P2): verify_statement_signature confirmed a statement whose crit listed a label v1 does not
+    process, listed a label absent from the protected header, or stood in the unprotected header, where
+    verify_transparent_statement reported the same statement outside_profile."""
+    if _CRIT in st.unprotected:
+        return "crit in the unprotected header"
+    return _crit_ok(st.protected, _STATEMENT_CRIT_PROCESSED)
+
+
 def _statement_profile(st: CoseSign1) -> Optional[str]:
     """None if the statement is a v1 hash envelope, else why it is outside the profile."""
     ph, uh = st.protected, st.unprotected
@@ -1039,11 +1054,9 @@ def _statement_profile(st: CoseSign1) -> Optional[str]:
     # RFC 9943 section 6: the protected header of a Signed Statement carries CWT Claims with iss and sub.
     # Round 3 of the policy-boundary matrix measured the service refusing M-u15 (CWT Claims moved to the
     # unprotected header) while this profile confirmed it: a required protected label it did not check.
-    why = _cwt_claims_outside(ph, uh) or _crit_ok(ph, _STATEMENT_CRIT_PROCESSED)
+    why = _cwt_claims_outside(ph, uh) or _statement_crit_outside(st)
     if why:
         return why
-    if _CRIT in uh:
-        return "crit in the unprotected header"
     if _X5CHAIN not in ph:
         return _NO_X5CHAIN + (_UNPROTECTED_X5CHAIN if _X5CHAIN in uh else "")
     if st.payload is None:
@@ -1061,7 +1074,9 @@ def verify_statement_signature(data: bytes, *, statement_keys=None) -> tuple:
     ``("needs_rp_trust", None)`` without usable keys, or a reader status with ``None``. The
     algorithm is the protected header's; a key of another type or curve counts as a failed check.
     An algorithm v1 does not verify with is ``("outside_profile", None)`` before any key is
-    looked at, as in ``verify_transparent_statement`` (ADR 0009, Decision 6).
+    looked at, as in ``verify_transparent_statement`` (ADR 0009, Decision 6), and so is a crit v1
+    does not process: in the unprotected header, or listing a label absent from the protected header
+    or one v1 does not process (Decision 7).
     """
     try:
         st, selector = _validate_statement(data)
@@ -1145,7 +1160,7 @@ def _canonical_spki(key) -> bytes:
 
 def _statement_signature(st: CoseSign1, statement_keys, selector: tuple) -> tuple:
     """-> (status, valid, ignored trust, detail)."""
-    why = _statement_alg_outside(st.protected)
+    why = _statement_alg_outside(st.protected) or _statement_crit_outside(st)
     if why:
         return ("outside_profile", None, [], why)
     if st.payload is None:
