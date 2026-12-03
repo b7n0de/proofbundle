@@ -145,6 +145,16 @@ def _err(msg) -> None:
     print(f"ERROR: {_safe_line(str(msg))}", file=sys.stderr)
 
 
+def _write_envelope(path: str, envelope: dict) -> None:
+    """The ONE writer of a signed DSSE envelope: the bytes `dsse._written_text` gives, which `sign_envelope` held to
+    the `input_bytes` bound of the readers before it signed (witness of the P2 fixes of 7.0.0, CLOUD-Z01-B1). The five
+    commands that sign an envelope each wrote it with their own `json.dump`, and in text mode, where a platform may
+    write every newline as two bytes; one writer in binary writes exactly the bytes that were measured."""
+    from .dsse import _written_text  # noqa: PLC0415 - local, as this module's other dsse imports
+    with open(path, "wb") as handle:
+        handle.write(_written_text(envelope))
+
+
 # The machine-readable field names of the verify --json single-field contract (WP-B2). Kept in ONE
 # place so _error_verify_fields and _derive_verify_fields cannot drift (a test pins the union).
 _VERIFY_NULLABLE_FIELDS = (
@@ -2459,9 +2469,7 @@ def _cmd_intoto(args: argparse.Namespace) -> int:
     except (OSError, ValueError, ProofBundleError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(envelope, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, envelope)
     if version == "v0.2":
         print(f"wrote in-toto eval-result v0.2 attestation {args.out} (subject profile: {profile})")
     else:
@@ -2492,7 +2500,16 @@ def _cmd_svr(args: argparse.Namespace) -> int:
         # shape is now part of the library verdict (verify_svr_dsse: predicate_shape_ok); a malformed
         # statement is malformed input (exit 2) and no PASS line is ever printed before every dereference
         # this command performs has been type-checked.
-        if res.get("predicate_shape_ok") is False:
+        # ONLY A SIGNED STATEMENT HAS A MALFORMED PREDICATE (deep gate D for 7.0.0, C700R2-L2-01, P1 at J2): this
+        # exit came before the signature verdict, so an envelope whose signature did not verify ended with exit 2
+        # when its unsigned predicate was malformed, and a validly signed payload that is JSON but no Statement
+        # object (`null`, `[1]`) ended with exit 2 while one that is no JSON at all ended with exit 1. The
+        # changelog promises exit 1 for both, and `intoto --verify` gives it. The signature comes first, a payload
+        # that is no statement is a failed check like under `intoto --verify`, and only a validly signed statement
+        # whose SVR predicate has the wrong shape is malformed input here. Every other case takes the FAIL path
+        # below, where `ok` is False, so no property is dereferenced.
+        if (res.get("predicate_shape_ok") is False and res.get("signature_ok") is True
+                and isinstance(res.get("statement"), dict)):
             _err(f"SVR predicate malformed: {res.get('content_root_detail') or 'shape check failed'}")
             return 2
         pt = res.get("predicate_type")
@@ -2539,9 +2556,7 @@ def _cmd_svr(args: argparse.Namespace) -> int:
     except (OSError, ValueError, ProofBundleError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(envelope, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, envelope)
     print(f"wrote in-toto SVR attestation {args.out}")
     return 0
 
@@ -2558,9 +2573,7 @@ def _cmd_decision_emit(args: argparse.Namespace) -> int:
     except (DecisionReceiptError, ProofBundleError, OSError, ValueError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(env, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, env)
     print(f"wrote decision receipt {args.out}")
     return 0
 
@@ -3236,9 +3249,7 @@ def _cmd_outcome_emit(args: argparse.Namespace) -> int:
     except (OutcomeReceiptError, ProofBundleError, OSError, ValueError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(env, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, env)
     print(f"wrote outcome receipt {args.out}")
     return 0
 
@@ -3486,9 +3497,7 @@ def _cmd_relation_statement_emit(args: argparse.Namespace) -> int:
     except (RelationStatementError, ProofBundleError, OSError, ValueError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(env, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, env)
     print(f"wrote relation statement {args.out}")
     return 0
 

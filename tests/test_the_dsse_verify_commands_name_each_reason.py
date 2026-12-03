@@ -174,11 +174,14 @@ class TestEachFailedCheckIsNamed(_Basis):
         self._faellt_mit("svr", self._huelle(st), "!= expected")
 
     def test_a_wrong_key_over_a_null_payload_names_both_the_payload_and_the_signature(self):
-        """The DSSE check runs on a payload that decodes to JSON null, so both reasons stand. `svr --verify`
-        ends such a payload with exit 2 as malformed and is not judged here."""
-        gruende = self._faellt_mit("intoto", self._huelle(None, b"null"),
-                                   "payload is not a JSON in-toto Statement object", self.fremd)
-        self.assertIn("no signature verifies under the key", "\n".join(gruende))
+        """The DSSE check runs on a payload that decodes to JSON null, so both reasons stand, under both commands
+        and with exit 1. Until the deep gate D for 7.0.0 (C700R2-L2-01) `svr --verify` ended such a payload with
+        exit 2 as a malformed SVR predicate, before its signature verdict."""
+        for befehl in BEFEHLE:
+            with self.subTest(befehl=befehl):
+                gruende = self._faellt_mit(befehl, self._huelle(None, b"null"),
+                                           "payload is not a JSON in-toto Statement object", self.fremd)
+                self.assertIn("no signature verifies under the key", "\n".join(gruende))
 
     def test_a_rejected_payload_names_its_rejection_and_no_signature(self):
         """A payload the verifier rejects before the DSSE check is not a signature that failed."""
@@ -188,6 +191,44 @@ class TestEachFailedCheckIsNamed(_Basis):
                 env["signatures"] = []
                 gruende = self._faellt_mit(befehl, env, "signatures must be a non-empty list", rc_erwartet=2)
                 self.assertNotIn("no signature verifies", "\n".join(gruende))
+
+
+class TestSvrJudgesTheSignatureBeforeThePredicateShape(_Basis):
+    """Deep gate D for 7.0.0, C700R2-L2-01 (P2/P1/P2, J2 rates it P1): `svr --verify` ended with exit 2 ("SVR
+    predicate malformed") before it read the signature verdict, in two cases where the changelog promises exit 1
+    and `intoto --verify` gives it: an envelope whose signature does not verify while its unsigned predicate is
+    malformed, and a validly signed payload that is JSON but no Statement object. A payload that is no JSON at all
+    ended with exit 1 already, so one payload family had two exit codes."""
+
+    def test_a_wrong_key_over_a_malformed_predicate_is_a_failed_signature(self):
+        st = _statement("svr")
+        st["predicate"]["properties"] = 5
+        gruende = self._faellt_mit("svr", self._huelle(st), "no signature verifies under the key", self.fremd)
+        self.assertIn("properties must be a list of strings", "\n".join(gruende))
+
+    def test_another_payload_type_over_a_malformed_predicate_stays_exit_1(self):
+        st = _statement("svr")
+        st["predicate"]["properties"] = 5
+        self._faellt_mit("svr", dict(self._huelle(st), payloadType="application/json"),
+                         "payloadType 'application/json' is not")
+
+    def test_a_signed_payload_that_is_json_but_no_statement_fails_as_under_intoto(self):
+        for body in (b"null", b"[1]", b"5", b'"x"'):
+            for befehl in BEFEHLE:
+                with self.subTest(befehl=befehl, body=body):
+                    self._faellt_mit(befehl, self._huelle(None, body), "payload is not a JSON in-toto Statement object")
+
+    def test_control_a_signed_payload_that_is_no_json_was_exit_1_already(self):
+        self._faellt_mit("svr", self._huelle(None, b"abc"), "DSSE payload rejected")
+
+    def test_control_a_signed_statement_with_a_malformed_predicate_stays_malformed_input(self):
+        """RT-06 (L3-600-06) is kept: a validly signed statement whose SVR predicate has the wrong shape is
+        malformed input, exit 2, and no PASS line is printed (tests/test_cli_text_surface_rt06.py)."""
+        st = _statement("svr")
+        st["predicate"]["properties"] = 5
+        rc, zeilen = self._lauf("svr", self._huelle(st))
+        self.assertEqual(rc, 2, zeilen)
+        self.assertFalse(any(z.startswith("[PASS]") for z in zeilen), zeilen)
 
 
 class TestControls(_Basis):

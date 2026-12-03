@@ -8,8 +8,8 @@ Spec verified 2026-07 against secure-systems-lab/dsse (protocol.md, envelope.md)
 where SP is a single ASCII space (0x20), LEN(s) is the ASCII decimal BYTE length of s with no leading
 zeros, `type` is the UTF-8 bytes of payloadType, and `body` is the RAW serialized payload bytes. The
 signature is computed over PAE(payloadType, RAW body) — **never over the base64 string** (the classic DSSE
-trap). Only the envelope's `payload` and each `signatures[].sig` are base64 (standard RFC 4648 §4, with
-padding, NOT base64url); `payloadType` and `keyid` are plaintext.
+trap). Only the envelope's `payload` and each `signatures[].sig` are base64 (we write standard RFC 4648 §4 with
+padding; the note below says what is read); `payloadType` and `keyid` are plaintext.
 
 Verification decodes `payload` and reconstructs PAE over the exact decoded bytes — it never re-serializes
 or re-canonicalizes the JSON (that would change bytes and break the signature). We never roll our own
@@ -45,7 +45,8 @@ def _b64decode_any(s: str) -> bytes:
 
 @_ein_stand
 def pae(payload_type: str, body: bytes) -> bytes:
-    """DSSEv1 Pre-Authentication Encoding. Signed/verified over the RAW body bytes, never base64.
+    """DSSEv1 Pre-Authentication Encoding of the type and the RAW body bytes, never their base64; the
+    signature is over it.
 
     Both inputs are read by what they hold (round 12): the type as its characters
     (`canonical._zeichen_von`), the body as its stored bytes (`canonical._puffer_von`: bytes, a
@@ -143,6 +144,10 @@ def sign_envelope(body: bytes, signer, *, payload_type: str, keyid: Optional[str
 #: The length of the keyid `_default_keyid` writes: "SHA256:" and the 43 characters of an unpadded base64 SHA-256.
 _DEFAULT_KEYID_LENGTH = 50
 
+#: Why an envelope whose signatures hold no entry with a string `sig` is refused (C700-L3-01); the Rust verifier
+#: `pb_verify_rs` writes the same words.
+NO_SIGNATURE_ENTRY = "DSSE envelope.signatures holds no entry with a string sig"
+
 
 def _read_as_the_verifier_reads(payload_type: str, body: bytes, keyid: Optional[str]) -> None:
     """Refuse, before anything is signed, an envelope that `verify_envelope` would refuse for its budget.
@@ -188,13 +193,21 @@ def _read_entries_as_the_verifier_reads(payload_type: str, body: bytes, eintraeg
     from .budget import DEFAULT_BUDGET  # noqa: PLC0415
     from .errors import ProofBundleError  # noqa: PLC0415
     signaturen: list = []
+    written_entries: list = []
     for kid, laenge in eintraege:
         entry: dict = {"sig": base64.b64encode(bytes(laenge)).decode("ascii")}
         if kid is not None:
+            written_entries.append({"keyid": kid, "sig": entry["sig"]})
             entry = {"keyid": _messkopie(kid), "sig": entry["sig"]}
+        else:
+            written_entries.append(entry)
         signaturen.append(entry)
     probe = {"payload": base64.b64encode(body).decode("ascii"), "payloadType": _messkopie(payload_type),
              "signatures": signaturen}
+    # The envelope as it is written, with the caller's own characters: the bytes below are counted on it, because a
+    # lone surrogate that `_messkopie` turns into one ordinary character for the readings above is written as a
+    # six-byte escape (Codex reading of CLOUD-Z01-B1, round 1).
+    written = {"payload": probe["payload"], "payloadType": payload_type, "signatures": written_entries}
     try:
         DEFAULT_BUDGET.check("signatures", len(signaturen))
         _payload_of(_read_once(probe))
@@ -202,11 +215,36 @@ def _read_entries_as_the_verifier_reads(payload_type: str, body: bytes, eintraeg
             # ONE DEFINITION OF THE BUDGET FOR EVERY PRODUCER (deep gate 6.6.0 at c71eeb12, Z7B): the parse, the
             # depth, the lone surrogate left to the verifier and the structural walk stood here and nowhere else,
             # so the status list and enclave issuers read their tokens with the full reader instead.
-            # `_strict_json.enforce_budget_only` holds them now, for this primitive and for those issuers alike.
+            # `_strict_json.enforce_budget_only` holds them now for this primitive and `sign_trust_pack`; since 7.0.0
+            # the two token issuers read their segments with `loads_strict` again (finding L2-B1 of a witness).
             enforce_budget_only(body)
+        # THE BYTES EVERY WRITER MUST PRODUCE (deep gate D for 7.0.0, C700R2-L1-07, P2). The checks above count
+        # characters and structure, while the readers bound the WRITTEN text: `loads_strict` and `pb_verify_rs
+        # verify-dsse` refuse an envelope over `input_bytes`. RFC 8259 forces an escape for every control character,
+        # so a keyid of 1,000,000 x U+0001 passed here as 1,000,000 characters and is written as 6,000,000 bytes;
+        # with such a payload type the envelope signed at 72207f43 took 12,000,069 bytes and both readers refused it.
+        #
+        # THE TEXT THIS PACKAGE WRITES, NOT THE SHORTEST ONE (witness of the P2 fixes, CLOUD-Z01-B1, P3). The first
+        # form of this check measured the shortest text a conforming writer can produce, while the CLI writes every
+        # envelope it signs with `json.dump(envelope, handle, indent=2)` and a newline, so with every character
+        # outside ASCII escaped and indented. Measured at e0144ce6: an envelope whose shortest text sat exactly at the
+        # bound was signed, and its CLI file of 8,388,651 bytes was refused; a keyid and a payload type of 999,000 x
+        # U+00E9 each, about 4 MB in the shortest text, were signed and written by `json.dumps` as 11,988,190 bytes.
+        # Measured now is that longest form. No writer of this package and no default `json.dumps` exceeds it: an
+        # escape is never shorter than the UTF-8 bytes of its character, and indenting replaces each separator with a
+        # longer one.
+        DEFAULT_BUDGET.check("input_bytes", len(_written_text(written)))
     except ProofBundleError as exc:
         raise BundleFormatError(f"DSSE sign_envelope: the envelope would exceed the verification budget of "
                                 f"verify_envelope, so nothing is signed (fail-closed): {exc}") from exc
+
+
+def _written_text(envelope: dict) -> bytes:
+    """The bytes this package writes for a DSSE envelope: JSON indented by two spaces, every character outside ASCII
+    escaped, and a final newline, as the CLI writes every envelope it signs. `sign_envelope` refuses an envelope whose
+    written text is over the `input_bytes` bound of its readers (CLOUD-Z01-B1)."""
+    import json  # noqa: PLC0415 - local, as the other imports of this module
+    return (json.dumps(envelope, indent=2) + "\n").encode("ascii")
 
 
 def _messkopie(text: str) -> str:
@@ -295,9 +333,9 @@ def verify_envelope(envelope: dict, public_key: bytes, *, payload_type: Optional
 
 
 def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: Optional[str]) -> bool:
-    """The judgment of `verify_envelope` over the decoded ``body``, reading ``payloadType`` and
-    ``signatures`` from ``envelope``, in the order and with the refusals `verify_envelope` has
-    always had."""
+    """The judgment of `verify_envelope` over ``envelope``, with ``body`` the payload decoded from the same
+    reading, reading ``payloadType`` and ``signatures`` from ``envelope``, in the order and with the refusals
+    `verify_envelope` has always had."""
     from .budget import DEFAULT_BUDGET  # noqa: PLC0415 - local import matches repo convention, avoids any cycle
     ptype = envelope.get("payloadType")
     if not isinstance(ptype, str) or not ptype:
@@ -323,6 +361,17 @@ def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: O
         DEFAULT_BUDGET.check("signatures", len(sigs))
     except BudgetExceeded as exc:
         raise BundleFormatError(f"DSSE envelope has too many signatures (fail-closed): {exc}") from exc
+    # A LIST WITHOUT A SIGNATURE IS NO SIGNATURE LIST (deep gate of 7.0.0, finding C700-L3-01, P1). An entry that is
+    # no object, has no `sig`, or whose `sig` is no string is skipped below, and a list of only such entries ended
+    # as "does not verify", exit 1, although no signature was ever checked; DSSE (envelope.md) requires every entry
+    # to carry `sig` as a string. Such a list is refused here, before any signature is checked, as an absent or
+    # empty list is. A list with at least one entry that carries a string `sig` is judged as before, and its
+    # other entries are still skipped. The Rust verifier refuses the same lists with the same words.
+    # THE ORDER STAYS (review of the fix, round 1): a payloadType other than the pinned one is decided above, before
+    # any rule of the signature list, as it was for an empty or absent list; the changelog of 7.0.0 keeps that case
+    # a verification failure (exit 1). Both sides read in this order.
+    if not any(isinstance(entry, dict) and isinstance(entry.get("sig"), str) for entry in sigs):
+        raise BundleFormatError(NO_SIGNATURE_ENTRY)
     msg = pae(ptype, body)
     for entry in sigs:
         if not isinstance(entry, dict):
@@ -371,7 +420,7 @@ def _read_once(envelope: Any) -> dict:
 
     Since round 12 `verify_envelope` and `load_payload` read through here as well, so a caller that
     pairs them reads the envelope's stored contents twice and no method of it; `_verify_and_load` is
-    still the one call that returns the verdict with the bytes it judged."""
+    still the one call that returns the verdict together with the payload of the same reading."""
     if not issubclass(type(envelope), dict):
         raise BundleFormatError("DSSE envelope must be a JSON object")
     _within_budget(envelope)
@@ -380,8 +429,8 @@ def _read_once(envelope: Any) -> dict:
 
 def _verify_and_load(envelope: Any, public_key: bytes, *,
                      payload_type: Optional[str] = None) -> tuple[bool, bytes]:
-    """``(verdict, body)`` from ONE reading of ``envelope`` (`_read_once`): ``body`` is the payload the
-    signature was checked over, and the caller parses exactly those bytes.
+    """``(verdict, body)`` from ONE reading of ``envelope`` (`_read_once`): ``body`` is the payload decoded
+    from that reading, and the caller parses exactly those bytes.
 
     The verdict is `verify_envelope`'s: the same reading and the same judgment (`_verify_body`), so
     the same refusals in the same order (lens run 11, F8: at cd5d39f4 this sentence was false,

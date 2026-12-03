@@ -36,6 +36,8 @@ pub(crate) const X5CHAIN: i128 = 33;
 pub(crate) const PAYLOAD_HASH_ALG: i128 = 258;
 pub(crate) const PREIMAGE_CTY: i128 = 259;
 pub(crate) const PAYLOAD_LOCATION: i128 = 260;
+/// The crit labels v1 processes in a statement (ADR 0009, Decision 7).
+const STATEMENT_CRIT_PROCESSED: [i128; 2] = [ALG, PAYLOAD_HASH_ALG];
 const RSA_BITS: (usize, usize) = (2048, 8192);
 /// OpenSSL, which verifies on the Python side, takes any odd e below n for a modulus of up to 3072 bits
 /// and an e of at most 64 bits above that (OPENSSL_RSA_SMALL_MODULUS_BITS, OPENSSL_RSA_MAX_PUBEXP_BITS).
@@ -637,6 +639,24 @@ pub(crate) fn verify(alg: Option<&Item>, key: &PubKey, tbs: &[u8], sig: &[u8]) -
     }
 }
 
+/// `_crit_ok`: every label crit lists is in the protected header and one v1 processes.
+pub(crate) fn crit_ok(ph: &[(Key, Item)], processed: &[i128]) -> bool {
+    let Some(Item::Array(crit)) = get(ph, CRIT) else {
+        return true;
+    };
+    crit.iter().all(|label| match label {
+        Item::Int(n) => get(ph, *n).is_some() && processed.contains(n),
+        _ => false, // a text label is never one v1 processes
+    })
+}
+
+/// `_statement_crit_outside`, negated: crit is not in the unprotected header, and every label it lists in the
+/// protected one is present there and one v1 processes (ADR 0009, Decision 7). A rule of both statement surfaces,
+/// as the algorithm rule is (deep gate D for 7.0.0, C700R2-L1-06).
+pub(crate) fn statement_crit_in_profile(st: &Cose) -> bool {
+    get(&st.unprotected, CRIT).is_none() && crit_ok(&st.protected, &STATEMENT_CRIT_PROCESSED)
+}
+
 /// The statement key selector (owner answer N4 b): `None` without a protected x5chain, else the
 /// end-entity key, `Some(None)` when it is a key v1 does not verify with. Never trust.
 pub(crate) type Selector = Option<Option<PubKey>>;
@@ -692,6 +712,11 @@ pub(crate) fn statement_signature(
         get(&st.protected, ALG),
         Some(Item::Int(-7 | -35 | -37 | -38))
     ) {
+        return (OUTSIDE, None);
+    }
+    // ADR 0009, Decision 7: a crit v1 does not process is outside the profile on this surface too, as Python's
+    // `_statement_crit_outside` reads it for both (deep gate D for 7.0.0, C700R2-L1-06: it was confirmed here).
+    if !statement_crit_in_profile(st) {
         return (OUTSIDE, None);
     }
     let Some(payload) = &st.payload else {

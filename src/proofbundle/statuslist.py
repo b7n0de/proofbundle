@@ -27,7 +27,7 @@ import json
 import zlib
 from typing import Optional
 
-from ._strict_json import enforce_budget_only, loads_strict
+from ._strict_json import loads_strict
 from .budget import int_magnitude_ok, render_safe
 from .canonical import (_EINGEBAUTE_SKALARE, _bytes_von, _ein_stand, _ganzzahl_von, _pruefkopie,
                         _type_name, _zeichen_von)
@@ -373,16 +373,18 @@ def issue_status_list_token(statuses: list, *, uri: str, signer, iat: int, bits:
     # over the producers found): a `uri` of 1,100,000 characters was signed, and `verify_status_snapshot` refused the
     # token with `string_len`. Both segments are measured here against the budget the verifier reads them under, and the
     # packed list against the cap the verifier inflates it under, before the signature exists.
-    # ONLY THE BUDGET (deep gate 6.6.0 at c71eeb12, Z7B): this check read both segments with `loads_strict`, the whole
-    # reader of the verifier, and so refused an `iat` of 2**53 for the I-JSON integer range, a question of form the
-    # verifier answers, not one of size. `enforce_budget_only` judges the size alone, as `dsse.sign_envelope` does.
+    # FORM INCLUDED (witness of the P2 fixes of 7.0.0, finding L2-B1, P2): 6.6.0 judged only the budget here (Z7B) and
+    # left a question of form to the verifier, so an `iat`, `exp` or `ttl` of 2**60 was signed and `verify_status_snapshot`
+    # refused the token as outside the I-JSON range. 7.0.0 holds every producer to the reader of its own verifier, as the
+    # in-toto exporters and the sample disclosure since C700R2-L1-03 to -05: both segments are read here with
+    # `loads_strict`, as `verify_status_snapshot` reads them, before the signature exists.
     header_b64, _, payload_b64 = signing_input.partition(".")
     try:
-        enforce_budget_only(_b64url_decode(header_b64))
-        enforce_budget_only(_b64url_decode(payload_b64))
+        loads_strict(_b64url_decode(header_b64))
+        loads_strict(_b64url_decode(payload_b64))
     except (ProofBundleError, ValueError, TypeError) as exc:
-        raise BundleFormatError(f"the status list token is over the budget verify_status_snapshot reads it under, so "
-                                f"it is not signed: {exc}") from None
+        raise BundleFormatError(f"the status list token holds a value verify_status_snapshot refuses, so it is not "
+                                f"signed: {exc}") from None
     if len(arr) > _MAX_STATUS_LIST_BYTES:
         raise BundleFormatError(f"the packed status list has {len(arr)} bytes, more than the {_MAX_STATUS_LIST_BYTES} "
                                 "verify_status_snapshot inflates, so it is not signed")

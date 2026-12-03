@@ -1,14 +1,18 @@
-"""Deep gate 6.6.0 at c71eeb12, lens L6, finding Z7B: a producer that reads its own output before signing judges only
-the budget its verifier reads that output under.
+"""What a producer that reads its own output before signing judges, and against which reader.
 
-THE PROPERTY (target Z7 of the frozen run description): `dsse.sign_envelope`, `sign_trust_pack`,
-`issue_status_list_token` and `issue_enclave_attestation` sign nothing their verifier refuses for its budget, and
-refuse nothing their verifier refuses only for another reason. A question of form, such as an integer outside the
-I-JSON range, is the verifier's to answer.
+6.6.0 (deep gate at c71eeb12, lens L6, finding Z7B) let the status list and enclave issuers judge only the budget and
+left a question of form, such as an integer outside the I-JSON range, to their verifiers. 7.0.0 changes that rule for
+the two token issuers. A witness of the P2 fixes found that `issue_status_list_token` signed an `iat`, `exp` or `ttl`
+of 2**60 that `verify_status_snapshot` refuses (finding L2-B1, P2), while 7.0.0 holds every other producer to the
+reader of its own verifier (C700R2-L1-03 to -05).
 
-WHAT WAS WRONG at c71eeb12: the status list and enclave issuers read both token segments with `loads_strict`, the
-whole reader of the verifier, so an `iat` of 2**53, 54 bits and far inside `int_bits`, was refused for the I-JSON
-range. `_strict_json.enforce_budget_only` now holds the budget for every such producer, the DSSE primitive included.
+THE PROPERTY since 7.0.0:
+- `issue_status_list_token` and `issue_enclave_attestation` read both token segments with `loads_strict`, the reader
+  of their verifiers, and sign nothing it refuses, for its budget or for its form. A refusal comes before the signer is
+  called.
+- `dsse.sign_envelope` and `sign_trust_pack` judge the budget of a `+json` body through
+  `_strict_json.enforce_budget_only`. The primitive's own verifier, `verify_envelope`, reads no body, so a question of
+  form there belongs to the statement verifier that does; the statement producers canonicalize before they sign.
 
 THE ORACLE is `loads_strict` itself: for every input below it refuses, and the generator splits the inputs by the
 reason it gives. A size reason must be refused by the producer check too, a form reason must not. Without the fix the
@@ -25,10 +29,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from proofbundle._strict_json import loads_strict
-from proofbundle.budget import BudgetExceeded, VerificationBudget
+from proofbundle.budget import DEFAULT_BUDGET, BudgetExceeded, VerificationBudget
 from proofbundle.dsse import sign_envelope
 from proofbundle.errors import BundleFormatError, ProofBundleError
 from proofbundle.statuslist import issue_status_list_token, verify_status_snapshot
+
+try:
+    from _lastdeckel import gedeckelt  # LAUF11-L3: a load built from a budget is capped
+except ModuleNotFoundError:  # `python -m unittest tests.<module>` puts the root on sys.path
+    from tests._lastdeckel import gedeckelt
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
@@ -52,21 +61,76 @@ def _enklave(iat: int, binding: str = _BINDING) -> str:
     return issue_enclave_attestation(binding, _KEY, profile=_PROFILE, tier="hardware", iat=iat)
 
 
-@pytest.mark.parametrize("iat", [2**53, 2**53 + 1, 2**60])
-def test_the_status_list_issuer_signs_an_iat_outside_the_ijson_range_and_its_verifier_answers(iat):
-    """[COUNTS] Red at c71eeb12: the issuer refused these for the I-JSON range. Now it signs, and the verifier gives
-    the answer of form: ok False, naming the I-JSON range."""
-    token = _statusliste(iat)
-    urteil = verify_status_snapshot(token, expected_uri=_URI, index=0, issuer_pubkey=_PUB)
-    assert urteil["ok"] is False and "I-JSON range" in urteil["detail"], urteil
+class _Zaehler:
+    """A signer that counts its calls: a refusal must come before anything is signed."""
+
+    def __init__(self) -> None:
+        self.aufrufe = 0
+
+    def sign(self, nachricht: bytes) -> bytes:
+        self.aufrufe += 1
+        return _KEY.sign(nachricht)
 
 
-@pytest.mark.parametrize("iat", [2**53, 2**53 + 1, 2**60])
-def test_the_enclave_issuer_signs_an_iat_outside_the_ijson_range_and_its_verifier_answers(iat):
-    """[COUNTS] Red at c71eeb12, as above, for `issue_enclave_attestation`."""
-    token = _enklave(iat)
-    urteil = verify_enclave_attestation(token, verifier_pubkey=_PUB, expected_binding=_BINDING)
-    assert urteil["ok"] is False and "I-JSON range" in urteil["detail"], urteil
+#: (name, keyword arguments of issue_status_list_token besides the list) whose token `verify_status_snapshot` refuses for
+#: its form; the last three are the cases of finding L2-B1
+_STATUSLISTE_FORM = (
+    ("iat 2**53", {"iat": 2**53}), ("iat 2**53 + 1", {"iat": 2**53 + 1}), ("iat 2**60", {"iat": 2**60}),
+    ("exp 2**60", {"iat": 1_700_000_000, "exp": 2**60}), ("ttl 2**60", {"iat": 1_700_000_000, "ttl": 2**60}),
+)
+
+
+@pytest.mark.parametrize("name", [n for n, _ in _STATUSLISTE_FORM])
+def test_the_status_list_issuer_refuses_a_value_its_verifier_refuses_before_signing(name):
+    """[COUNTS] Signed until 7.0.0, then refused by `verify_status_snapshot` for the I-JSON range (finding L2-B1). Now
+    the issuer refuses it, and the signer is never called."""
+    zaehler = _Zaehler()
+    with pytest.raises(BundleFormatError, match="verify_status_snapshot refuses"):
+        issue_status_list_token([0], uri=_URI, signer=zaehler, **dict(_STATUSLISTE_FORM)[name])
+    assert zaehler.aufrufe == 0, "nothing is signed"
+
+
+#: (name, keyword arguments of issue_enclave_attestation) whose attestation `verify_enclave_attestation` refuses for its form
+_ENKLAVE_FORM = (("iat 2**53", {"iat": 2**53}), ("iat 2**53 + 1", {"iat": 2**53 + 1}), ("iat 2**60", {"iat": 2**60}),
+                 ("exp 2**60", {"iat": 1, "exp": 2**60}))
+
+
+@pytest.mark.parametrize("name", [n for n, _ in _ENKLAVE_FORM])
+def test_the_enclave_issuer_refuses_a_value_its_verifier_refuses_before_signing(name):
+    """[COUNTS] The neighbour of L2-B1 at `issue_enclave_attestation`, refused before the signer is called."""
+    zaehler = _Zaehler()
+    with pytest.raises(BundleFormatError, match="verify_enclave_attestation refuses"):
+        issue_enclave_attestation(_BINDING, zaehler, profile=_PROFILE, tier="hardware", **dict(_ENKLAVE_FORM)[name])
+    assert zaehler.aufrufe == 0, "nothing is signed"
+
+
+@pytest.mark.parametrize("iat", [2**53 - 1, 0])
+def test_CONTROL_both_issuers_sign_the_edge_of_the_ijson_range_and_it_verifies(iat):
+    """[COUNTS] The last integer I-JSON carries is signed once by each issuer, and each verifier gives ok with it (Codex
+    reading of this change, round 1, P1: the first form read only the returned field, not the verdict)."""
+    zaehler = _Zaehler()
+    urteil = verify_status_snapshot(issue_status_list_token([0], uri=_URI, signer=zaehler, iat=iat), expected_uri=_URI,
+                                    index=0, issuer_pubkey=_PUB)
+    assert zaehler.aufrufe == 1 and urteil["ok"] is True and urteil["iat"] == iat, urteil
+    urteil = verify_enclave_attestation(issue_enclave_attestation(_BINDING, zaehler, profile=_PROFILE, tier="hardware",
+                                                                  iat=iat), verifier_pubkey=_PUB, expected_binding=_BINDING)
+    assert zaehler.aufrufe == 2 and urteil["ok"] is True and urteil["iat"] == iat, urteil
+
+
+def test_CONTROL_a_uri_exactly_at_string_len_is_signed_and_verifies_and_one_more_is_not_signed():
+    """[COUNTS] The budget at its value: a `uri` of exactly `string_len` characters is signed and verifies; one character
+    more is refused before the signer is called."""
+    # capped by the memory a test may use (LAUF11-L3); the cap is 64 MiB of characters and cuts no legitimate value
+    grenze = gedeckelt(DEFAULT_BUDGET.string_len, bytes_je_element=1)
+    assert grenze == DEFAULT_BUDGET.string_len, "the cap cut the bound, so this case would not stand at the budget"
+    uri = "https://example.test/" + "u" * (grenze - len("https://example.test/"))
+    zaehler = _Zaehler()
+    urteil = verify_status_snapshot(issue_status_list_token([0], uri=uri, signer=zaehler, iat=1), expected_uri=uri,
+                                    index=0, issuer_pubkey=_PUB)
+    assert zaehler.aufrufe == 1 and urteil["ok"] is True, urteil
+    with pytest.raises(BundleFormatError, match="string_len"):
+        issue_status_list_token([0], uri=uri + "u", signer=zaehler, iat=1)
+    assert zaehler.aufrufe == 1, "one character over the bound nothing is signed"
 
 
 def test_CONTROL_both_issuers_sign_an_ordinary_iat_that_verifies():
@@ -77,11 +141,14 @@ def test_CONTROL_both_issuers_sign_an_ordinary_iat_that_verifies():
 
 def test_ANTI_both_issuers_still_refuse_what_their_verifier_refuses_for_its_budget():
     """[COUNTS] The finding of c3472f6f stays closed: a `uri` and a `binding` of 1,100,000 characters pass
-    `string_len` and are refused before anything is signed, now for the budget alone."""
+    `string_len` and are refused before anything is signed (Codex reading of the 7.0.0 change, round 1, P1: shown with a
+    counting signer, not only by the error)."""
+    zaehler = _Zaehler()
     with pytest.raises(BundleFormatError, match="string_len"):
-        _statusliste(1, uri="https://example.test/" + "u" * 1_100_000)
+        issue_status_list_token([0], uri="https://example.test/" + "u" * 1_100_000, signer=zaehler, iat=1)
     with pytest.raises(BundleFormatError, match="string_len"):
-        _enklave(1, binding="B" * 1_100_000)
+        issue_enclave_attestation("B" * 1_100_000, zaehler, profile=_PROFILE, tier="hardware", iat=1)
+    assert zaehler.aufrufe == 0, "nothing is signed"
 
 
 def test_the_dsse_primitive_signs_a_json_body_outside_the_ijson_range_as_before():
@@ -222,9 +289,12 @@ def test_a_literal_longer_than_one_piece_is_measured_exactly(vorzeichen):
         enforce_budget_only(data, budget=VerificationBudget(int_bits=2400))
 
 
-def test_ANTI_a_lone_surrogate_within_the_budget_stays_with_the_verifier():
-    """[COUNTS] The counter direction: a short `uri` with a lone surrogate is signed, and the verifier refuses it, as
-    the DSSE primitive leaves such a body to its verifier."""
-    token = _statusliste(1, uri=_URI + "\ud800")
-    urteil = verify_status_snapshot(token, expected_uri=_URI + "\ud800", index=0, issuer_pubkey=_PUB)
-    assert urteil["ok"] is False, urteil
+def test_a_lone_surrogate_within_the_budget_is_refused_by_both_issuers_before_signing():
+    """[COUNTS] A short `uri` or `binding` with a lone surrogate was signed until 7.0.0 and refused by the verifier; the
+    issuers read it with the verifier's reader now, and nothing is signed."""
+    zaehler = _Zaehler()
+    with pytest.raises(BundleFormatError):
+        issue_status_list_token([0], uri=_URI + "\ud800", signer=zaehler, iat=1)
+    with pytest.raises(BundleFormatError):
+        issue_enclave_attestation(_BINDING + "\ud800", zaehler, profile=_PROFILE, tier="hardware", iat=1)
+    assert zaehler.aufrufe == 0, "nothing is signed"

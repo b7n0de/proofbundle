@@ -616,15 +616,23 @@ def test_the_header_txid_only_cross_checks_the_callers_newer_size(txid, size):
     ccf.v1 txid is the tree size the signature covers, measured on CCF 7.0.17 with leaf 0 counted.
     Anything that is not "view.seqno" in ASCII digits yields no size. Since -06 ("a source it trusts
     independently of the receipt") the txid is never the newer size: without the caller's n the result
-    is the one of m alone; with it, a txid that yields another size is a mismatch."""
+    is the one of m alone; with it, a txid that yields another size is a mismatch.
+
+    A TXID OF ANOTHER FORM IS NO ABSENT TXID (deep gate of 7.0.0, C700-L2-02). Until 7.0.0 a txid that
+    yields no size was not compared with the caller's n, as if the header named none, so "2.014" for
+    seqno 14 passed beside n = 13. Beside the caller's n such a txid is now refused with the mismatch
+    status; without n it is still not read."""
     rc = receipt(signed=sign_over(TREE.root(24), txid=txid))
     c = S.verify_consistency_receipt(rc, older_root=TREE.root(13), older_issuer=ISSUER, rp_trust=trust(),
                                      older_size=13)
     assert (c.status, c.newer_size, c.newer_size_source) == (UNSIZED, None, None)
     given = S.verify_consistency_receipt(rc, older_root=TREE.root(13), older_issuer=ISSUER,
                                          rp_trust=trust(), older_size=13, newer_size=24)
-    if size is None or size == 24:
+    if size == 24:
         assert (given.status, given.newer_size, given.newer_size_source) == (S.CONFIRMED, 24, "caller")
+    elif size is None:
+        assert given.status == "consistency_newer_size_mismatch", given.detail
+        assert "no CCF transaction ID" in given.detail, given.detail
     else:
         assert given.status == "consistency_newer_size_mismatch"
 

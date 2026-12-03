@@ -1938,8 +1938,10 @@ def canonicalize_statement(statement: Any, *, require_statement_shape: bool = Fa
     must be True or False; any other value is :class:`~proofbundle.errors.SwitchTypeError` before
     anything is read (round 10, `_flagge`: at 493c2f86 it was read by its truth).
 
-    ORDER, unchanged: the shape guard, the structural budget, the one plain copy, the serializer on the
-    copy. The guard and the budget read the statement before the copy, and that is safe because
+    ORDER: the shape guard, the structural budget, the one plain copy, the serializer on the copy, and since
+    7.0.0 the length of what it wrote against the readers' ``input_bytes`` (`budget.DEFAULT_BUDGET`, refused
+    with ``BudgetExceeded``), so this primitive writes no bytes that `loads_strict` refuses for their size.
+    The guard and the budget read the statement before the copy, and that is safe because
     neither runs code of the caller (round 8): both read stored contents by the object's own type and
     the base types' methods, so they judge what the copy then holds. The copy runs no code of the
     caller either, so nothing the caller wrote runs between them and the serializer. That last part
@@ -1983,7 +1985,17 @@ def canonicalize_statement(statement: Any, *, require_statement_shape: bool = Fa
             f"{rfc8785.dumps(wert).decode('ascii')}, which is outside the I-JSON range +-(2**53 - 1) "
             "(RFC 7493 section 2.2) that loads_strict reads; refused so the producer signs no bytes "
             "its verifier refuses")
-    return rfc8785.dumps(kopie)
+    geschrieben = rfc8785.dumps(kopie)
+    # THE WRITTEN BYTES AGAINST THE READERS' INPUT BUDGET (deep gate D for 7.0.0, finding C700-L1-02). The structural
+    # budget above bounds each string, the nodes and the depth, not the bytes RFC 8785 writes for them: an object of two
+    # strings of 999000 control characters each passed it, and 11988015 bytes were written and hashed that
+    # `loads_strict` and `pb_verify_rs strict-parse` both refuse with `input_bytes`. This primitive now refuses such
+    # bytes with `BudgetExceeded`, like every refusal of the budget, and so does the object path of
+    # `statement_content_root`. Bytes a verifier reads canonical are never longer than what it read, so no verdict
+    # changes; a non-canonical payload whose canonical form is longer was refused as not canonical before.
+    from .budget import DEFAULT_BUDGET  # noqa: PLC0415 - budget imports this module
+    DEFAULT_BUDGET.check("input_bytes", len(geschrieben))
+    return geschrieben
 
 
 #: RFC 8785 writes an integral double below 1e21 as an integer literal (ECMAScript Number::toString), and

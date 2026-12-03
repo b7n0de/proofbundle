@@ -411,7 +411,20 @@ def _serialize_statement(statement: dict, content_root_alg: str) -> bytes:
     if content_root_alg == CONTENT_ROOT_ALG:
         return canonicalize_statement(statement)
     if content_root_alg == LEGACY_CONTENT_ROOT_ALG:
-        return _canonical_body(statement)
+        body = _canonical_body(statement)
+        # READ AS ITS VERIFIER READS IT (deep gate D for 7.0.0, C700R2-L1-03 and -04, P2 each). json.dumps writes an
+        # integer past +-(2**53 - 1) as its digits and a float inf or nan as Infinity or NaN, and every verifier of
+        # these statements parses the payload with `loads_strict`, which refuses both, as `pb_verify_rs
+        # strict-parse` does. Measured at 2023dcba and again at 72207f43: the four exporters signed such a statement
+        # under this algorithm, and their own verifiers answered ok False. The bytes are read here with that reader,
+        # so no exporter signs what its verifier refuses. The verify path re-serializes a statement `loads_strict`
+        # has already read, so its verdict does not change.
+        try:
+            loads_strict(body.decode("utf-8"))
+        except (ProofBundleError, ValueError) as exc:
+            raise BundleFormatError(f"the {LEGACY_CONTENT_ROOT_ALG} statement holds a value its verifier refuses, "
+                                    f"so nothing is signed: {exc}") from exc
+        return body
     raise BundleFormatError(
         f"unknown contentRootAlg {render_safe(content_root_alg)}: no silent default for a missing/unknown "
         "algorithm (algorithm-confusion guard, ADR 0002 §1)")
@@ -1004,26 +1017,47 @@ def _judge_upstream_claim_passed(res: dict) -> dict:
     (docs/upstream/eval-result.md, the `claims` field); only our v0.1 leaves it optional. Measured at 65bd4b7a and
     at 121cd089: `verify_eval_result_dsse` with `expected_predicate_type` set to the upstream URI returned ok True
     for a claim without `passed`, while `proofbundle intoto --verify` refuses that statement (exit 1). Library and
-    CLI are now equally strict about it. A `passed` that is present is judged by the claim rule as before."""
+    CLI are now equally strict about it.
+
+    A VALUE OF THE WRONG FORM IS NO ABSENT VALUE (deep gate of 7.0.0, findings C700-L3-02 and C700-L3-03). Only a
+    claim object without `passed` was refused; a `passed` that is null, "false", 0 or [true], a `claims` that is
+    absent, empty, null, an object or holds only entries that are no objects, and a predicate that is no object all
+    verified ok True, because the claim rule judges our two types only and so judged none of them here. The draft
+    writes `claims` as an array of one or more claim objects and `passed` as a boolean (docs/upstream/eval-result.md,
+    the `claims` field). Each of these is now the first reason, in this order: the predicate, the array, each entry,
+    its `passed`. The other members of the draft are not judged for this type, as before."""
     statement = res.get("statement")
     # The claim rule judges our two types only, so for this type `predicate_claim_ok` arrives as None (not judged);
     # only an earlier refusal (False) keeps its reason first.
     if res.get("predicate_claim_ok") is False or not (
             isinstance(statement, dict) and statement.get("predicateType") == _EVAL_RESULT_UPSTREAM_PREDICATE_TYPE):
         return res
-    predicate = statement.get("predicate", {})
-    claims = predicate.get("claims") if isinstance(predicate, dict) else None
-    if not isinstance(claims, list):
-        return res
-    for i, eintrag in enumerate(claims):
-        if isinstance(eintrag, dict) and "passed" not in eintrag:
-            grund = (f"predicate claims[{i}].passed: is required by the upstream eval-result draft "
-                     f"({_EVAL_RESULT_UPSTREAM_PREDICATE_TYPE}) and absent")
-            res["predicate_claim_ok"] = False
-            res["ok"] = False
-            res["predicate_member_detail"] = grund
-            res["content_root_detail"] = (res["content_root_detail"] + "; " if res["content_root_detail"] else "") + grund
-            break
+    entwurf = f"by the upstream eval-result draft ({_EVAL_RESULT_UPSTREAM_PREDICATE_TYPE})"
+    predicate = statement.get("predicate")
+    grund = ""
+    if not isinstance(predicate, dict):
+        grund = f"predicate: must be an object {entwurf}, got {type(predicate).__name__}"
+    elif not isinstance(predicate.get("claims"), list) or not predicate["claims"]:
+        claims = predicate.get("claims")
+        wert = "absent" if "claims" not in predicate else f"got {type(claims).__name__}" if not isinstance(
+            claims, list) else "got an empty array"
+        grund = f"predicate claims: must be an array of one or more claims {entwurf}, {wert}"
+    else:
+        for i, eintrag in enumerate(predicate["claims"]):
+            if not isinstance(eintrag, dict):
+                grund = f"predicate claims[{i}]: must be an object {entwurf}, got {type(eintrag).__name__}"
+            elif "passed" not in eintrag:
+                grund = f"predicate claims[{i}].passed: is required {entwurf} and absent"
+            elif not isinstance(eintrag["passed"], bool):
+                grund = (f"predicate claims[{i}].passed: must be a boolean {entwurf}, "
+                         f"got {type(eintrag['passed']).__name__}")
+            if grund:
+                break
+    if grund:
+        res["predicate_claim_ok"] = False
+        res["ok"] = False
+        res["predicate_member_detail"] = grund
+        res["content_root_detail"] = (res["content_root_detail"] + "; " if res["content_root_detail"] else "") + grund
     return res
 
 
@@ -1238,7 +1272,7 @@ def verify_intoto_dsse(envelope: dict, public_key: bytes, *,
     subclass was compared through its own ``__eq__``). The verdict on the envelope never raises.
 
     The envelope is read once, as the plain copy of what it stores (`dsse._read_once`), and the
-    returned statement is parsed from the payload bytes the signature was checked over (round 11).
+    returned statement is parsed from the payload of that one reading (round 11).
     An envelope holding a value that is no JSON value is refused, ok=False."""
     from . import dsse  # noqa: PLC0415
     from .errors import ProofBundleError  # noqa: PLC0415
@@ -1249,7 +1283,7 @@ def verify_intoto_dsse(envelope: dict, public_key: bytes, *,
         # never-raise guard; a wide/oversized (BudgetExceeded) / dup-key (BundleFormatError) / malformed
         # untrusted envelope yields a fail-closed verdict, never a raw exception out of this dict-returning
         # verify surface (mirrors decision/outcome/run_ledger).
-        # ONE READING (round 11, L4): `body` is the payload the signature was checked over, read once
+        # ONE READING (round 11, L4): `body` is the payload of that one reading, read once
         # from the plain copy of the envelope. At fa555f13 `verify_envelope` and `load_payload` were two
         # readings of the caller's object, and a dict subclass answering the second read with another
         # payload verified ok=True over a statement nobody signed. The same holds for the two
@@ -1400,7 +1434,9 @@ def to_eval_result_predicate(claim: dict, *, root_b64: Optional[str] = None,
                              subject_profile: str = "receipt") -> dict:
     """Build the `eval-result/v0.1` predicate (lowerCamelCase, RFC-3339 speaking time fields, salted
     commitments, digests as {alg, value}). Validates the claim and refuses to leak secrets first. Only
-    fields with real data are emitted (no fabricated `signedAt`/`preRegisteredAt`)."""
+    fields with real data are emitted (no fabricated `signedAt`/`preRegisteredAt`). ``subject_profile`` is
+    one of SUBJECT_PROFILES; any other text, the snake_case spellings a verifier reads among them, is
+    BundleFormatError (7.0.0)."""
     # Twice on purpose: first on the plain copy of the claim handed in, so the plaintext guard
     # answers before the claim rule (which would refuse a plaintext key only as an unknown field);
     # then on the claim read back, so the verdict written below is the value in the canonical bytes.
@@ -1422,6 +1458,14 @@ def to_eval_result_predicate(claim: dict, *, root_b64: Optional[str] = None,
     harness = _eigen(harness, wo, "harness")
     anchors = _eigen(anchors, wo, "anchors")
     subject_profile = _eigener_pflichttext(subject_profile, wo, "subject_profile")
+    if subject_profile not in SUBJECT_PROFILES:
+        # THE WRITTEN FORM, as at `resolve_subject` and `to_eval_result_v02_predicate` (`written=True`): this builder
+        # writes a subject profile in the hyphen form of SUBJECT_PROFILES only. A verifier also reads the snake_case
+        # spelling (`_subject_profile_read`), and no producer writes it. Deep gate D for 7.0.0, finding C700-L3-04:
+        # this builder wrote `public_model`, `release_gate` and any other text, `Public-Model` among them, which its
+        # own verifier refuses, while the CHANGELOG said what proofbundle writes is unchanged.
+        raise BundleFormatError(f"{wo}: subject_profile must be one of {', '.join(SUBJECT_PROFILES)}, "
+                                f"got {render_safe(subject_profile)}")
     predicate: dict[str, Any] = {
         "verifier": {"id": VERIFIER_ID},
         "evaluatedAt": claim["timestamp"],

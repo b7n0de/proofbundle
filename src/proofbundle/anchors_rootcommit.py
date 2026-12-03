@@ -39,7 +39,7 @@ from __future__ import annotations
 import hashlib
 from .anchors_ots import ots_binding_held   # stdlib-only at import time; the OTS library loads lazily
 from .canonical import _abbild_stand, _ein_stand, _zeichen_von
-from .checkpoint import _split_signed_note
+from .checkpoint import _note_body_and_sigs, _split_signed_note
 from .errors import BundleFormatError
 from ._wire_b64 import decode_b64
 from typing import Optional
@@ -76,13 +76,16 @@ def parse_checkpoint_head(text: str) -> Optional[tuple[str, str, str]]:
     # selben Durchgang): eine nicht-kanonische Note ist hier `malformed_checkpoint`, nicht ein Kopf
     # aus dem ERSTEN von mehreren Tripeln. Die Zusage dieser Flaeche bleibt never-raise — der
     # typisierte Fehler des Helfers wird zu None, nicht zu einer Ausnahme.
+    # AND THE SAME BODY RULES (deep gate D for 7.0.0, a neighbour of C700R2-L2-04 found by the sweep): the body was
+    # split with `splitlines()`, which also splits at U+0085, U+2028 and U+2029, and its lines were taken as they
+    # stood, a size of another form included. C2SP separates the lines of a note at U+000A, and every other reader
+    # of a note in this package reads the body by `checkpoint._note_body_and_sigs`; so does this one. The three
+    # lines are still copied byte for byte, as SPEC "Preimage" asks.
     try:
-        body, _sigs = _split_signed_note(text, "checkpoint")
+        body, _sigs = _note_body_and_sigs(text)
     except BundleFormatError:
         return None
-    lines = body.splitlines()
-    if len(lines) < 3:
-        return None
+    lines = body.split("\n")
     return lines[0], lines[1], lines[2]
 
 
@@ -180,7 +183,7 @@ def verify_rootcommit_v1(checkpoint_text: str, *, frozen: Optional[dict] = None,
     head = parse_checkpoint_head(checkpoint_text)
     if head is None:
         return {"known_anchors": 0, "binding": False, "reject": True, "status": "malformed_checkpoint",
-                "detail": "checkpoint note body has fewer than 3 lines"}
+                "detail": "checkpoint note is malformed under the C2SP framing and body rules"}
     origin, size, root = head
     opaques = list(_iter_our_anchor_opaques(checkpoint_text, ID_V1))
     known = len(opaques)                               # the REAL count, never a hardcoded literal

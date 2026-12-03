@@ -54,6 +54,14 @@ _AUFRUFPUNKTE: dict[tuple[str, str], str | None] = {
     ("renewal.py", "renewal_work"): "tests/test_budget_kostenkurve.py::test_l_minus_eins_l_und_l_plus_eins",
     ("agent_review.py", "input_bytes"): None,
     ("verification_summary.py", "input_bytes"): None,
+    # 7.0.0, deep gate D finding C700-L1-02: the bytes canonicalize_statement writes, held at the bound and one past it.
+    ("canonical.py", "input_bytes"):
+        "tests/test_a_producer_writes_nothing_its_own_verifier_refuses_d700.py::test_both_verifiers_hold_the_bound_at_exactly_input_bytes",
+    # 7.0.0, deep gate D finding C700R2-L1-07: the bytes the envelope of sign_envelope takes when it is written, held at
+    # the bound and one past it, with both readers.
+    ("dsse.py", "input_bytes"):
+        "tests/test_a_signed_envelope_fits_the_bytes_its_readers_take.py::TheWrittenEnvelopeFitsItsReaders::"
+        "test_at_the_bound_it_is_signed_and_one_byte_over_it_nothing_is",
 }
 
 

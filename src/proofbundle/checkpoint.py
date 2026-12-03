@@ -192,6 +192,45 @@ def _int_once(value, refusal: str) -> int:
     return number
 
 
+#: The largest value of a C2SP decimal uint64 line: the tree size of a checkpoint note (tlog-checkpoint) and the index of
+#: a tlog-proof (tlog-proof) are each an unsigned 64-bit integer written in ASCII decimal.
+_LARGEST_UINT64 = 2 ** 64 - 1
+
+#: The largest tree size a checkpoint note carries: C2SP tlog-checkpoint gives it as an unsigned 64-bit integer, and
+#: `checkpoint_note` refuses a larger one before it is signed.
+_GROESSTE_BAUMGROESSE = _LARGEST_UINT64
+
+
+def _uint64_decimal(text: Any, refusal: str) -> int:
+    """A C2SP decimal uint64 line by ONE rule: ASCII decimal digits, no leading zero (zero is ``0``), and at most
+    `_LARGEST_UINT64`. BundleFormatError(refusal) for anything else, before `int()` reads it.
+
+    Witness of the P2 fixes of 7.0.0, CLOUD-Z01-B3 (P3): C700R2-L2-06 gave the size line of a checkpoint note this
+    bound, while the index line of a tlog-proof, a uint64 of the same family, was bounded by 20 characters only, so
+    `parse_tlog_proof` read an index of 2**64 and `format_tlog_proof` wrote one. Both lines are read here now."""
+    if (type(text) is not str or not text or len(text) > 20 or not (text.isascii() and text.isdigit())
+            or (text != "0" and text.startswith("0"))):
+        raise BundleFormatError(refusal)
+    value = int(text)
+    if value > _LARGEST_UINT64:
+        raise BundleFormatError(refusal)
+    return value
+
+
+def _baumgroesse_der_note(size_s: Any) -> int:
+    """The tree size of the second line of a checkpoint note, by ONE rule for every reader of this library: ASCII
+    decimal digits, no leading zero (the empty tree is ``0``), and at most `_GROESSTE_BAUMGROESSE`, the bound
+    `checkpoint_note` applies before it signs. BundleFormatError for anything else, before `int()` reads it.
+
+    Deep gate D for 7.0.0, C700R2-L2-04 and -06 (P2 each): five places read this line by four rules. The signer and
+    `_note_body_and_sigs` bounded it below 2**64, `verify_checkpoint` and `verify_cosignature` by 20 characters only,
+    and `public_transparency` read it with `int()`, which takes ``+7``, `` 7``, ``07`` and the Arabic-Indic digit
+    seven. A note the checkpoint verifier refused as malformed got CONSISTENCY PASS there, and a log-signed size of
+    2**64 or more verified with ok True and PUBLIC_TRANSPARENCY PASS. The rule itself is `_uint64_decimal`, which the
+    index line of a tlog-proof shares."""
+    return _uint64_decimal(size_s, "checkpoint tree size must be a uint64 ASCII decimal with no leading zeros")
+
+
 @_ein_stand
 def checkpoint_note(origin: str, tree_size: int, root: bytes) -> str:
     """Build the C2SP checkpoint note text (3 lines + trailing newline). ``root`` is the raw RFC 6962
@@ -208,12 +247,11 @@ def checkpoint_note(origin: str, tree_size: int, root: bytes) -> str:
     tree_size = _int_once(tree_size, "checkpoint tree_size must be a non-negative integer")
     if tree_size < 0:
         raise BundleFormatError("checkpoint tree_size must be a non-negative integer")
-    # THE SIZE LINE IS WRITTEN IN DECIMAL, and the note's own parser reads a uint64 (`_note_body_and_sigs`
-    # refuses `2**64` and up, `verify_checkpoint` more than 20 digits). A larger size built a note no
-    # verifier of this library accepts, and `10**5000` raised ValueError from the f-string below (the
-    # public-surface generator on main 570dd164 and five carried commits). Refused here, by the same rule
-    # the parser applies.
-    if tree_size >= 2 ** 64:
+    # THE SIZE LINE IS WRITTEN IN DECIMAL, and every reader of a note reads it as a uint64
+    # (`_baumgroesse_der_note`). A larger size built a note no verifier of this library accepts, and
+    # `10**5000` raised ValueError from the f-string below (the public-surface generator on main 570dd164
+    # and five carried commits). Refused here, by the bound the readers apply.
+    if tree_size > _GROESSTE_BAUMGROESSE:
         raise BundleFormatError("checkpoint tree_size must fit in a uint64 (below 2**64) — the note "
                                 "parser of this library refuses a larger one")
     if not issubclass(type(root), bytes):  # iter5 never-raise: a non-bytes root raised raw TypeError from b64encode
@@ -594,8 +632,7 @@ def verify_checkpoint(signed_note: str, vkey_str: str) -> dict:
     if not _origin_wellformed(origin):
         raise BundleFormatError("checkpoint origin must be a printable-ASCII identity without "
                                 "edge/double spaces, invisible characters, or '+' (malformed)")
-    if len(size_s) > 20 or (size_s != "0" and (size_s.startswith("0") or not (size_s.isascii() and size_s.isdigit()))):
-        raise BundleFormatError("checkpoint tree size must be ASCII decimal with no leading zeros")
+    tree_size = _baumgroesse_der_note(size_s)   # the one rule, a uint64 included (C700R2-L2-06)
     try:
         root = decode_b64_c2sp(root_b64)
     except (ValueError, TypeError) as exc:
@@ -653,7 +690,7 @@ def verify_checkpoint(signed_note: str, vkey_str: str) -> dict:
         if verify_ed25519_pinned(pubkey, sig, note_bytes):
             ok = True
             break
-    return {"ok": ok, "origin": origin, "tree_size": int(size_s), "root": root,
+    return {"ok": ok, "origin": origin, "tree_size": tree_size, "root": root,
             "signer_present": signer_present}
 
 
@@ -759,9 +796,7 @@ def _note_body_and_sigs(signed_note: str, *,
     # Validate the note-body fields here, once, for every consumer of the shared parser. The len<=20 test
     # short-circuits before int(size_s), so an over-long digit string never reaches the (bounded) int parse.
     size_s, root_b64 = lines[1], lines[2]
-    if len(size_s) > 20 or not (size_s.isascii() and size_s.isdigit()) \
-            or (size_s != "0" and size_s.startswith("0")) or int(size_s) >= 2 ** 64:
-        raise BundleFormatError("checkpoint tree size must be a uint64 ASCII decimal with no leading zeros")
+    _baumgroesse_der_note(size_s)
     try:
         decode_b64_c2sp(root_b64)
     except (ValueError, TypeError) as exc:
@@ -913,7 +948,7 @@ def cosign_checkpoint_mldsa(signed_note: str, witness_signer, witness_name: str,
     origin, size_s, root_b64 = lines[0], lines[1], lines[2]
     root = decode_b64_c2sp(root_b64)
     pubkey = witness_signer.public_key().public_bytes_raw()
-    msg = _mldsa_cosigned_message(witness_name, timestamp, origin, int(size_s), root)
+    msg = _mldsa_cosigned_message(witness_name, timestamp, origin, _baumgroesse_der_note(size_s), root)
     sig = witness_signer.sign(msg)
     kid = cosign_key_id_mldsa(witness_name, pubkey)
     blob = kid + timestamp.to_bytes(8, "big") + sig
@@ -984,15 +1019,14 @@ def verify_cosignature(signed_note: str, witness_vkey: str) -> dict:
     note_text, sig_block = _note_body_and_sigs(signed_note)
     lines = note_text.split("\n")
     origin, size_s, root_b64 = lines[0], lines[1], lines[2]
-    if len(size_s) > 20 or (size_s != "0" and (size_s.startswith("0") or not (size_s.isascii() and size_s.isdigit()))):
-        raise BundleFormatError("checkpoint tree size must be ASCII decimal with no leading zeros")
+    tree_size = _baumgroesse_der_note(size_s)
     try:
         root = decode_b64_c2sp(root_b64)
     except (ValueError, TypeError) as exc:
         raise BundleFormatError("checkpoint root is not valid standard base64") from exc
 
     alg = "ed25519-cosignature/v1" if sig_type == _COSIG_V1_SIG_TYPE else "ml-dsa-44"
-    result = {"ok": False, "alg": alg, "origin": origin, "tree_size": int(size_s), "root": root,
+    result = {"ok": False, "alg": alg, "origin": origin, "tree_size": tree_size, "root": root,
               "timestamp": None}
     if sig_type == _COSIG_V1_SIG_TYPE:
         kid_expected = cosign_key_id(name, pubkey)
@@ -1034,7 +1068,7 @@ def verify_cosignature(signed_note: str, witness_vkey: str) -> dict:
             try:
                 # build the signed message INSIDE the guard (release-review fix #6): attacker-controlled
                 # name/origin/size must not escape as a raw exception from the message construction.
-                msg = _mldsa_cosigned_message(name, timestamp, origin, int(size_s), root)
+                msg = _mldsa_cosigned_message(name, timestamp, origin, tree_size, root)
                 mldsa_pub.verify(sig, msg)
                 sig_ok = True
             except Exception:  # noqa: BLE001 — InvalidSignature and backend errors both mean no

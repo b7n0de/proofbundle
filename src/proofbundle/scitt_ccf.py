@@ -919,11 +919,19 @@ def _txid_tree_size(txid: Optional[str]) -> Optional[int]:
     return int(hit.group(2)) if hit else None
 
 
-def _consistency_sizes(older_size: Any, newer_size: Any, txid: Optional[str]) -> tuple:
+def _consistency_sizes(older_size: Any, newer_size: Any, txid: Optional[str], txid_da: bool = False) -> tuple:
     """(m, n, source of n, refusal): the sizes the anchor rule is checked with, refusal None or
     (status, detail). Both sizes are the caller's and must be tree sizes. The receipt's own txid is
     never taken as n (-06, section "Consistency Receipts": a source trusted independently of the
-    receipt); it only has to agree with a newer size the caller gives."""
+    receipt); it only has to agree with a newer size the caller gives.
+
+    ``txid_da`` says that the protected header carries a ``ccf.v1`` txid at all, whatever its form
+    (deep gate of 7.0.0, C700-L2-02): a txid "2.014", "02.14" or 14 named no tree size, so the
+    agreement was skipped as if the header named none, and a receipt whose txid names seqno 14 passed
+    beside a newer size of 13. A txid that is present but no "view.seqno" cannot agree with a newer
+    size the caller gives, and is refused with the same status as a txid that disagrees. The same holds
+    for a ``ccf.v1`` value that is present but no map (review round 1 of the fix): it names no txid this
+    reader can take, so it counts as present and unreadable, not as absent."""
     header = _txid_tree_size(txid)
     for name, value in (("older_size", older_size), ("newer_size", newer_size)):
         if value is not None and not _is_tree_size(value):
@@ -938,6 +946,11 @@ def _consistency_sizes(older_size: Any, newer_size: Any, txid: Optional[str]) ->
     elif newer_size is not None and header is not None and header != newer_size:
         refusal = ("consistency_newer_size_mismatch",
                    f"newer_size is {newer_size}, the header's txid {txid!r} yields {header} "
+                   "(proofbundle's own rule, not a requirement of the draft; SECTION4_WGLC.md, G5)")
+    elif newer_size is not None and txid_da and header is None:
+        refusal = ("consistency_newer_size_mismatch",
+                   f"newer_size is {newer_size}, and the header's ccf.v1 txid is no CCF transaction ID "
+                   "view.seqno in ASCII digits without leading zeros, so it names no tree size to agree with "
                    "(proofbundle's own rule, not a requirement of the draft; SECTION4_WGLC.md, G5)")
     return m, n, source, refusal
 
@@ -1006,6 +1019,21 @@ def _statement_alg_outside(ph: dict) -> Optional[str]:
     return None
 
 
+def _statement_crit_outside(st: CoseSign1) -> Optional[str]:
+    """None if the statement's crit is one v1 processes, else why it is outside the profile.
+
+    ADR 0009, Decision 7, from RFC 9052: crit stands in the protected bucket, and every label it lists is present there;
+    v1 processes alg and 258 of a statement and no other label. A recipient that does not process a critical label
+    rejects the message, so this rule decides whether a signature check means anything at all, and it is a rule of
+    both statement surfaces, as the algorithm rule of Decision 6 is since finding B53-6. Deep gate D for 7.0.0,
+    C700R2-L1-06 (P2): verify_statement_signature confirmed a statement whose crit listed a label v1 does not
+    process, listed a label absent from the protected header, or stood in the unprotected header, where
+    verify_transparent_statement reported the same statement outside_profile."""
+    if _CRIT in st.unprotected:
+        return "crit in the unprotected header"
+    return _crit_ok(st.protected, _STATEMENT_CRIT_PROCESSED)
+
+
 def _statement_profile(st: CoseSign1) -> Optional[str]:
     """None if the statement is a v1 hash envelope, else why it is outside the profile."""
     ph, uh = st.protected, st.unprotected
@@ -1026,11 +1054,9 @@ def _statement_profile(st: CoseSign1) -> Optional[str]:
     # RFC 9943 section 6: the protected header of a Signed Statement carries CWT Claims with iss and sub.
     # Round 3 of the policy-boundary matrix measured the service refusing M-u15 (CWT Claims moved to the
     # unprotected header) while this profile confirmed it: a required protected label it did not check.
-    why = _cwt_claims_outside(ph, uh) or _crit_ok(ph, _STATEMENT_CRIT_PROCESSED)
+    why = _cwt_claims_outside(ph, uh) or _statement_crit_outside(st)
     if why:
         return why
-    if _CRIT in uh:
-        return "crit in the unprotected header"
     if _X5CHAIN not in ph:
         return _NO_X5CHAIN + (_UNPROTECTED_X5CHAIN if _X5CHAIN in uh else "")
     if st.payload is None:
@@ -1048,7 +1074,9 @@ def verify_statement_signature(data: bytes, *, statement_keys=None) -> tuple:
     ``("needs_rp_trust", None)`` without usable keys, or a reader status with ``None``. The
     algorithm is the protected header's; a key of another type or curve counts as a failed check.
     An algorithm v1 does not verify with is ``("outside_profile", None)`` before any key is
-    looked at, as in ``verify_transparent_statement`` (ADR 0009, Decision 6).
+    looked at, as in ``verify_transparent_statement`` (ADR 0009, Decision 6), and so is a crit v1
+    does not process: in the unprotected header, or listing a label absent from the protected header
+    or one v1 does not process (Decision 7).
     """
     try:
         st, selector = _validate_statement(data)
@@ -1132,7 +1160,7 @@ def _canonical_spki(key) -> bytes:
 
 def _statement_signature(st: CoseSign1, statement_keys, selector: tuple) -> tuple:
     """-> (status, valid, ignored trust, detail)."""
-    why = _statement_alg_outside(st.protected)
+    why = _statement_alg_outside(st.protected) or _statement_crit_outside(st)
     if why:
         return ("outside_profile", None, [], why)
     if st.payload is None:
@@ -1488,7 +1516,11 @@ def _verify_consistency(receipt, older_root, older_issuer, rp_trust, older_size,
         base.update(signature_valid=bool(good),
                     kid_bound_to_key=(_derived_kid(good[0]) == kid) if good else None)
 
-    m, n, source, refusal = _consistency_sizes(older_size, newer_size, v.txid)
+    roh_ccf = rc.protected.get("ccf.v1")
+    # C700-L2-02: a txid is present whatever its form. Its neighbour (review round 1 of the fix): a ccf.v1 value that is
+    # present but no map holds no txid this reader can take, so it is present and unreadable too, not absent.
+    txid_da = "ccf.v1" in rc.protected and (not isinstance(roh_ccf, dict) or "txid" in roh_ccf)
+    m, n, source, refusal = _consistency_sizes(older_size, newer_size, v.txid, txid_da)
     checked = m is not None and n is not None and refusal is None
     base.update(older_size=m, newer_size=n, newer_size_source=source)
     if refusal:
