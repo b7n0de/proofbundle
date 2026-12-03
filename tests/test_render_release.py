@@ -1084,3 +1084,46 @@ class DieRisikoberichteLiegenUnterDocsResidualRisk(unittest.TestCase):
                 r = _render_im(_baum_zwei_ebenen(Path(w), ohne=ohne, quelle=d, ersetze=dateien))
                 self.assertEqual(r.returncode, 2, r.stdout)
                 self.assertIn(f"the page links {ohne}", r.stderr)
+
+
+def _marken_in_abschnitt(changelog: str, kopf: str) -> list:
+    """Every internal marker of the page rule (`render_release.INTERNE_MARKEN`) in the CHANGELOG section whose
+    heading starts with `kopf`, as (what, text) in rule order; an absent section gives none."""
+    import re
+    m = re.search(rf"^{re.escape(kopf)}[^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
+    if m is None:
+        return []
+    return [(was, t.group(0)) for muster, was in _rr.INTERNE_MARKEN for t in muster.finditer(m.group(1))]
+
+
+class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
+    """THE PAGE RULE RAN ONLY WHEN THE SOURCE WAS CUT (deep gate E for 7.0.0, found while fixing finding L6-03).
+
+    A two-level page carries every CHANGELOG line of its version byte for byte, and `pruefe` refuses a page that
+    names an internal process (`INTERNE_MARKEN`). The rule reads the lines of the SOURCE, and the source is cut
+    once, at the release commit: at 310936a3 a line of the 7.0.0 section named a review tool, the source still
+    carried the lines of 541847678 without it, and every case of this file stayed green. The render of the release
+    would have been refused on the day of the tag. These cases read the CHANGELOG in the tree instead: the section
+    of the version the source declares, and `[Unreleased]`, which holds the lines of the next page.
+    """
+
+    def test_RED_the_section_of_the_source_version_and_unreleased_name_no_internal_process(self):
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        for kopf in (f"## [{_version()}]", "## [Unreleased]"):
+            with self.subTest(abschnitt=kopf):
+                self.assertEqual(_marken_in_abschnitt(changelog, kopf), [])
+
+    def test_fang_a_planted_marker_in_either_section_is_found_and_an_older_one_is_not(self):
+        """WITHOUT THIS a reader that finds nothing anywhere would pass the case above."""
+        sauber = ("# Changelog\n\n## [Unreleased]\n\n- **Next.** One line.\n\n"
+                  "## [9.9.9] - 2026-10-09\n\n### Fixed\n\n- **A first input is refused.** `first` refuses it.\n\n"
+                  "## [9.9.8] - 2026-10-01\n\n- **Old.** A Codex finding on a page that is rendered already.\n")
+        self.assertEqual(_marken_in_abschnitt(sauber, "## [9.9.9]"), [])
+        self.assertEqual(_marken_in_abschnitt(sauber, "## [Unreleased]"), [],
+                         "a marker in an older section belongs to no page that is still to be rendered")
+        for kopf, alt, neu in (("## [9.9.9]", "refuses it.", "refuses it (Codex review of pull request 570)."),
+                               ("## [Unreleased]", "One line.", "One line, card OA-0123456789.")):
+            with self.subTest(abschnitt=kopf):
+                self.assertEqual(sauber.count(alt), 1)
+                funde = _marken_in_abschnitt(sauber.replace(alt, neu), kopf)
+                self.assertEqual(len(funde), 1, funde)
