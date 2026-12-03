@@ -178,8 +178,8 @@ def _ruft_und_gibt_zurueck(fn, namen: set) -> bool:
     on purpose: Codex reading, rounds 3 and 4 (P1 each), found a producer that forwarded the envelope through a local
     name, then through a tuple it unpacked; a scan that follows the data inside a function finds the next form each
     round. This rule follows no data: whatever a function does with the envelope, if it calls a producer and returns
-    something, it counts. Measured at e3732d7c: it gives the same 13 producers as the precise scan and flags no other
-    CLI function."""
+    something, it counts. Measured on the library sources of d91f118c: this rule and the scan of rounds 3 and 4 give the
+    same 13 producers, and no CLI function beyond the five calls one."""
     import ast
     ruft = any(isinstance(c, ast.Call) and _aufgerufen(c) in namen for c in ast.walk(fn))
     return ruft and any(isinstance(r, ast.Return) and r.value is not None
@@ -366,6 +366,9 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
         self.assertLessEqual({"weiterreichen", "auspacken", "im_behaelter"}, erzeuger)
         self.assertNotIn("nur_pruefen", erzeuger, "CONTROL: a function that returns nothing is no producer")
         self.assertNotIn("weiterreichen", _erzeuger_von_umschlaegen())
+        # THE NAMED LIMIT, held: a producer reached by a call that is not by name is not followed
+        grenze = "def ueber_getattr(b, s):\n    f = getattr(_dsse, 'sign_envelope')\n    return f(b, s, payload_type='t')\n"
+        self.assertNotIn("ueber_getattr", _erzeuger_von_umschlaegen((grenze,)), "the limit the docstring names")
         neu = ("def neu(b, out):\n    beleg = weiterreichen(b, s)\n    json.dump(beleg, out)\n"
                "def neu2(b, out):\n    (x, y) = (auspacken(b, s), 1)\n    out.write(json.dumps(x))\n")
         self.assertEqual(_cli_funktionen_mit_umschlag(neu, erzeuger), {"neu": (False, True), "neu2": (False, True)})
