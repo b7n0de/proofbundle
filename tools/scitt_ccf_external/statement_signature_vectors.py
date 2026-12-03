@@ -439,11 +439,40 @@ def reader_vectors(b: Builder) -> None:
         b.statement(es256, unprot=b"\xa1\x0f\xa1\x06\xc1\x00"), keys, "malformed", None)
 
 
+def crit_vectors(b: Builder) -> None:
+    """crit, well formed in every vector (RFC 9052; ADR 0009, Decision 7). v1 processes alg and 258 of a statement: a
+    crit in the unprotected header, or one listing a label absent from the protected header or one v1 does not process,
+    is outside the profile before any key is looked at, on this surface as on `verify_transparent_statement`. Deep gate
+    D for 7.0.0, C700R2-L1-06: this surface confirmed x03 to x08, and the vectors held no well-formed crit at all."""
+    keys = ["spki_p256"]
+    crit, label_99, label_a = b"\x02", b"\x18\x63", b"\x61a"
+    for vid, what, extra, unprot, status, valid in (
+            ("x01-crit-alg", "crit lists alg, present and processed", [(crit, b"\x81\x01")], b"\xa0",
+             "confirmed", True),
+            ("x02-crit-alg-258", "crit lists alg and 258, both present and processed",
+             [(crit, b"\x82\x01\x19\x01\x02")], b"\xa0", "confirmed", True),
+            ("x03-crit-absent-label", "crit lists 99, which is not in the protected header", [(crit, b"\x81" + label_99)],
+             b"\xa0", "outside_profile", None),
+            ("x04-crit-unprocessed-label", "crit lists 99, present in the protected header, which v1 does not process",
+             [(crit, b"\x81" + label_99), (label_99, b"\x00")], b"\xa0", "outside_profile", None),
+            ("x05-crit-x5chain", "crit lists x5chain (33), present, which v1 reads but does not process as critical",
+             [(crit, b"\x81\x18\x21")], b"\xa0", "outside_profile", None),
+            ("x06-crit-text-label", "crit lists the text label a, present in the protected header",
+             [(crit, b"\x81" + label_a), (label_a, b"\x00")], b"\xa0", "outside_profile", None),
+            ("x07-crit-alg-and-absent", "crit lists alg and 99; 99 is not in the protected header",
+             [(crit, b"\x82\x01" + label_99)], b"\xa0", "outside_profile", None),
+            ("x08-crit-unprotected", "crit [1] in the unprotected header", [], b"\xa1" + crit + b"\x81\x01",
+             "outside_profile", None)):
+        add_st = b.statement(b.protected(b"\x26", b.leaf("p256"), extra), unprot=unprot)
+        b.add(vid, what, add_st, keys, status, valid)
+
+
 def build() -> dict:
     b = Builder()
     real_vectors(b)
     synthetic_vectors(b)
     reader_vectors(b)
+    crit_vectors(b)
     return {
         "schema": "proofbundle.scitt_statement_signature_vectors.v1",
         "surface": "proofbundle.scitt_ccf.verify_statement_signature",

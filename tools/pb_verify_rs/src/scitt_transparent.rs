@@ -15,9 +15,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::scitt::{
-    self, cwt_claim_in_either, get, is_int, is_label, is_uint, Cose, Item, Key, PubKey, Selector,
-    ALG, CONFIRMED, CRIT, CTY, CWT, INVALID, KID, MALFORMED, MAX_TRUSTED_KEYS, NEEDS_RP_TRUST,
-    OUTSIDE, PAYLOAD_HASH_ALG, PAYLOAD_LOCATION, PREIMAGE_CTY, X5CHAIN,
+    self, crit_ok, cwt_claim_in_either, get, is_int, is_label, is_uint, Cose, Item, Key, PubKey,
+    Selector, ALG, CONFIRMED, CRIT, CTY, CWT, INVALID, KID, MALFORMED, MAX_TRUSTED_KEYS,
+    NEEDS_RP_TRUST, OUTSIDE, PAYLOAD_HASH_ALG, PAYLOAD_LOCATION, PREIMAGE_CTY, X5CHAIN,
 };
 
 const RECEIPTS: i128 = 394;
@@ -38,8 +38,7 @@ const MAX_EVIDENCE_BYTES: usize = 1024;
 
 const STATEMENT_ALGS: [i128; 4] = [-7, -35, -37, -38];
 const RECEIPT_ALGS: [i128; 2] = [-7, -35];
-/// The crit labels v1 processes (ADR 0009, Decision 7).
-const STATEMENT_CRIT_PROCESSED: [i128; 2] = [ALG, PAYLOAD_HASH_ALG];
+/// The crit labels v1 processes in a receipt (ADR 0009, Decision 7); a statement's are read in scitt.rs.
 const RECEIPT_CRIT_PROCESSED: [i128; 4] = [ALG, KID, CWT, VDS];
 
 const UNBOUND: &str = "unbound";
@@ -399,17 +398,6 @@ pub struct ReceiptCheck {
     pub consistency_proofs_present: bool,
 }
 
-/// `_crit_ok`: every label crit lists is in the protected header and one v1 processes.
-fn crit_ok(ph: &[(Key, Item)], processed: &[i128]) -> bool {
-    let Some(Item::Array(crit)) = get(ph, CRIT) else {
-        return true;
-    };
-    crit.iter().all(|label| match label {
-        Item::Int(n) => get(ph, *n).is_some() && processed.contains(n),
-        _ => false, // a text label is never one v1 processes
-    })
-}
-
 /// `_receipt_outside` and `_receipt_crit`: the -05 rules every receipt shares, inclusion or
 /// consistency (3.1, 4.1).
 pub(crate) fn receipt_rules_outside(v: &ValidReceipt) -> bool {
@@ -512,8 +500,7 @@ fn statement_in_profile(st: &Cose) -> bool {
         && get(uh, PAYLOAD_LOCATION).is_none()
         && get(ph, CTY).is_none()
         && get(uh, CTY).is_none()
-        && crit_ok(ph, &STATEMENT_CRIT_PROCESSED)
-        && get(uh, CRIT).is_none()
+        && scitt::statement_crit_in_profile(st)
         && cwt_in_profile(st)
         && get(ph, X5CHAIN).is_some()
         && st.payload.as_ref().is_some_and(|p| p.len() == 32)
