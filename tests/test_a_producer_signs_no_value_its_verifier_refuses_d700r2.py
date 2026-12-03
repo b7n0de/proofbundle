@@ -34,6 +34,11 @@ from proofbundle.errors import BundleFormatError  # noqa: E402
 from proofbundle.evalclaim import build_eval_claim, decode_eval_claim, emit_eval_receipt, issuer_fingerprint  # noqa: E402
 from proofbundle.persample import build_sample_tree, make_disclosure, sample_opening, verify_sample_opening  # noqa: E402
 
+try:
+    from _lastdeckel import gedeckelt  # LAUF11-L3: a load built from a budget is capped
+except ModuleNotFoundError:  # `python -m unittest tests.<module>` puts the root on sys.path
+    from tests._lastdeckel import gedeckelt
+
 _SIGNER = Ed25519PrivateKey.from_private_bytes(b"\x44" * 32)
 _PUB = _SIGNER.public_key().public_bytes_raw()
 _L = I.LEGACY_CONTENT_ROOT_ALG
@@ -112,7 +117,8 @@ class ASampleRecordIsCommittedOnlyIfItsOpeningVerifies(unittest.TestCase):
         verifies; one JSON byte more (two base64url characters) and nothing is committed. The first form of the fix
         bounded the disclosure by `input_bytes`, and this test showed that the verifier reads the opening under the
         structural budget first, where the disclosure is one string bounded by `string_len`."""
-        grenze = DEFAULT_BUDGET.string_len
+        # capped by the memory a test may use (LAUF11-L3); the cap is 64 MiB of characters and cuts no legitimate value
+        grenze = gedeckelt(DEFAULT_BUDGET.string_len, bytes_je_element=1)
         salz = base64.urlsafe_b64encode(b"\x33" * 16).rstrip(b"=").decode("ascii")
 
         def json_laenge(r: dict) -> int:
