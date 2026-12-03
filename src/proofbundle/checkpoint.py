@@ -192,9 +192,29 @@ def _int_once(value, refusal: str) -> int:
     return number
 
 
+#: The largest value of a C2SP decimal uint64 line: the tree size of a checkpoint note (tlog-checkpoint) and the index of
+#: a tlog-proof (tlog-proof) are each an unsigned 64-bit integer written in ASCII decimal.
+_LARGEST_UINT64 = 2 ** 64 - 1
+
 #: The largest tree size a checkpoint note carries: C2SP tlog-checkpoint gives it as an unsigned 64-bit integer, and
 #: `checkpoint_note` refuses a larger one before it is signed.
-_GROESSTE_BAUMGROESSE = 2 ** 64 - 1
+_GROESSTE_BAUMGROESSE = _LARGEST_UINT64
+
+
+def _uint64_decimal(text: Any, refusal: str) -> int:
+    """A C2SP decimal uint64 line by ONE rule: ASCII decimal digits, no leading zero (zero is ``0``), and at most
+    `_LARGEST_UINT64`. BundleFormatError(refusal) for anything else, before `int()` reads it.
+
+    Witness of the P2 fixes of 7.0.0, CLOUD-Z01-B3 (P3): C700R2-L2-06 gave the size line of a checkpoint note this
+    bound, while the index line of a tlog-proof, a uint64 of the same family, was bounded by 20 characters only, so
+    `parse_tlog_proof` read an index of 2**64 and `format_tlog_proof` wrote one. Both lines are read here now."""
+    if (type(text) is not str or not text or len(text) > 20 or not (text.isascii() and text.isdigit())
+            or (text != "0" and text.startswith("0"))):
+        raise BundleFormatError(refusal)
+    value = int(text)
+    if value > _LARGEST_UINT64:
+        raise BundleFormatError(refusal)
+    return value
 
 
 def _baumgroesse_der_note(size_s: Any) -> int:
@@ -206,14 +226,9 @@ def _baumgroesse_der_note(size_s: Any) -> int:
     `_note_body_and_sigs` bounded it below 2**64, `verify_checkpoint` and `verify_cosignature` by 20 characters only,
     and `public_transparency` read it with `int()`, which takes ``+7``, `` 7``, ``07`` and the Arabic-Indic digit
     seven. A note the checkpoint verifier refused as malformed got CONSISTENCY PASS there, and a log-signed size of
-    2**64 or more verified with ok True and PUBLIC_TRANSPARENCY PASS."""
-    if (type(size_s) is not str or not size_s or len(size_s) > 20 or not (size_s.isascii() and size_s.isdigit())
-            or (size_s != "0" and size_s.startswith("0"))):
-        raise BundleFormatError("checkpoint tree size must be a uint64 ASCII decimal with no leading zeros")
-    groesse = int(size_s)
-    if groesse > _GROESSTE_BAUMGROESSE:
-        raise BundleFormatError("checkpoint tree size must be a uint64 ASCII decimal with no leading zeros")
-    return groesse
+    2**64 or more verified with ok True and PUBLIC_TRANSPARENCY PASS. The rule itself is `_uint64_decimal`, which the
+    index line of a tlog-proof shares."""
+    return _uint64_decimal(size_s, "checkpoint tree size must be a uint64 ASCII decimal with no leading zeros")
 
 
 @_ein_stand

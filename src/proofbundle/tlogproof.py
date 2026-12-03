@@ -43,8 +43,8 @@ from . import merkle
 from .budget import DEFAULT_BUDGET, render_text
 from .canonical import (_bytes_von, _ein_stand, _folge_von, _ganzzahl_von, _plain_for_jcs,
                         _zeichen_von)
-from .checkpoint import (_log_key_material_of, _split_signed_note, expected_origin_wellformed,
-                         verify_checkpoint, witness_quorum)
+from .checkpoint import (_LARGEST_UINT64, _log_key_material_of, _split_signed_note, _uint64_decimal,
+                         expected_origin_wellformed, verify_checkpoint, witness_quorum)
 from .errors import BundleFormatError, ProofBundleError
 from ._wire_b64 import decode_b64
 
@@ -82,13 +82,13 @@ def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_check
     from .signature import plain_text  # noqa: PLC0415
     if plain_int(index) is None or index < 0:
         raise BundleFormatError("tlog-proof index must be a non-negative integer")
-    # THE INDEX LINE IS WRITTEN IN DECIMAL, and `parse_tlog_proof` refuses more than 20 digits. A larger
-    # index built a proof the parser of this library refuses, and `10**5000` raised ValueError from the
-    # f-string below (the public-surface generator on main 570dd164 and five carried commits). Refused
-    # here, by the parser's own bound.
-    if index >= 10 ** 20:
-        raise BundleFormatError("tlog-proof index has more than 20 decimal digits — the parser of this "
-                                "library refuses such a proof")
+    # THE INDEX LINE IS WRITTEN IN DECIMAL, and `parse_tlog_proof` reads it as a uint64 (`_uint64_decimal`). A
+    # larger index built a proof the parser of this library refuses, and `10**5000` raised ValueError from the
+    # f-string below (the public-surface generator on main 570dd164 and five carried commits). Refused here, by
+    # the parser's own bound; until CLOUD-Z01-B3 that bound was 20 digits, and an index of 2**64 was written.
+    if index > _LARGEST_UINT64:
+        raise BundleFormatError("tlog-proof index must fit in a uint64 (below 2**64) — the parser of this "
+                                "library refuses a larger one")
     note = plain_text(signed_checkpoint)
     if note is None:    # iter5 never-raise: non-str raised raw AttributeError from .endswith
         raise BundleFormatError("signed checkpoint must be a string (non-str is malformed, fail-closed)")
@@ -147,16 +147,13 @@ def parse_tlog_proof(text: str) -> dict:
         pos += 1
     if pos >= len(lines) or not lines[pos].startswith("index "):
         raise BundleFormatError("tlog-proof is missing the index line")
-    index_s = lines[pos][len("index "):]
-    # isascii() before isdigit() (release-review #7): str.isdigit() is True for Unicode digits (e.g. '²' U+00B2,
-    # Arabic-Indic), which int() would then reject or mis-parse — mirror checkpoint.py's ASCII-only guard.
-    if not (index_s.isascii() and index_s.isdigit()) or (index_s != "0" and index_s.startswith("0")):
-        raise BundleFormatError("tlog-proof index must be ASCII decimal with no leading zeros")
-    # Bound the digit count BEFORE int() (6-lens review, CWE-674/CVE-2020-10735): Python caps int()<->str
-    # at 4300 digits and raises a raw ValueError above it, which this pre-auth parser would surface as an
-    # uncaught traceback. A real log index fits in far fewer than 20 digits (2**64 ~ 20 digits).
-    if len(index_s) > 20:
-        raise BundleFormatError("tlog-proof index is implausibly large (fail-closed)")
+    # ONE RULE FOR EVERY C2SP UINT64 LINE (witness of the P2 fixes of 7.0.0, CLOUD-Z01-B3, P3): the index is a
+    # uint64 as the tree size of a checkpoint note is, and `_uint64_decimal` reads both. It holds what this parser
+    # held before, ASCII digits only (release-review #7: str.isdigit() is True for '²' and Arabic-Indic digits), no
+    # leading zero and at most 20 digits before int() (CWE-674/CVE-2020-10735), and adds the bound the 20 digits
+    # left open: an index of 2**64 parsed here, while the tree size of the same proof could never reach it.
+    index = _uint64_decimal(lines[pos][len("index "):],
+                            "tlog-proof index must be a uint64 ASCII decimal with no leading zeros")
     pos += 1
     # DIE KAPPE VOR DER ARBEIT, vierte Geschwisterflaeche (deep gate 2026-09-05, L2-BDOS-TLOGPROOF-MERKLEPATH-
     # INERT-01; Owner-Entscheid 2026-08-18, 2c52596-Familie): verify_bundle, recompute_merkle_root_b64 und
@@ -184,7 +181,7 @@ def parse_tlog_proof(text: str) -> dict:
     # Die AEUSSERE Trennung oben bleibt die ERSTE Leerzeile: das ist die Regel des tlog-proof-Formats
     # selbst (Modul-Docstring), nicht die der Note.
     _split_signed_note(checkpoint, "embedded checkpoint")
-    return {"extra": extra, "index": int(index_s), "proof": proof, "checkpoint": checkpoint}
+    return {"extra": extra, "index": index, "proof": proof, "checkpoint": checkpoint}
 
 
 @_ein_stand
