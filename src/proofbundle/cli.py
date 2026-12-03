@@ -145,6 +145,16 @@ def _err(msg) -> None:
     print(f"ERROR: {_safe_line(str(msg))}", file=sys.stderr)
 
 
+def _write_envelope(path: str, envelope: dict) -> None:
+    """The ONE writer of a signed DSSE envelope: the bytes `dsse._written_text` gives, which `sign_envelope` held to
+    the `input_bytes` bound of the readers before it signed (witness of the P2 fixes of 7.0.0, CLOUD-Z01-B1). The five
+    commands that sign an envelope each wrote it with their own `json.dump`, and in text mode, where a platform may
+    write every newline as two bytes; one writer in binary writes exactly the bytes that were measured."""
+    from .dsse import _written_text  # noqa: PLC0415 - local, as this module's other dsse imports
+    with open(path, "wb") as handle:
+        handle.write(_written_text(envelope))
+
+
 # The machine-readable field names of the verify --json single-field contract (WP-B2). Kept in ONE
 # place so _error_verify_fields and _derive_verify_fields cannot drift (a test pins the union).
 _VERIFY_NULLABLE_FIELDS = (
@@ -2459,9 +2469,7 @@ def _cmd_intoto(args: argparse.Namespace) -> int:
     except (OSError, ValueError, ProofBundleError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(envelope, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, envelope)
     if version == "v0.2":
         print(f"wrote in-toto eval-result v0.2 attestation {args.out} (subject profile: {profile})")
     else:
@@ -2548,9 +2556,7 @@ def _cmd_svr(args: argparse.Namespace) -> int:
     except (OSError, ValueError, ProofBundleError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(envelope, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, envelope)
     print(f"wrote in-toto SVR attestation {args.out}")
     return 0
 
@@ -2567,9 +2573,7 @@ def _cmd_decision_emit(args: argparse.Namespace) -> int:
     except (DecisionReceiptError, ProofBundleError, OSError, ValueError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(env, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, env)
     print(f"wrote decision receipt {args.out}")
     return 0
 
@@ -3245,9 +3249,7 @@ def _cmd_outcome_emit(args: argparse.Namespace) -> int:
     except (OutcomeReceiptError, ProofBundleError, OSError, ValueError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(env, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, env)
     print(f"wrote outcome receipt {args.out}")
     return 0
 
@@ -3495,9 +3497,7 @@ def _cmd_relation_statement_emit(args: argparse.Namespace) -> int:
     except (RelationStatementError, ProofBundleError, OSError, ValueError) as exc:
         _err(exc)
         return 2
-    with open(args.out, "w", encoding="utf-8") as handle:
-        json.dump(env, handle, indent=2)
-        handle.write("\n")
+    _write_envelope(args.out, env)
     print(f"wrote relation statement {args.out}")
     return 0
 

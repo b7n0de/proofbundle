@@ -214,14 +214,28 @@ def _read_entries_as_the_verifier_reads(payload_type: str, body: bytes, eintraeg
         # verify-dsse` refuse an envelope over `input_bytes`. RFC 8259 forces an escape for every control character,
         # so a keyid of 1,000,000 x U+0001 passed here as 1,000,000 characters and is written as 6,000,000 bytes;
         # with such a payload type the envelope signed at 72207f43 took 12,000,069 bytes and both readers refused it.
-        # Measured here is the shortest text a conforming writer can produce (compact, every character that needs no
-        # escape as its UTF-8 bytes); when even that is over the bound, every reader refuses the envelope.
-        import json  # noqa: PLC0415 - local, as the imports above
-        kuerzeste = json.dumps(probe, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        DEFAULT_BUDGET.check("input_bytes", len(kuerzeste))
+        #
+        # THE TEXT THIS PACKAGE WRITES, NOT THE SHORTEST ONE (witness of the P2 fixes, CLOUD-Z01-B1, P3). The first
+        # form of this check measured the shortest text a conforming writer can produce, while the CLI writes every
+        # envelope it signs with `json.dump(envelope, handle, indent=2)` and a newline, so with every character
+        # outside ASCII escaped and indented. Measured at e0144ce6: an envelope whose shortest text sat exactly at the
+        # bound was signed, and its CLI file of 8,388,651 bytes was refused; a keyid and a payload type of 999,000 x
+        # U+00E9 each, about 4 MB in the shortest text, were signed and written by `json.dumps` as 11,988,190 bytes.
+        # Measured now is that longest form. No writer of this package and no default `json.dumps` exceeds it: an
+        # escape is never shorter than the UTF-8 bytes of its character, and indenting replaces each separator with a
+        # longer one.
+        DEFAULT_BUDGET.check("input_bytes", len(_written_text(probe)))
     except ProofBundleError as exc:
         raise BundleFormatError(f"DSSE sign_envelope: the envelope would exceed the verification budget of "
                                 f"verify_envelope, so nothing is signed (fail-closed): {exc}") from exc
+
+
+def _written_text(envelope: dict) -> bytes:
+    """The bytes this package writes for a DSSE envelope: JSON indented by two spaces, every character outside ASCII
+    escaped, and a final newline, as the CLI writes every envelope it signs. `sign_envelope` refuses an envelope whose
+    written text is over the `input_bytes` bound of its readers (CLOUD-Z01-B1)."""
+    import json  # noqa: PLC0415 - local, as the other imports of this module
+    return (json.dumps(envelope, indent=2) + "\n").encode("ascii")
 
 
 def _messkopie(text: str) -> str:
