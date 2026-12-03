@@ -1,7 +1,7 @@
 {
   "schema": "proofbundle.findings_register.v1",
-  "version": "6.6.1",
-  "generated_at": "2026-11-23T21:44:40Z",
+  "version": "7.0.0",
+  "generated_at": "2026-12-03T10:36:28Z",
   "findings": [
     {
       "id": "N1",
@@ -258,14 +258,14 @@
     {
       "id": "PIN-CASE-RED-FROM-TAG-UNTIL-PIN-COMMIT-03",
       "severity": "P3",
-      "status": "open",
-      "note": "Recorded in RESTRISIKO_661.md, section 'main may fail the plugin pin case from the tag until the pin commit'. The plugins pin 6.6.0 in the tree of 6.6.1, landed with pull request 533. tests/test_plugin_pin_is_the_newest_release.py accepts pins to the preceding release only while the clone holds no tag of the version of the tree. Once the tag v6.6.1 stands, the case is expected to read 6.6.1 as the newest release and to fail on main, in every checkout that holds the tag, until the commit that moves the plugins' pins to 6.6.1 lands. That commit is a pull request of its own, outside 6.6.1, after 6.6.1 is on PyPI. Expected from the rule the test states, not measured. Severity P3 is a triage of a known window in which a repository test is red, not of a defect in the shipped package. Open by design"
+      "status": "closed",
+      "note": "Recorded in RESTRISIKO_661.md, section 'main may fail the plugin pin case from the tag until the pin commit'. The plugins pin 6.6.0 in the tree of 6.6.1, landed with pull request 533. tests/test_plugin_pin_is_the_newest_release.py accepts pins to the preceding release only while the clone holds no tag of the version of the tree. Once the tag v6.6.1 stands, the case is expected to read 6.6.1 as the newest release and to fail on main, in every checkout that holds the tag, until the commit that moves the plugins' pins to 6.6.1 lands. That commit is a pull request of its own, outside 6.6.1, after 6.6.1 is on PyPI. Expected from the rule the test states, not measured. Severity P3 is a triage of a known window in which a repository test is red, not of a defect in the shipped package. Closed: the window ended when pull request 558, which moves the plugins' pins to 6.6.1, was merged into main on 2026-11-25 at 09:46:53Z"
     },
     {
       "id": "RUST-SDJWT-ISSUER-ES256-REFUSED-01",
       "severity": "P3",
       "status": "open",
-      "note": "Recorded in RESTRISIKO_661.md, section 'Findings of a reading of the signature verification paths at bb018ea6'. Python accepts EdDSA and ES256 as the algorithm of an SD-JWT issuer (src/proofbundle/sdjwt.py line 69); pb_verify_rs verify-bundle accepts only EdDSA (tools/pb_verify_rs/src/main.rs line 1063). Measured on 2026-11-21 at bb018ea6 with one bundle on the built programs, by one reader, and not run again on the release candidate: proofbundle verify ended with exit 0, pb_verify_rs verify-bundle with FAIL and exit 1. The Rust verifier refuses here what Python accepts; in the fourteen cases of the probe it accepted nothing Python refused. Severity P3 is a triage of a difference in which the second implementation is the stricter one. Planned for 6.7.0"
+      "note": "Recorded in RESTRISIKO_661.md, section 'Findings of a reading of the signature verification paths at bb018ea6'. Python accepts EdDSA and ES256 as the algorithm of an SD-JWT issuer (src/proofbundle/sdjwt.py line 69); pb_verify_rs verify-bundle accepts only EdDSA (tools/pb_verify_rs/src/main.rs line 1063). Measured on 2026-11-21 at bb018ea6 with one bundle on the built programs, by one reader, and not run again on the release candidate: proofbundle verify ended with exit 0, pb_verify_rs verify-bundle with FAIL and exit 1. The Rust verifier refuses here what Python accepts; in the fourteen cases of the probe it accepted nothing Python refused. Severity P3 is a triage of a difference in which the second implementation is the stricter one. Planned for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"
     },
     {
       "id": "RUST-TRUST-PACK-PQ-ROOT-NOT-COUNTED-01",
@@ -295,24 +295,48 @@
       "id": "KBJWT-DISCLOSURE-HASHED-BEFORE-LENGTH-BOUND-01",
       "severity": "P2",
       "status": "open",
-      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` they cannot read as no binding'. The search for a presented cnf Disclosure can hash a presented segment before any bound on its length (src/proofbundle/kbjwt.py line 224, in the loop of lines 222 to 232; lines 204 to 221 and line 180 say when the loop is reached). Read by two readers on 2026-11-23, not timed; the work is linear in a presentation the verifier already holds, and the second reader named it work and memory for an overlong input and no binding error. Severity P2 by both readers. Not changed in 6.6.1; planned for 6.7.0"
+      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` they cannot read as no binding'. The search for a presented cnf Disclosure can hash a presented segment before any bound on its length (src/proofbundle/kbjwt.py line 224, in the loop of lines 222 to 232; lines 204 to 221 and line 180 say when the loop is reached). Read by two readers on 2026-11-23, not timed; the work is linear in a presentation the verifier already holds, and the second reader named it work and memory for an overlong input and no binding error. Severity P2 by both readers. Not changed in 6.6.1; planned for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"
     },
     {
       "id": "KB-CHECK-DETAIL-NAMES-A-BOUND-KEY-WHERE-NONE-IS-READ-01",
       "severity": "P2",
       "status": "open",
-      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` they cannot read as no binding'. The detail of the failed sd-jwt-key-binding check says that the issuer bound a holder key also where the cnf member is null or holds no key (src/proofbundle/bundle.py line 719); that sentence, and the one for a missing issuer key, name a cnf also where a binding is only not ruled out (more than 256 Disclosures, an _sd_alg under which no digest can be computed). The finding concerns the text of the detail, not the verdict of the check. Read on 2026-11-23, P2 by the first reader and P3 by the second; this entry carries the higher. Not changed in 6.6.1; planned for 6.7.0"
+      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` they cannot read as no binding'. The detail of the failed sd-jwt-key-binding check says that the issuer bound a holder key also where the cnf member is null or holds no key (src/proofbundle/bundle.py line 719); that sentence, and the one for a missing issuer key, name a cnf also where a binding is only not ruled out (more than 256 Disclosures, an _sd_alg under which no digest can be computed). The finding concerns the text of the detail, not the verdict of the check. Read on 2026-11-23, P2 by the first reader and P3 by the second; this entry carries the higher. Not changed in 6.6.1; planned for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"
     },
     {
       "id": "KB-POLICY-TEST-DOCSTRING-SAYS-NO-CNF-IS-READ-01",
       "severity": "P3",
       "status": "open",
-      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` they cannot read as no binding'. A docstring of tests/test_a_cnf_the_verifier_cannot_read_still_binds_the_holder.py (lines 177 to 178) says that the rule policy:key_binding_present reads no cnf where the crypto result carries no key-binding line. Since the step of 2026-11-23 the rule reads the payload there, so the sentence is stale; the case it stands over holds what verify_bundle does. Read on 2026-11-23, P3 by the reader. Not changed in 6.6.1, because the mutation run measures the tree with the files under tests/ as they are; planned for 6.7.0"
+      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` they cannot read as no binding'. A docstring of tests/test_a_cnf_the_verifier_cannot_read_still_binds_the_holder.py (lines 177 to 178) says that the rule policy:key_binding_present reads no cnf where the crypto result carries no key-binding line. Since the step of 2026-11-23 the rule reads the payload there, so the sentence is stale; the case it stands over holds what verify_bundle does. Read on 2026-11-23, P3 by the reader. Not changed in 6.6.1, because the mutation run measures the tree with the files under tests/ as they are; planned for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"
+    },
+    {
+      "id": "PIN-CASE-RED-FROM-TAG-UNTIL-PIN-COMMIT-04",
+      "severity": "P3",
+      "status": "open",
+      "note": "Recorded in RESTRISIKO_700.md, section 'main may fail the plugin pin case from the tag until the pin commit'. The plugins pin 6.6.1 in the tree of 7.0.0, landed with pull request 558. tests/test_plugin_pin_is_the_newest_release.py accepts pins to the preceding release only while the clone holds no tag of the version of the tree. Once the tag v7.0.0 stands, the case is expected to read 7.0.0 as the newest release and to fail on main, in every checkout that holds the tag, until the commit that moves the plugins' pins to 7.0.0 lands. That commit is a pull request of its own, outside 7.0.0, after 7.0.0 is on PyPI. Expected from the rule the test states, not measured. Severity P3 is a triage of a known window in which a repository test is red, not of a defect in the shipped package. Open by design"
+    },
+    {
+      "id": "UNWRITABLE-INTEGER-ESCAPES-A-RESULT-SURFACE-01",
+      "severity": "P2",
+      "status": "closed",
+      "note": "Recorded in RESTRISIKO_661.md, section 'An integer that cannot be written raises where a result is promised'. One re-reading of the 6.6.1 fix found the class at four more surfaces, each called directly with a dict or an argument: persample.verify_sample_opening, evalclaim.check_freshness with the values policy.evaluate_policy hands it and writes with repr, evidence_pack.verify_evidence_pack, each P2, and public_transparency.evaluate_public_transparency, P3; a third reader confirmed P2 for the first three, and this entry carries the higher. Not changed in 6.6.1 by the owner's choice of 2026-11-22. Closed in 7.0.0 by pull request 573 (RESTRISIKO_700.md line 15): a property over every base case of tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py holds the four surfaces and a fifth it found, the producer sdjwt_issue.present_with_key_binding; the verdict surfaces write such an integer through budget.render_safe, and the producer refuses it with its own ValueError"
+    },
+    {
+      "id": "SCITT-MATCH-SIGNATURE-CHECKED-UNDER-ANY-HEADER-ALG-01",
+      "severity": "P2",
+      "status": "closed",
+      "note": "Recorded in RESTRISIKO_661.md, section 'Findings of a reading of the signature verification paths at bb018ea6'. The signature axis of the EXPERIMENTAL proofbundle scitt match checked a candidate's signature with Ed25519 under the supplied key, whatever algorithm label 1 of its protected header named (src/proofbundle/scitt_statement_id.py lines 224 to 231 at v6.6.1); the module says that nothing in it is a verify path (lines 1 and 5 to 6 at v6.6.1). Measured at bb018ea6: a candidate whose header named -7 or -35 and whose signature was an Ed25519 signature under the supplied key reported signature true, and a candidate with a real ES256 signature reported it false. Severity P2 by a reading of the release pull request on 2026-11-30, below the line that reserves P0 and P1 for the shipped verifier (RESTRISIKO_661.md line 72): the output of a shipped module could mislead, and the module is no verify path of the package and no trust decision. Not changed in 6.6.1 by the owner's choice of 2026-11-21. Closed in 7.0.0 by pull request 575 (RESTRISIKO_700.md line 15, CHANGELOG.md line 43): signature is the library's result only where label 1 of the protected header names -19 or -8 (src/proofbundle/scitt_statement_id.py lines 93 to 117 and 258 to 271); ref_usable, match, is_scitt and the exit code are unchanged"
+    },
+    {
+      "id": "SVR-CALLER-FLAGS-SIGNED-AS-CHECKED-PROPERTIES-01",
+      "severity": "P2",
+      "status": "closed",
+      "note": "Recorded in RESTRISIKO_661.md, section 'Two caller flags put a property into a signed SVR', which named the finding without a register entry by the owner's choice of 2026-11-22. intoto.svr_properties and export_svr_dsse took prereg_verified and anchor_verified from the caller and verified neither an anchor nor a preregistration (src/proofbundle/intoto.py lines 1997 to 2000 and 2088 at v6.6.1); both docstrings called the properties caller-attested. Measured on 2026-11-22: for a receipt whose claim carries no anchor, export_svr_dsse with anchor_verified=True signed an SVR with PROOFBUNDLE_ANCHOR_VALID, and prereg_verified=True signed PROOFBUNDLE_PREREG_BOUND where the claim carried a prereg_sha256, without checking that hash against a preregistration. Severity P2 by a reading of the release pull request on 2026-11-30, below the line that reserves P0 and P1 for the shipped verifier (RESTRISIKO_661.md line 72): an overstatement in a signed artifact the package produces, not a security property of the shipped verifier; the docstrings named the caller's responsibility and did not keep a later reader of the signed SVR from taking the properties as checked. Closed in 7.0.0 by pull request 574 (RESTRISIKO_700.md lines 15 and 45, CHANGELOG.md lines 21 and 22): the package checks both properties itself, against prereg_document and rp_trust, and both functions reject either True flag with a BundleFormatError when execution reaches the flag check (src/proofbundle/intoto.py lines 223 to 234, 2084 to 2085 and 2231 to 2232). A previously successful caller passing True must change its call to use the replacement arguments in 7.0.0"
     }
   ],
   "signature": {
     "alg": "ed25519",
     "public_key_b64": "iJipntJA8N//h+ln9CgLzeC9n/M5OdCZNeBhbfagom8=",
-    "sig_b64": "sucvyLmQIID6Y4ACOQdiSd9Nry9w+6K0/5IGtUL6KMQDE1lqyyyez9VGxrPvfgwxSLu6gLUms0mGgWX2DfqHAw=="
+    "sig_b64": "U32+ZnmFDYE/WbHXEYv+/cHND9nXERB0GePghg0qShuBTvn65oiR+1NapjN0fiEQWRiXB1v4qOHJNbOAqTFHAw=="
   }
 }

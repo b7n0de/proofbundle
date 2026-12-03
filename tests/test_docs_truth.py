@@ -349,7 +349,7 @@ class TestRecordsUnderResidualRisk(unittest.TestCase):
         self.assertTrue(_is_closed_record("docs/residual_risk/RESTRISIKO_661.md", released))
         self.assertTrue(_is_closed_record("docs/residual_risk/RESTRISIKO_610_NACHTRAG_20260924.md",
                                           {"6.1.0"}))
-        self.assertFalse(_is_closed_record("docs/residual_risk/RESTRISIKO_670.md", released),
+        self.assertFalse(_is_closed_record("docs/residual_risk/RESTRISIKO_700.md", released),
                          "the record of the release in preparation stays read")
         self.assertFalse(_is_closed_record("docs/other/RESTRISIKO_661.md", released),
                          "only the folders of records count")
