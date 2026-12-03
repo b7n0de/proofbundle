@@ -226,6 +226,11 @@ def _statement_crypto_line(result: dict) -> str:
     audit decision receipts draft, a payload without its base64 padding)."""
     if result["crypto_ok"] is None:
         return "CRYPTO: NOT_EVALUATED (the envelope is malformed; no signature was checked)"
+    if not result["crypto_ok"]:
+        from . import dsse  # noqa: PLC0415
+        _grund = dsse._no_check_reason(result["errors"])
+        if _grund is not None:
+            return f"CRYPTO: FAIL (no signature was checked: {_grund})"
     return f"CRYPTO: {'OK' if result['crypto_ok'] else 'FAIL'}"
 
 
@@ -3094,7 +3099,10 @@ def _cmd_decision_verify(args: argparse.Namespace) -> int:
         elif result["crypto_ok"] is None:
             print("\nThis receipt is malformed; no signature was checked and nothing about the decision is attested.")
         else:
-            print("\nThis receipt did NOT verify (crypto failure); nothing about the decision is attested.")
+            from . import dsse  # noqa: PLC0415
+            _warum = ("no signature was checked" if dsse._no_check_reason(result["errors"]) is not None
+                      else "crypto failure")
+            print(f"\nThis receipt did NOT verify ({_warum}); nothing about the decision is attested.")
     return code
 
 
@@ -3394,7 +3402,10 @@ def _cmd_outcome_verify(args: argparse.Namespace) -> int:
         elif result["crypto_ok"] is None:
             print("\nThis receipt is malformed; no signature was checked and nothing about the outcome is attested.")
         else:
-            print("\nThis receipt did NOT verify (crypto failure); nothing about the outcome is attested.")
+            from . import dsse  # noqa: PLC0415
+            _warum = ("no signature was checked" if dsse._no_check_reason(result["errors"]) is not None
+                      else "crypto failure")
+            print(f"\nThis receipt did NOT verify ({_warum}); nothing about the outcome is attested.")
     return code
 
 
@@ -3580,8 +3591,10 @@ def _cmd_relation_statement_verify(args: argparse.Namespace) -> int:
             print("\nThis statement is malformed; no signature was checked and nothing about the relation is "
                   "attested.")
         else:
-            print("\nThis statement did NOT verify (crypto failure); nothing about the relation is "
-                  "attested.")
+            from . import dsse  # noqa: PLC0415
+            _warum = ("no signature was checked" if dsse._no_check_reason(result["errors"]) is not None
+                      else "crypto failure")
+            print(f"\nThis statement did NOT verify ({_warum}); nothing about the relation is attested.")
     return code
 
 

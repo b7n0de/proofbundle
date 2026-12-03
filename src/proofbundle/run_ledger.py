@@ -328,7 +328,8 @@ def verify_run_ledger(envelope: dict, public_key: bytes, *, strict: bool = False
         crypto_ok, body = dsse._verify_and_load(envelope, public_key, payload_type=INTOTO_STATEMENT_PAYLOAD_TYPE)
         r["crypto_ok"] = bool(crypto_ok)
         if not r["crypto_ok"]:
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            # A sentence says a signature was checked only where one was (deep gate E for 7.0.0, L6-02).
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         # The ONE Statement oracle (budget, strict parse, object, `_type` = in-toto Statement v1; deep
         # gate Z195, L3-Z195-01 class, mirror of decision.py), over the bytes the signature covers.
         # The oracle checks input_bytes too; this line keeps the site in the budget call-site registry

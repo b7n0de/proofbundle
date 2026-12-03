@@ -369,3 +369,145 @@ ONE_RULE_EACH = {
 def test_control_each_rule_refuses_on_its_own(rule):
     assert _sentence_codes(ONE_RULE_EACH[rule]) == {rule}
     assert _comment_codes(ONE_RULE_EACH[rule]) == {rule}
+
+
+# ── the sentences a verifier writes at run time (deep gate E for 7.0.0, finding L6-02, P3) ─────────────────────
+# Seven verifiers wrote "DSSE signature verification failed" for every False, also for the two cases above in which no
+# signature is checked; the CLI added "CRYPTO: FAIL" and "(crypto failure)". Measured at 310936a3 with the count of
+# this file: 0 checks and the sentence written. Every verifier takes its sentence from `dsse._unverified_sentence` now.
+@pytest.mark.parametrize("case", sorted(c for c, v in CASES.items() if v[3] is False))
+def test_the_sentence_names_no_check_exactly_where_the_count_is_zero(monkeypatch, case):
+    env, key, expected, _verdict = CASES[case]
+    satz = dsse._unverified_sentence(env, PAYLOAD_TYPE)
+    if expected == 0:
+        assert satz in (dsse.UNVERIFIED_OTHER_TYPE, dsse.UNVERIFIED_NO_READABLE_SIG), (case, satz)
+        assert not CLAIM.search(satz) and "verification failed" not in satz, satz
+    else:
+        assert satz == dsse.UNVERIFIED_CHECKED, (case, satz)
+
+
+def test_no_verifier_writes_the_sentence_of_a_checked_signature_itself():
+    """The sentence of a checked signature stands in `dsse` alone; a verifier that wrote it as a literal would write it
+    for the two cases with no check as well (the shape of all seven sites at 310936a3)."""
+    treffer = []
+    for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+        if pfad.name == "dsse.py":
+            continue
+        for knoten in ast.walk(ast.parse(pfad.read_text(encoding="utf-8"))):
+            if isinstance(knoten, ast.Constant) and isinstance(knoten.value, str) \
+                    and "signature verification failed" in knoten.value:
+                treffer.append(f"{pfad.relative_to(REPO)}:{knoten.lineno}")
+    assert treffer == []
+
+
+def _relation_statement_envelope() -> dict:
+    from proofbundle.relation_statement import emit_relation_statement  # noqa: PLC0415
+    return emit_relation_statement({"schemaVersion": "0.1.0", "statementId": "urn:uuid:l6-02", "relationships": [
+        {"relation": "retracts", "targetReceiptDigest": {"digestAlgorithm": "jcs-sha256-v1", "digest": "d" * 64},
+         "reasonCode": "withdrawal", "reason": "l6-02", "declaredAt": "2026-09-29T00:00:00Z"}]}, SIGNER)
+
+
+@pytest.mark.parametrize("case", ["other payloadType", "unreadable sig", "control: a checked signature that fails"])
+def test_a_relation_statement_says_no_signature_was_checked_for_the_two_cases(case):
+    from proofbundle.relation_statement import verify_relation_statement  # noqa: PLC0415
+    env = _relation_statement_envelope()
+    sig = env["signatures"][0]["sig"]
+    if case == "other payloadType":
+        env = dict(env, payloadType="text/plain")
+    elif case == "unreadable sig":
+        env = dict(env, signatures=[{"sig": sig.rstrip("=") if sig.endswith("=") else sig[:-1] + "-"}])
+    else:
+        env = dict(env, signatures=[{"sig": ("A" if sig[0] != "A" else "B") + sig[1:]}])
+    r = verify_relation_statement(env, PUB)
+    assert r["crypto_ok"] is False and r["ok"] is False
+    if case.startswith("control"):
+        assert dsse.UNVERIFIED_CHECKED in r["errors"], r["errors"]
+    else:
+        assert not any("signature verification failed" in e for e in r["errors"]), r["errors"]
+        assert any("no signature was checked" in e for e in r["errors"]), r["errors"]
+
+
+# Each verifier and each CLI command, with its own envelope (Cowork's acceptance for L6-02: red before, green after,
+# per verifier and per command).
+H64 = lambda c: c * 64  # noqa: E731 - a 64-hex digest of one repeated character
+T0 = "2026-09-26T00:00:00Z"
+
+
+def _agent_review_predicate(v02: bool) -> dict:
+    p = json.loads((REPO / "conformance" / "agent_review" / "agent-review-v02-positive-control-fixcommit-full-sha-is-accepted"
+                    / "predicate.json").read_text(encoding="utf-8"))
+    if not v02:
+        del p["limitationCodes"]
+        p["subjectContext"].pop("disclosureCoreDigest")
+        p["coverage"] = {"status": "COMPLETE", "observedRuns": 1, "expectedRuns": 1, "sources": ["s"], "window": "w",
+                         "collectionMethod": "m"}
+    return p
+
+
+def _verifiers() -> dict:
+    from proofbundle import agent_review, outcome, run_ledger, verification_summary  # noqa: PLC0415
+    from proofbundle.relation_statement import verify_relation_statement  # noqa: PLC0415
+    return {
+        "decision": (_decision, lambda e: verify_decision_receipt(e, PUB)),
+        "outcome": (lambda: outcome.emit_outcome_receipt(
+            {"schemaVersion": "0.1.0", "outcomeId": "o", "decisionRef": {"sha256": H64("1")},
+             "executor": {"id": "e", "keyId": "k"}, "requestedActionDigest": {"sha256": H64("2")}, "status": "executed",
+             "performedAt": T0, "limitations": ["l"], "policyPurpose": "outcome", "sequence": {"runId": "r", "seq": 1}},
+            SIGNER, strict=False), lambda e: outcome.verify_outcome_receipt(e, PUB)),
+        "relation_statement": (_relation_statement_envelope, lambda e: verify_relation_statement(e, PUB)),
+        "verification_summary": (lambda: verification_summary.emit_verification_summary(
+            {"schemaVersion": "0.1.0", "summaryId": "v", "producedAt": T0, "nonClaims": ["n"], "producer": {"id": "p"},
+             "levels": [{"kind": "decision", "receiptRef": {"sha256": H64("8")}, "status": "VERIFIED",
+                         "evidenceClass": "decision_claim", "checks": ["c"]}]}, SIGNER, strict=False),
+            lambda e: verification_summary.verify_verification_summary(e, PUB)),
+        "run_ledger": (lambda: run_ledger.emit_run_ledger(
+            {"schemaVersion": "0.1.0", "studyId": "s", "runBudget": 3, "nonClaims": ["n"], "selectedSeq": 1,
+             "runs": [{"seq": 1, "status": "completed", "resultDigest": {"sha256": H64("1")}, "prevDigest": None}]},
+            SIGNER, strict=False), lambda e: run_ledger.verify_run_ledger(e, PUB)),
+        "agent_review v0.1": (lambda: agent_review.emit_agent_review(_agent_review_predicate(False), SIGNER, strict=False,
+                                                                     legacy_v01=True),
+                              lambda e: agent_review.verify_agent_review(e, PUB)),
+        "agent_review v0.2": (lambda: agent_review.emit_agent_review(_agent_review_predicate(True), SIGNER, strict=False),
+                              lambda e: agent_review.verify_agent_review_v02(e, PUB)),
+    }
+
+
+def _the_three(env: dict) -> dict:
+    sig = env["signatures"][0]["sig"]
+    return {"other payloadType": dict(env, payloadType="text/plain"),
+            "unreadable sig": dict(env, signatures=[dict(env["signatures"][0], sig=sig.rstrip("="))]),
+            "control": dict(env, signatures=[dict(env["signatures"][0], sig=("A" if sig[0] != "A" else "B") + sig[1:])])}
+
+
+@pytest.mark.parametrize("verifier", sorted(_verifiers()))
+def test_each_verifier_says_no_signature_was_checked_only_for_the_two_cases(verifier):
+    build, verify = _verifiers()[verifier]
+    env = build()
+    assert env["signatures"][0]["sig"].endswith("="), "the unreadable case needs a padded sig"
+    for case, mutated in _the_three(env).items():
+        r = verify(mutated)
+        assert r["crypto_ok"] is False, (verifier, case, r["crypto_ok"])
+        if case == "control":
+            assert dsse.UNVERIFIED_CHECKED in r["errors"], (verifier, case, r["errors"])
+        else:
+            assert not any("signature verification failed" in e for e in r["errors"]), (verifier, case, r["errors"])
+            assert any("no signature was checked" in e for e in r["errors"]), (verifier, case, r["errors"])
+
+
+@pytest.mark.parametrize("command", ["decision", "outcome", "relation-statement"])
+def test_each_cli_verify_command_says_no_signature_was_checked_only_for_the_two_cases(command, tmp_path, capsys):
+    from proofbundle import cli  # noqa: PLC0415
+    build = _verifiers()[{"relation-statement": "relation_statement"}.get(command, command)][0]
+    key = tmp_path / "key.pub"
+    key.write_text(base64.b64encode(PUB).decode(), encoding="utf-8")
+    for case, mutated in _the_three(build()).items():
+        datei = tmp_path / f"{case.replace(' ', '_')}.json"
+        datei.write_text(json.dumps(mutated), encoding="utf-8")
+        rc = cli.main([command, "verify", str(datei), "--pub", base64.b64encode(PUB).decode()])
+        text = capsys.readouterr().out
+        assert rc == 1, (command, case, rc, text[-300:])
+        if case == "control":
+            assert "crypto failure" in text, (command, case, text[-300:])
+        else:
+            assert "crypto failure" not in text and "signature verification failed" not in text, (command, case, text[-400:])
+            assert "no signature was checked" in text, (command, case, text[-400:])

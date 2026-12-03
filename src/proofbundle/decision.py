@@ -891,7 +891,7 @@ def verify_decision_receipt(envelope: dict, public_key: bytes, *, strict: bool =
         if not r["crypto_ok"]:
             # errors[] must never be empty on a forged envelope — a consumer scanning errors[] for problems
             # would otherwise see none. The trust-derived fields below are also left None when crypto failed.
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         # Finding 15b: refuse an absurdly oversized payload before any JSON parsing/canonicalization work.
         # WP-C1: strict parse — a duplicated key (e.g. two `decision` objects) is rejected with a
         # clear fail-closed error instead of last-wins; the canonicality check would also catch it,

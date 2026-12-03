@@ -2645,7 +2645,7 @@ def _verify_agent_review_inner(envelope: dict, public_key: bytes, *, strict: boo
                                                 payload_type=INTOTO_STATEMENT_PAYLOAD_TYPE)
         r["crypto_ok"] = bool(crypto_ok)
         if not r["crypto_ok"]:
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         DEFAULT_BUDGET.check("input_bytes", len(body))
         statement = loads_strict(body.decode("utf-8"))
     except (ProofBundleError, ValueError, UnicodeDecodeError) as exc:
@@ -2982,7 +2982,7 @@ def _verify_v02_inner(envelope: dict, public_key: bytes, *, strict: bool = False
                                                 payload_type=INTOTO_STATEMENT_PAYLOAD_TYPE)
         r["crypto_ok"] = bool(crypto_ok)
         if not r["crypto_ok"]:
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         DEFAULT_BUDGET.check("input_bytes", len(body))
         statement = loads_strict(body.decode("utf-8"))
     except (ProofBundleError, ValueError, UnicodeDecodeError) as exc:
