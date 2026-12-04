@@ -11,8 +11,8 @@ tests/test_a_malformed_dsse_envelope_is_malformed_input.py, a comment in
 tests/test_rust_reads_a_malformed_dsse_envelope_as_python_does.py and a comment of the pilot profile in
 tools/pilot/github_write_profile.py, which read `crypto_ok` False as "a signature was checked and failed".
 
-THE PROPERTY, in two parts. The count, for each case, of the Ed25519 checks the verifier runs, measured by
-wrapping `dsse.verify_ed25519_pinned`, with the verdict beside it, and the `crypto_ok` the decision verifier
+THE PROPERTY, in two parts. The count, for each case, of the calls of `dsse.verify_ed25519_pinned`, the check of a
+`sig` under the key the verifier trusts, measured by wrapping it, with the verdict beside it, and the `crypto_ok` the decision verifier
 reports for the two cases. And the text, at every place above. Each place names both cases. A sentence that names
 one of them says that no signature is checked for it, calls nothing checked, and when it names the `sig` it names
 it as the envelope's one signature, because an envelope with a further signature that verifies still verifies.
@@ -87,7 +87,7 @@ def _with_sigs(*sigs: str) -> dict:
     return dict(ENV, signatures=[{"sig": s} for s in sigs])
 
 
-# (case, envelope, key, Ed25519 checks the verifier runs, verdict). The controls run one check each.
+# (case, envelope, key, calls of verify_ed25519_pinned, verdict). The controls run one check each.
 CASES = {
     "control, the intact envelope": (ENV, PUB, 1, True),
     "control, a flipped bit in the signature": (
@@ -511,3 +511,76 @@ def test_each_cli_verify_command_says_no_signature_was_checked_only_for_the_two_
         else:
             assert "crypto failure" not in text and "signature verification failed" not in text, (command, case, text[-400:])
             assert "no signature was checked" in text, (command, case, text[-400:])
+
+
+# ── the named limit (delta reading of deep gate E for 7.0.0, cloud lens L2, finding C700ED-L2-01, P3) ──────────────
+# The count above is the count of calls of `verify_ed25519_pinned`, and the CHANGELOG entry called it the count of
+# "Ed25519 checks" and promised the sentence of no check "exactly where none ran". That check answers False before any
+# Ed25519 arithmetic for a key it refuses (malformed, non-canonical or of small order, SPEC section 4b: such a key
+# verifies nothing) and, in `verify_ed25519`, for a `sig` that does not decode to 64 bytes. For those the verifiers
+# keep the sentence of a checked signature while the verification of RFC 8032 section 5.1.7 never runs; measured at
+# 48bacbfe by the lens with the Ed25519 primitive counted. The entry and the docstring of `_unverified_sentence` name
+# the count and this limit now, and these cases hold the limit as named: one call of the check, no call of the
+# primitive, the verdict False and the sentence of a checked signature. The control holds that the second count counts.
+LIMIT_CASES = {
+    "a trusted key of small order (the identity point)": (ENV, b"\x01" + b"\x00" * 31),
+    "a trusted key of 31 bytes": (ENV, PUB[:31]),
+    "a sig that decodes to 3 bytes": (_with_sigs("AAAA"), PUB),
+    "a sig that is the empty string": (_with_sigs(""), PUB),
+}
+
+
+def _both_counts(monkeypatch) -> "tuple[list, list]":
+    """Count the calls of the check and of the Ed25519 primitive it ends in, the `verify` of the class
+    `proofbundle.signature` imports from `cryptography`."""
+    from proofbundle import signature  # noqa: PLC0415
+    pinned, primitive = [], []
+    real_pinned, real_class = dsse.verify_ed25519_pinned, signature.Ed25519PublicKey
+
+    def counting_pinned(*args, **kwargs):
+        pinned.append(1)
+        return real_pinned(*args, **kwargs)
+
+    class _Counting:
+        @staticmethod
+        def from_public_bytes(data):
+            inner = real_class.from_public_bytes(data)
+
+            class _Key:
+                def verify(self, sig, msg):
+                    primitive.append(1)
+                    return inner.verify(sig, msg)
+            return _Key()
+
+    monkeypatch.setattr(dsse, "verify_ed25519_pinned", counting_pinned)
+    monkeypatch.setattr(signature, "Ed25519PublicKey", _Counting)
+    return pinned, primitive
+
+
+@pytest.mark.parametrize("case", sorted(LIMIT_CASES))
+def test_the_named_limit_reaches_the_check_and_runs_no_ed25519_arithmetic(monkeypatch, case):
+    env, key = LIMIT_CASES[case]
+    pinned, primitive = _both_counts(monkeypatch)
+    assert dsse.verify_envelope(env, key, payload_type=PAYLOAD_TYPE) is False, case
+    assert (len(pinned), len(primitive)) == (1, 0), (case, len(pinned), len(primitive))
+    assert dsse._unverified_sentence(env, PAYLOAD_TYPE) == dsse.UNVERIFIED_CHECKED, case
+
+
+@pytest.mark.parametrize("case", ["control, the intact envelope", "control, another key"])
+def test_control_the_primitive_count_counts_a_verification_that_runs(monkeypatch, case):
+    env, key, expected, verdict = CASES[case]
+    pinned, primitive = _both_counts(monkeypatch)
+    assert dsse.verify_envelope(env, key, payload_type=PAYLOAD_TYPE) is verdict
+    assert (len(pinned), len(primitive)) == (1, 1), (case, len(pinned), len(primitive))
+
+
+def test_the_changelog_entry_and_the_docstring_name_the_count_and_the_limit():
+    """Red at the commit before this one: the entry said "the count of Ed25519 checks" and "exactly where none ran"."""
+    entry = _changelog_entry("- **A verifier says that no signature was checked where none was.**")
+    doc = " ".join((dsse._unverified_sentence.__doc__ or "").split())
+    for place, text in (("CHANGELOG entry", entry), ("docstring of _unverified_sentence", doc)):
+        assert "verify_ed25519_pinned" in text, place
+        assert "count of Ed25519 checks" not in text and "Ed25519 checks counted" not in text, place
+        assert "64 bytes" in text and ("no Ed25519 arithmetic" in text or "before any Ed25519 arithmetic" in text), place
+    for word in ("small order", "64 bytes", "SPEC section 4b", "RFC 8032 section 5.1.7"):
+        assert word in entry, word

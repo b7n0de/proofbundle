@@ -388,7 +388,9 @@ def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: O
     return False
 
 
-#: The sentence of a verifier whose envelope does not verify after a signature was checked (unchanged since 6.x).
+#: The sentence of a verifier whose envelope does not verify after at least one `sig` reached
+#: `verify_ed25519_pinned` (unchanged since 6.x). That check answers False before any Ed25519 arithmetic for a key
+#: it refuses (SPEC section 4b) and for a `sig` that does not decode to 64 bytes, and these keep this sentence too.
 UNVERIFIED_CHECKED = "DSSE signature verification failed — payload is unauthenticated"
 #: The two cases in which `_verify_body` answers False without checking any signature (deep gate E for 7.0.0,
 #: finding L6-02): a payloadType other than the pinned one, decided before any signature is read, and a list whose
@@ -404,11 +406,14 @@ def _unverified_sentence(envelope: Any, payload_type: Optional[str] = None) -> s
 
     SAY CHECKED ONLY WHERE A SIGNATURE WAS CHECKED (deep gate E for 7.0.0, finding L6-02, P3). Seven verifiers wrote
     "DSSE signature verification failed" for every False, also for the two cases the 7.0.0 changelog names as "no
-    signature is checked in either": measured at 310936a3 with the Ed25519 checks counted, 0 checks and the sentence
-    written. This reads the envelope as `verify_envelope` reads it (`_read_once`) and asks the two conditions of
-    `_verify_body` in its order; tests/test_a_sentence_says_checked_only_where_a_signature_is_checked.py holds that
-    the answer names no check exactly where the count is 0. It never raises: an envelope that cannot be read gets
-    the sentence of a checked signature, which is what the verifiers wrote before for every False."""
+    signature is checked in either": measured at 310936a3 with the calls of `verify_ed25519_pinned` counted, 0 calls
+    and the sentence written. This reads the envelope as `verify_envelope` reads it (`_read_once`) and asks the two
+    conditions of `_verify_body` in its order;
+    tests/test_a_sentence_says_checked_only_where_a_signature_is_checked.py holds that the answer names no check
+    exactly where that count is 0. A key that check refuses and a `sig` that does not decode to 64 bytes reach it and
+    keep the sentence of a checked signature, though no Ed25519 arithmetic runs for them; the same file holds that
+    limit. It never raises: an envelope that cannot be read gets the sentence of a checked signature, which is what
+    the verifiers wrote before for every False."""
     try:
         umschlag = _read_once(envelope)
     except Exception:  # noqa: BLE001 - a sentence for a verdict already given must not raise
