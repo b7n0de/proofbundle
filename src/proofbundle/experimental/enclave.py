@@ -130,9 +130,16 @@ def verify_enclave_attestation(eat_jws: str, *, verifier_pubkey: bytes, expected
     # check and the split were two readings, a `str` subclass through its own `count` and `split`, and a count
     # that answered 2 beside a split into four parts escaped this surface as a raw ValueError.
     from ..canonical import _zeichen_von  # noqa: PLC0415
+    from ..budget import DEFAULT_BUDGET  # noqa: PLC0415
     text = _zeichen_von(eat_jws)
     if text is None or text.count(".") != 2:
         result["detail"] = "not a compact JWS"
+        return result
+    # THE WHOLE TOKEN UNDER input_bytes, AS THE COMMAND LINE READS IT (deep gate E of 7.0.0, cloud lens L1, C700E-L1-01): each
+    # segment was read under the budget, the token as a whole was not, so a token of 8,388,737 characters was ok here while
+    # `proofbundle verify-enclave` refused to read the same file with exit 2.
+    if len(text) > DEFAULT_BUDGET.input_bytes:
+        result["detail"] = f"EAT token exceeds the {DEFAULT_BUDGET.input_bytes}-byte input_bytes budget (fail-closed)"
         return result
     header_b64, payload_b64, sig_b64 = text.split(".")
     try:
@@ -254,6 +261,16 @@ def issue_enclave_attestation(binding: str, signer, *, profile: str, tier: str,
     except (ProofBundleError, ValueError, TypeError) as exc:
         raise BundleFormatError(f"the attestation holds a value verify_enclave_attestation refuses, so it is not "
                                 f"signed: {exc}") from None
+    # THE WHOLE TOKEN AS WELL (deep gate E of 7.0.0, cloud lens L1, C700E-L1-01): both segments passed the check above, but the
+    # compact token of both segments and the signature could still exceed input_bytes, the budget under which
+    # `verify_enclave_attestation` and `proofbundle verify-enclave` read a token. Its length is known before the signature
+    # exists: an Ed25519 signature is 64 bytes, 86 characters of base64url without padding.
+    from ..budget import DEFAULT_BUDGET  # noqa: PLC0415
+    token_length = len(signing_input) + 1 + 86
+    if token_length > DEFAULT_BUDGET.input_bytes:
+        raise BundleFormatError(f"the attestation would be a token of {token_length} characters, over the "
+                                f"{DEFAULT_BUDGET.input_bytes}-byte input_bytes budget its verifiers read it under, so it is "
+                                "not signed")
     from ..signature import _ed25519_signatur_von  # noqa: PLC0415
     sig = _ed25519_signatur_von(signer.sign(signing_input.encode("ascii")))
     if sig is None:
