@@ -53,7 +53,8 @@ from typing import Any, TypeGuard
 
 from ._membership import as_dict, as_list, is_member, require_switch
 # The one renderer for a value from outside in a message: an integer too long to write in decimal
-# (CVE-2020-10735 cap) is described, not printed, and an ordinary value renders as repr() did.
+# (CVE-2020-10735 cap) is described, not printed, and a value within the bounds that the docstring of
+# budget.render_safe names renders as repr() did; past them it is shortened where it is cut.
 from .budget import render_key_list, render_safe
 from .canonical import (_ein_stand, _eine_kopie, _feld_von, _folge_von, _pruefkopie,
                         _richtlinie_von, _zeichen_von)

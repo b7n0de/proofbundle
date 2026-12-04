@@ -109,10 +109,18 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     assertions keep their meaning.
 
     THE BOUND, stated as measured rather than as "ordinary". ``render_safe(v) == repr(v)`` holds
-    while every string in ``v`` has at most 254 characters (reprlib elides a longer one in the middle,
-    ``'aaa...aaa'``), every int nested in a container at most 64 digits, every container at most 8
-    items (``[0, 1, 2, 3, 4, 5, 6, 7, ...]``) and the nesting at most 4 levels, and the whole at most
-    512 characters (``_MAX_RENDER_CHARS``, then ``...``). With ``quote=False`` a top-level string is
+    while ``repr()`` writes every string in ``v`` in at most 256 characters, quotes included (reprlib
+    elides a longer one in the middle, ``'aaa...aaa'``), which is at most 254 characters of text with
+    no character ``repr()`` escapes, since a newline, a tab or a backslash takes two; while it writes
+    every int nested in a container in at most 64 characters, its sign included, which is at most 64
+    digits and 63 for a negative int; while every container has at most 8 items
+    (``[0, 1, 2, 3, 4, 5, 6, 7, ...]``) and the nesting at most 4 levels; while every dict and set
+    already stands in sorted order, since reprlib writes their keys and items sorted
+    (``{'b': 1, 'a': 2}`` is written ``{'a': 2, 'b': 1}``); and while the whole has at most 512
+    characters (``_MAX_RENDER_CHARS``, then ``...``). reprlib measures the written text, not
+    the value (delta reading of deep gate E for 7.0.0, finding L6D-02: the first statement of this
+    bound counted characters and digits, and a text of 128 newlines or the int -10**63 in a list was
+    shortened under it; the delta reading also found the order of a dict and a set, finding L3D-02). With ``quote=False`` a top-level string is
     itself up to 512 characters. A top-level int within the budget (8,192 bits) is written in full,
     up to 2,467 digits, under the default int-to-str limit of 4,300 digits; it is the one rendering
     longer than 512 characters. Under a limit a host has lowered (down to 640 digits), an int that
@@ -170,14 +178,25 @@ def render_keys_safe(keys) -> "list[str]":
 def render_key_list(keys) -> str:
     """The keys of an untrusted mapping as ONE list literal for a message, sorted and bounded.
 
-    For string keys of at most 254 characters this is the text ``str(sorted(keys))`` gave
-    (``['sha512']``), so a message that named its keys that way keeps its bytes; a longer key is
-    shortened where it is cut, as :func:`render_safe` writes a text past its bounds (deep gate E
-    for 7.0.0, the class of finding C700E-L3-06). Unlike ``sorted()``, two keys of incomparable
-    types or a key that cannot be written in decimal do not raise (:func:`render_keys_safe` renders
-    before it sorts). The order is the order of the rendered keys, which for ordinary names is
-    theirs."""
-    return "[" + ", ".join(render_keys_safe(keys)) + "]"
+    For string keys whose ``repr()`` has at most 256 characters, quotes included, this is the text
+    ``str(sorted(keys))`` gave (``['sha512']``), so a message that named its keys that way keeps its
+    bytes. That is a key of at most 254 characters with no character ``repr()`` escapes; a newline, a
+    tab or a backslash takes two. A longer key is shortened where it is cut, as :func:`render_safe`
+    writes a text past its bounds (deep gate E for 7.0.0, the class of finding C700E-L3-06).
+
+    When every key is a ``str``, the keys are sorted as keys and then written, which is the order of
+    ``sorted()``. The first form sorted the written texts, and a quote changes where a text sorts:
+    ``{"sha256": h, "sha256 ": h}`` came out as ``['sha256 ', 'sha256']`` (delta reading of deep gate
+    E for 7.0.0, finding L6D-01). When any key is not a ``str``, the keys are written first and sorted
+    as written (:func:`render_keys_safe`), so two keys of incomparable types or a key that cannot be
+    written in decimal do not raise."""
+    try:
+        gelesen = list(keys)
+        if all(type(k) is str for k in gelesen):
+            return "[" + ", ".join(render_safe(k) for k in sorted(gelesen)) + "]"
+    except BaseException:  # noqa: BLE001 — a hostile __iter__ must not escape a renderer either
+        return "[<unrenderable keys>]"     # what render_keys_safe gives for keys it cannot read
+    return "[" + ", ".join(render_keys_safe(gelesen)) + "]"
 
 
 @_ein_stand

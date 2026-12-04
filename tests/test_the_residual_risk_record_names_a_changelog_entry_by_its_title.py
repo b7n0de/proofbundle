@@ -8,8 +8,8 @@ record was written at d986368d; every entry added above the cited ones since the
 lines before `verify_sdjwt_issuer`.
 
 THE CLASS, stated as the violated assumption: *a line number into a file that keeps growing until the tag stays
-true.* It does not. THE RULE: the record names an entry of CHANGELOG.md by its title in bold and code by the name of
-its function. This file holds both: every title the record quotes in curly quotes is the title of an entry of
+true.* It does not. THE RULE: the record names an entry of CHANGELOG.md by its title, the words in bold that open
+the entry, quoted in curly quotation marks, and code by the name of its function. This file holds both: every title the record quotes in curly quotes is the title of an entry of
 CHANGELOG.md, and no line number into CHANGELOG.md or main.rs is left.
 
 LIMITS, said here. It reads RESTRISIKO_700.md alone. The records of earlier releases name the lines of their own trees
@@ -59,6 +59,15 @@ def test_the_record_quotes_titles_and_names_no_growing_line():
 def test_control_each_old_or_wrong_form_is_refused(planted):
     """A record carrying the wording of 310936a3, or a title no entry has, is refused."""
     assert _problems(RECORD.read_text(encoding="utf-8") + "\n" + planted, _titles())
+
+
+def test_the_record_states_the_form_it_quotes_a_title_in():
+    """Delta reading of deep gate E for 7.0.0, finding L6D-07: the record said it names an entry "by its title in bold",
+    and it quotes every title in curly quotation marks and none in bold. Its opening states the form it uses."""
+    opening = RECORD.read_text(encoding="utf-8").split("\n## ", 1)[0]
+    assert "quoted in curly quotation marks" in opening
+    assert "title in bold" not in opening
+    assert not re.search(r"\*\*[^*\n]+\*\*", RECORD.read_text(encoding="utf-8")), "a title in bold, against the stated form"
 
 
 def test_control_a_title_matches_without_its_final_full_stop():
