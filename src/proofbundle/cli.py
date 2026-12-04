@@ -2513,8 +2513,14 @@ def _cmd_svr(args: argparse.Namespace) -> int:
         # that is no statement is a failed check like under `intoto --verify`, and only a validly signed statement
         # whose SVR predicate has the wrong shape is malformed input here. Every other case takes the FAIL path
         # below, where `ok` is False, so no property is dereferenced.
+        # A STATEMENT IS WHAT THE STATEMENT LAYER ACCEPTS, AN SVR STATEMENT ONE OF THE SVR TYPE (deep gate E of 7.0.0,
+        # cloud lens L2, C700E-L2-02): the test was `isinstance(statement, dict)`, so a validly signed `{}`, which has
+        # no `_type`, and a statement of a foreign predicateType each ended with exit 2 here, while `intoto --verify`
+        # answers 1 for both. Both are a failed check now, and only a statement the layer accepts, of the SVR type,
+        # with a predicate of the wrong shape is malformed input.
         if (res.get("predicate_shape_ok") is False and res.get("signature_ok") is True
-                and isinstance(res.get("statement"), dict)):
+                and isinstance(res.get("statement"), dict) and res.get("statement_ok") is True
+                and res.get("predicate_type_ok") is True):
             _err(f"SVR predicate malformed: {res.get('content_root_detail') or 'shape check failed'}")
             return 2
         pt = res.get("predicate_type")
