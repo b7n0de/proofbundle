@@ -170,10 +170,13 @@ def render_keys_safe(keys) -> "list[str]":
 def render_key_list(keys) -> str:
     """The keys of an untrusted mapping as ONE list literal for a message, sorted and bounded.
 
-    For string keys this is the text ``str(sorted(keys))`` gave (``['sha512']``), so a message that
-    named its keys that way keeps its bytes; unlike it, two keys of incomparable types or a key
-    that cannot be written in decimal do not raise (:func:`render_keys_safe` renders before it
-    sorts). The order is the order of the rendered keys, which for ordinary names is theirs."""
+    For string keys of at most 254 characters this is the text ``str(sorted(keys))`` gave
+    (``['sha512']``), so a message that named its keys that way keeps its bytes; a longer key is
+    shortened where it is cut, as :func:`render_safe` writes a text past its bounds (deep gate E
+    for 7.0.0, the class of finding C700E-L3-06). Unlike ``sorted()``, two keys of incomparable
+    types or a key that cannot be written in decimal do not raise (:func:`render_keys_safe` renders
+    before it sorts). The order is the order of the rendered keys, which for ordinary names is
+    theirs."""
     return "[" + ", ".join(render_keys_safe(keys)) + "]"
 
 
