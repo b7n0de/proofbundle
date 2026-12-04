@@ -1150,3 +1150,35 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
             with self.subTest(frei=frei):
                 self.assertEqual(_marken_in_abschnitt(sauber.replace("refuses it.", "refuses it, " + frei + "."), "## [9.9.9]"),
                                  [], frei)
+
+    def test_fang_no_term_after_the_word_finding_is_taken_for_a_finding_id(self):
+        """Second delta reading of deep gate E for 7.0.0, finding L6E2-09: the branch for an id after the word finding took
+        any word with a digit before a dash, so the sentence "No finding SHA3-256 collision is known." refused a page as
+        naming a review finding id. The cloud lens L3 found the same class in two other branches (C700ED2-L3-03): the
+        control SI-7 of NIST SP 800-53 and the range of SLSA levels L1-L3 refused a page as well. The case does not plant
+        one word but every combination below: each algorithm, advisory, RFC section, draft number, NIST control and SLSA
+        level, bare and with a suffix, after each form of the word and in a sentence without it, on the whole rule. The
+        ids that stood in the release texts of this tree are planted as well and still caught."""
+        sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
+                  "- **A first input is refused.** `first` refuses it.\n")
+        begriffe = ("SHA-256", "SHA3-256", "SHA-512", "SHAKE256", "BLAKE2b-256", "BLAKE3", "Ed25519", "Ed448", "X25519", "X448",
+                    "ES256", "ES384", "PS256", "RS256", "EdDSA", "ML-DSA-65", "ML-KEM-768", "SLH-DSA-SHA2-128s", "P-256",
+                    "P-384", "secp256k1", "ChaCha20-Poly1305", "AES-256-GCM", "A256GCM", "HMAC-SHA256", "CVE-2020-10735",
+                    "RUSTSEC-2026-0620", "RFC 9052 section 3.1", "RFC 8032 section 5.1.7", "draft -04", "COSE_Sign1",
+                    "SI-7", "SI-7(1)", "AC-2", "CM-8", "SA-11", "SR-3", "IA-5", "SLSA Build L1-L3", "Build L2-L3",
+                    "SLSA L3", "draft-ietf-scitt-architecture-22")
+        gefunden = []
+        for vor in ("finding ", "findings ", "no finding ", "the finding ", "the check maps to "):
+            for begriff in begriffe:
+                for nach in ("", "-only", "-signed", "-based"):
+                    satz = sauber.replace("refuses it.", "refuses it; " + vor + begriff + nach + " is known.")
+                    funde = _marken_in_abschnitt(satz, "## [9.9.9]")
+                    if funde:
+                        gefunden.append((vor + begriff + nach, funde))
+        self.assertEqual(gefunden, [])
+        for kennung in ("finding B53-6", "findings L3-600-05", "finding L2-Z195-OTS-WORK-AMPLIFICATION-01",
+                        "findings C700R3-L6-01", "finding C700E-FX-01", "finding L2-B1", "finding L6-Z195-01",
+                        "L5-G6", "R620-R6", "T7-RELEASE", "L6-01", "SI-REV1"):
+            with self.subTest(kennung=kennung):
+                self.assertTrue(_marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + kennung + ")."),
+                                                     "## [9.9.9]"), kennung)

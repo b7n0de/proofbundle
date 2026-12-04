@@ -84,15 +84,27 @@ INTERNE_MARKEN = (
     (re.compile(r"\bZ\d{3}\b"), "an order line of the maintainer's process"),
     (re.compile(r"\bOA-[0-9a-f]{10}\b"), "an owner card"),
     (re.compile(r"\bCodex\b", re.IGNORECASE), "a named review tool"),
-    (re.compile(r"\b(?:R\d+[a-z]?|T\d|ZT|SI|CX|L\d-\d{3})-[0-9A-Za-z]+"), "a review finding id"),
+    # ZT, SI and CX followed by one or two digits alone is the form of a control of NIST SP 800-53 (SI-7, SI-7(1)), and
+    # no release text of this repository carries an id of these prefixes at all; so that form is a technical term, not an
+    # id (second delta reading of deep gate E for 7.0.0, cloud lens L3, finding C700ED2-L3-03).
+    (re.compile(r"\b(?:R\d+[a-z]?|T\d|L\d-\d{3})-[0-9A-Za-z]+|\b(?:ZT|SI|CX)-(?!\d{1,2}(?![0-9A-Za-z]))[0-9A-Za-z]+"),
+     "a review finding id"),
     # The finding ids of the gates of 7.0.0 have other forms, and none of them was caught (delta reading of deep gate E for 7.0.0,
     # finding L6D-03: 24 ids such as C700E-L1-01 stood in the section): a release and lens with two digits (C700E-L1-01,
     # C700R3-L6-05, C700-L2-04), a lens and a number or letter (L6-01, L2-B1), a cloud witness (CLOUD-Z01-B1), and the word
     # finding before such an id (finding B53-6). The lens may be two letters as well (C700E-FX-01, the form of a fix of the
     # release itself), and the id after the word finding may carry a letter after its number (finding C700E-FX-01): the gate
     # meta test of the second delta reading found both uncaught.
-    (re.compile(r"\b[A-Z]\d{3}[A-Z]?\d?-[A-Z][A-Z0-9]-\d{2}\b|\bL\d-(?:\d{2}|[A-Z]\d)\b|\b(?:CLOUD|LOCAL)-[A-Z]\d{2}-[A-Z]\d\b"
-                r"|\bfindings? [A-Z][A-Za-z0-9]*\d[A-Za-z0-9]*(?:-[A-Za-z0-9]+)+"), "a review finding id"),
+    # After the word finding an id starts with ONE capital letter and its number, a capital and a number may follow (B53-6,
+    # L2-B1, C700E-FX-01, C700R3-L6-01), and every part after a dash is capitals and digits. The form before took any word
+    # with a digit before a dash, so an algorithm after the word was an id: "No finding SHA3-256 collision is known." was
+    # refused as naming a review finding id, and so were "finding Ed25519-only" and "findings ES256-signed" (second delta
+    # reading, finding L6E2-09). Every id that stood after the word in the CHANGELOG has the narrower form.
+    # A lens and a letter with a number (L2-B1, L5-G6) is an id, but L and a number after the dash is a range of SLSA
+    # build levels (SLSA Build L1-L3), which the branch took for one (cloud lens L3, finding C700ED2-L3-03).
+    (re.compile(r"\b[A-Z]\d{3}[A-Z]?\d?-[A-Z][A-Z0-9]-\d{2}\b|\bL\d-(?:\d{2}|(?!L\d)[A-Z]\d)\b"
+                r"|\b(?:CLOUD|LOCAL)-[A-Z]\d{2}-[A-Z]\d\b"
+                r"|\bfindings? [A-Z]\d+(?:[A-Z]\d*)?(?:-[A-Z0-9]+)+"), "a review finding id"),
     (re.compile(r"\bjurors?\b|\bjury\b|\bdeep gate\b", re.IGNORECASE), "a juror or the review gate"),
     (re.compile(r"\breview rounds?\b|\brounds? of (?:the )?(?:external )?review\b"
                 r"|\bclass search(?:es)?\b|\bcounter-reading\b", re.IGNORECASE),
