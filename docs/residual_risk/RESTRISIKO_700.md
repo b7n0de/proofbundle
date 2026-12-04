@@ -34,7 +34,7 @@ Under `requireConsistencyProof`, 7.0.0 reports CONSISTENCY as PASS only for a co
 
 ### Releases through 6.6.1 authenticate only the newest ArchiveTimeStamp
 
-With a `stamp_policy`, 7.0.0 authenticates every ArchiveTimeStamp of a sequence under the key windows and hash horizons of the policy (CHANGELOG.md, entry “`renewal.verify_sequence` can judge every ArchiveTimeStamp of a sequence, not only the newest”). Without a policy, `verify_sequence` still authenticates the newest stamp alone, and the result says so in `renewal:older_stamps_unchecked` (entry “`verify_sequence` without a stamp policy says what it did not check”). No command-line path reaches `verify_sequence`, so none takes the policy (the first of these entries).
+With a `stamp_policy`, 7.0.0 authenticates every ArchiveTimeStamp of a sequence under the key windows and hash horizons of the policy (CHANGELOG.md, entry “`renewal.verify_sequence` can judge every ArchiveTimeStamp of a sequence, not only the newest”). Under the same policy the hash algorithm of the data digests must be named and be before its horizon at V, because the sequence never re-hashes the data (same entry). Without a policy, `verify_sequence` still authenticates the newest stamp alone, and the result says so in `renewal:older_stamps_unchecked` (entry “`verify_sequence` without a stamp policy says what it did not check”). No command-line path reaches `verify_sequence`, so none takes the policy (the first of these entries).
 
 ### An envelope the DSSE verify commands cannot decode ends with exit 2
 

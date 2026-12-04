@@ -63,7 +63,7 @@ def _sequence(sig_alg: str, signers: dict) -> list:
 
 def _policy(*keys) -> rn.StampPolicy:
     return rn.StampPolicy(keys=tuple(rn.StampKey(kid, parts, 900, 2000) for kid, parts in keys),
-                          hash_horizons={"sha256": 3000}, verification_time=1500)
+                          hash_horizons={"sha256": 3000}, verification_time=1500, data_hash_alg="sha256")
 
 
 def _every_stamp(result) -> bool:
