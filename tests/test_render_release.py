@@ -1131,14 +1131,17 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
     def test_fang_every_form_of_a_finding_id_of_7_0_0_and_a_juror_is_found(self):
         """Delta reading of deep gate E for 7.0.0, finding L6D-03: the 7.0.0 section carried 24 ids such as C700E-L1-01 and
         sentences such as "P1 for one of three jurors", and the rule found none of them; its only control was a tool name
-        and a card. Each form that stood in the section is planted here once; a word that only looks like one is not."""
+        and a card. Each form that stood in the section is planted here once; a word that only looks like one is not.
+        C700E-J2-01 is caught by the first branch of the rule alone, so losing that branch turns this case red; the gate meta
+        test of the second delta reading removed it and every other form here was still caught by another branch.
+        C700E-FX-01, a lens of two letters, and the same id after the word finding were caught by no branch."""
         sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
                   "- **A first input is refused.** `first` refuses it.\n")
         self.assertEqual(_marken_in_abschnitt(sauber, "## [9.9.9]"), [])
         for gepflanzt in ("(deep gate E for 7.0.0, finding C700E-L3-06)", "(C700R3-L6-05, P1 for all three jurors)",
                           "(C700-L2-04)", "(C700R2-L1-07, P2)", "(finding L6-01)", "(finding L2-B1, P2)",
                           "(CLOUD-Z01-B1, P3)", "as Decision 6 does since finding B53-6", "a jury of three",
-                          "the deep gate of this release"):
+                          "the deep gate of this release", "(C700E-J2-01)", "(C700E-FX-01)", "as named in finding C700E-FX-01"):
             with self.subTest(gepflanzt=gepflanzt):
                 funde = _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it " + gepflanzt + "."), "## [9.9.9]")
                 self.assertTrue(funde, gepflanzt)

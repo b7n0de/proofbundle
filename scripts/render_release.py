@@ -88,9 +88,11 @@ INTERNE_MARKEN = (
     # The finding ids of the gates of 7.0.0 have other forms, and none of them was caught (delta reading of deep gate E for 7.0.0,
     # finding L6D-03: 24 ids such as C700E-L1-01 stood in the section): a release and lens with two digits (C700E-L1-01,
     # C700R3-L6-05, C700-L2-04), a lens and a number or letter (L6-01, L2-B1), a cloud witness (CLOUD-Z01-B1), and the word
-    # finding before such an id (finding B53-6).
-    (re.compile(r"\b[A-Z]\d{3}[A-Z]?\d?-[A-Z]\d-\d{2}\b|\bL\d-(?:\d{2}|[A-Z]\d)\b|\b(?:CLOUD|LOCAL)-[A-Z]\d{2}-[A-Z]\d\b"
-                r"|\bfindings? [A-Z][A-Za-z]*\d+(?:-[A-Za-z0-9]+)+"), "a review finding id"),
+    # finding before such an id (finding B53-6). The lens may be two letters as well (C700E-FX-01, the form of a fix of the
+    # release itself), and the id after the word finding may carry a letter after its number (finding C700E-FX-01): the gate
+    # meta test of the second delta reading found both uncaught.
+    (re.compile(r"\b[A-Z]\d{3}[A-Z]?\d?-[A-Z][A-Z0-9]-\d{2}\b|\bL\d-(?:\d{2}|[A-Z]\d)\b|\b(?:CLOUD|LOCAL)-[A-Z]\d{2}-[A-Z]\d\b"
+                r"|\bfindings? [A-Z][A-Za-z0-9]*\d[A-Za-z0-9]*(?:-[A-Za-z0-9]+)+"), "a review finding id"),
     (re.compile(r"\bjurors?\b|\bjury\b|\bdeep gate\b", re.IGNORECASE), "a juror or the review gate"),
     (re.compile(r"\breview rounds?\b|\brounds? of (?:the )?(?:external )?review\b"
                 r"|\bclass search(?:es)?\b|\bcounter-reading\b", re.IGNORECASE),
