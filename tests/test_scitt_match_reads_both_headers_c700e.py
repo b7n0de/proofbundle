@@ -22,6 +22,15 @@ form that `scitt match` says ``signature`` False with the rule's name in the rea
 since the rules are plain Python; and, where the extra (cbor2) is installed, that `scitt_ccf.verify_statement_signature`
 says ``malformed`` for the same bytes. The first form of these cases asked the oracle unconditionally and failed under an
 interpreter without the extra, where `scitt_ccf` answers ``no_lib``.
+
+THE LIMIT (second delta reading of deep gate E for 7.0.0, findings L6E2-04, C700ED2-L2-01 and C700ED2-L3-01).
+`scitt_ccf` refuses headers before its statement rules run: its CBOR reader reads only the CBOR of its profile (no head
+that is not the shortest, no indefinite length, no float, no undefined, no simple value but false, true and null, a tag
+only where the profile names one), and its key selection refuses a protected x5chain that holds no DER certificate.
+The entry said every header value `scitt_ccf` refuses gives ``signature`` false, and for each of these forms
+`scitt match` checked the signature and reported true. The entry and the docstring name the
+limit now, and the cases below hold it from both sides: `scitt match` checks the signature, and `scitt_ccf` answers
+``malformed``. A change that closes the limit turns them red and has to change the two sentences with them.
 """
 from __future__ import annotations
 
@@ -94,6 +103,21 @@ REFUSED_VALUES = [
     ("content type bstr protected", b"\xa2" + ALG + b"\x03\x41x", b"\xa0", "statement content type is uint / tstr"),
 ]
 
+#: (id, protected, unprotected): header values `scitt_ccf` refuses before its statement rules, which `scitt match`
+#: accepts as Section 6 of the draft does, the named limit (L6E2-04)
+LIMIT = [
+    ("x5chain that holds no certificate, protected", b"\xa2" + ALG + b"\x18\x21" + _bstr(b"not-a-certificate"), b"\xa0"),
+    ("x5chain array whose leaf holds no certificate, protected",
+     b"\xa2" + ALG + b"\x18\x21\x82" + _bstr(b"not-a-certificate") + _bstr(b"second"), b"\xa0"),
+    ("a float under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\xfb" + struct.pack(">d", 1.5)),
+    ("tag 1 under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\xc1\x00"),
+    ("tag 1 under label 99, protected", b"\xa2" + ALG + b"\x18\x63\xc1\x00", b"\xa0"),
+    ("alg -19 in a head that is not the shortest, protected", b"\xa1\x01\x38\x12", b"\xa0"),
+    ("undefined under label 99, protected", b"\xa2" + ALG + b"\x18\x63\xf7", b"\xa0"),
+    ("simple value 16 under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\xf0"),
+    ("an indefinite array under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\x9f\x01\xff"),
+]
+
 #: (id, protected, unprotected): headers RFC 9052 allows, under which the signature is checked as before
 CONTROLS = [
     ("nothing unprotected", b"\xa1" + ALG, b"\xa0"),
@@ -135,6 +159,38 @@ def test_a_header_value_scitt_ccf_refuses_gives_signature_false(protected, unpro
 def test_the_oracle_scitt_ccf_refuses_the_same_bytes_as_malformed(protected, unprotected):
     from proofbundle import scitt_ccf
     assert scitt_ccf.verify_statement_signature(_candidate(protected, unprotected))[0] == "malformed"
+
+
+@pytest.mark.parametrize("protected, unprotected", [r[1:] for r in LIMIT], ids=[r[0] for r in LIMIT])
+def test_LIMIT_a_value_scitt_ccf_refuses_before_its_statement_rules_does_not_stop_the_check(protected, unprotected):
+    res = _match(protected, unprotected)
+    assert (res["match"], res["signature"]) == ("MATCH", True), res["reasons"]
+
+
+@needs_cbor2
+@pytest.mark.parametrize("protected, unprotected", [r[1:] for r in LIMIT], ids=[r[0] for r in LIMIT])
+def test_LIMIT_the_oracle_scitt_ccf_refuses_the_same_bytes_as_malformed(protected, unprotected):
+    from proofbundle import scitt_ccf
+    assert scitt_ccf.verify_statement_signature(_candidate(protected, unprotected))[0] == "malformed"
+
+
+def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
+    import proofbundle.scitt_statement_id as mod
+    changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    entry = next(z for z in changelog.splitlines()
+                 if z.startswith("- **`scitt match` checks a signature only under a protected header that names Ed25519.**"))
+    assert "every other header value the statement rules of `scitt_ccf` refuse give `signature` false" in entry
+    assert "every other header value `scitt_ccf` refuses for a Signed Statement" not in entry
+    assert "`scitt_ccf` refuses three kinds" not in entry
+    for words in ("a head that is not the shortest, an indefinite length, a float, undefined or any simple value but "
+                  "false, true and null", "a tag the profile does not name", "not DER X.509", "form by form"):
+        assert words in entry, words
+    doc = " ".join(mod.__doc__.split())
+    assert "values that the statement rules of `scitt_ccf` accept" in doc
+    for words in ("a head that is not the shortest, an indefinite length, a float, undefined and every simple value "
+                  "but false, true and null", "is not DER X.509, as a byte string or as the first element of an array",
+                  "C700ED2-L3-01"):
+        assert words in doc, words
 
 
 @pytest.mark.parametrize("protected, unprotected", [c[1:] for c in CONTROLS], ids=[c[0] for c in CONTROLS])

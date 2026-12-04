@@ -68,13 +68,21 @@ true for crit [99] in the unprotected header, for alg in both headers, and for a
 The unprotected header still names no algorithm; it is read for these three rules alone. The other axes are unchanged.
 
 THE HEADER VALUES (delta reading of deep gate E for 7.0.0, finding L3D-01). A signature is checked only under header
-values that `scitt_ccf` accepts for a Signed Statement, and they are read by its own rules, `scitt_ccf._STATEMENT_RULES`,
+values that the statement rules of `scitt_ccf` accept, and they are read by those rules, `scitt_ccf._STATEMENT_RULES`,
 not by a copy: kid is a byte string, content type an unsigned integer or a text string, the CWT claims a map, x5chain a
 COSE_X509, the labels 258 to 260 of RFC 9995 of their types, and the CWT issuer and subject text, in either header. This
 reader reported ``signature`` true for a kid of text or an integer, in either header, and for a content type of -1 or of
 a byte string, where `scitt_ccf` answers ``malformed`` for the same bytes. The rules run after the three of THE TWO
 HEADERS, which make every key a label, so a rule finds a label only under that label. LIMIT, said here: RFC 9052
 section 3.1 also forbids IV (label 5) and Partial IV (label 6) in the same header, and neither reader refuses that yet.
+LIMIT, said here as well (second delta reading of deep gate E for 7.0.0, findings L6E2-04, C700ED2-L2-01 and
+C700ED2-L3-01): `scitt_ccf` refuses more than its statement rules. Its CBOR reader (`_cbor_prescan`) reads a statement
+only in the CBOR of its profile, so it refuses a head that is not the shortest, an indefinite length, a float,
+undefined and every simple value but false, true and null, and a tag other than tag 18 at the root and tag 1 on a time
+claim of the CWT claims; and its key selection refuses a protected x5chain whose end-entity certificate is not DER
+X.509, as a byte string or as the first element of an array. This reader reads by Section 6 of the draft, which accepts
+every valid CBOR data item (THE READ CHECK above), so a header of these kinds does not keep a signature from being
+checked here, where `scitt_ccf` answers ``malformed`` for the same bytes.
 """
 from __future__ import annotations
 
