@@ -66,6 +66,15 @@ the reason. `scitt_ccf` reads both headers so: a label in both buckets is malfor
 header is outside the profile, and a key of another type does not pass its reader. This reader reported ``signature``
 true for crit [99] in the unprotected header, for alg in both headers, and for a protected key 2.0 with the value [99].
 The unprotected header still names no algorithm; it is read for these three rules alone. The other axes are unchanged.
+
+THE HEADER VALUES (delta reading of deep gate E for 7.0.0, finding L3D-01). A signature is checked only under header
+values that `scitt_ccf` accepts for a Signed Statement, and they are read by its own rules, `scitt_ccf._STATEMENT_RULES`,
+not by a copy: kid is a byte string, content type an unsigned integer or a text string, the CWT claims a map, x5chain a
+COSE_X509, the labels 258 to 260 of RFC 9995 of their types, and the CWT issuer and subject text, in either header. This
+reader reported ``signature`` true for a kid of text or an integer, in either header, and for a content type of -1 or of
+a byte string, where `scitt_ccf` answers ``malformed`` for the same bytes. The rules run after the three of THE TWO
+HEADERS, which make every key a label, so a rule finds a label only under that label. LIMIT, said here: RFC 9052
+section 3.1 also forbids IV (label 5) and Partial IV (label 6) in the same header, and neither reader refuses that yet.
 """
 from __future__ import annotations
 
@@ -178,6 +187,20 @@ def _header_refusal(header: dict, unprotected: dict) -> str | None:
     if both:
         return (f"the label {render_safe(min(both, key=repr)[1])} stands in both headers, which RFC 9052 section 3 "
                 "forbids, so no signature is checked")
+    return None
+
+
+def _value_refusal(header: dict, unprotected: dict) -> str | None:
+    """Why a header value is not one `scitt_ccf` accepts for a Signed Statement, or None (THE HEADER VALUES above). The
+    rules are those of `scitt_ccf` itself, so the two SCITT surfaces cannot read a header value differently; they look
+    only at the two header maps."""
+    from types import SimpleNamespace  # noqa: PLC0415
+    from .scitt_ccf import _STATEMENT_RULES  # noqa: PLC0415
+    koepfe = SimpleNamespace(protected=header, unprotected=unprotected)
+    for rule in _STATEMENT_RULES:
+        reason = rule.check(koepfe)
+        if reason is not None:
+            return f"{reason}, which scitt_ccf refuses ({rule.name}), so no signature is checked"
     return None
 
 
@@ -330,8 +353,10 @@ def match_statement(reference: bytes, candidate: bytes, *, scheme: str, alg: int
         result["digest"] = _digest(alg, covered).hex()
     if usable and covered is not None:
         result["match"] = _MATCH if bytes.fromhex(result["digest"]) == ref_digest else _NO_MATCH
-    # THE TWO HEADERS (C700E-L3-04) after alg and crit, so that a header the two rules refuse keeps its reason
-    refused = _alg_refusal(header) or _crit_refusal(header) or _header_refusal(header, unprotected)
+    # THE TWO HEADERS (C700E-L3-04) after alg and crit, so that a header the two rules refuse keeps its reason; THE HEADER
+    # VALUES (L3D-01) last, since their rules look a label up and the two headers rule first makes every key a label
+    refused = (_alg_refusal(header) or _crit_refusal(header) or _header_refusal(header, unprotected)
+               or _value_refusal(header, unprotected))
     if public_key is None:
         reasons.append("signature is not evaluated: no public key is supplied")
     elif refused is not None:

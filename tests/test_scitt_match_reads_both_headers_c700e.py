@@ -14,6 +14,14 @@ string, when the unprotected header carries crit (label 2), or when a label stan
 only when type and value are, so the integer 1 and the text "1" are two labels. Every candidate carries a real Ed25519
 signature under a throwaway key over its own ToBeSigned, built as the oracle of the interop folder builds it, so that
 only the headers decide. Each refused case is red at the parent of the fix, and each control stays green there.
+
+THE HEADER VALUES (delta reading of deep gate E for 7.0.0, finding L3D-01). The reader still reported ``signature`` true
+for a kid of text or an integer and for a content type of -1 or of a byte string, where `scitt_ccf` answers
+``malformed`` for the same bytes. It now runs the statement rules of `scitt_ccf` itself. The cases below hold for each
+form that `scitt match` says ``signature`` False with the rule's name in the reason, with or without the [scitt] extra,
+since the rules are plain Python; and, where the extra (cbor2) is installed, that `scitt_ccf.verify_statement_signature`
+says ``malformed`` for the same bytes. The first form of these cases asked the oracle unconditionally and failed under an
+interpreter without the extra, where `scitt_ccf` answers ``no_lib``.
 """
 from __future__ import annotations
 
@@ -77,6 +85,15 @@ REFUSED = [
     ("protected byte string key", b"\xa2" + ALG + b"\x41\x01\x00", b"\xa0", "is not a label"),
 ]
 
+#: (id, protected, unprotected, the scitt_ccf rule): a header VALUE scitt_ccf refuses for a Signed Statement (L3D-01)
+REFUSED_VALUES = [
+    ("kid text unprotected", b"\xa1" + ALG, b"\xa1\x04\x61k", "statement kid is bstr"),
+    ("kid int unprotected", b"\xa1" + ALG, b"\xa1\x04\x07", "statement kid is bstr"),
+    ("kid text protected", b"\xa2" + ALG + b"\x04\x61k", b"\xa0", "statement kid is bstr"),
+    ("content type -1 unprotected", b"\xa1" + ALG, b"\xa1\x03\x20", "statement content type is uint / tstr"),
+    ("content type bstr protected", b"\xa2" + ALG + b"\x03\x41x", b"\xa0", "statement content type is uint / tstr"),
+]
+
 #: (id, protected, unprotected): headers RFC 9052 allows, under which the signature is checked as before
 CONTROLS = [
     ("nothing unprotected", b"\xa1" + ALG, b"\xa0"),
@@ -93,6 +110,31 @@ def test_a_header_rfc9052_forbids_gives_signature_false(protected, unprotected, 
     assert res["match"] == "MATCH"                    # the digest is not the question here
     assert res["signature"] is False
     assert any(why in r for r in res["reasons"]), res["reasons"]
+
+
+#: scitt_ccf reads a statement with the [scitt] extra (cbor2); scitt match reads the header rules without it.
+needs_cbor2 = pytest.mark.skipif(importlib.util.find_spec("cbor2") is None,
+                                 reason="the oracle scitt_ccf needs the [scitt] extra (cbor2); scitt match does not")
+
+
+def _candidate(protected: bytes, unprotected: bytes) -> bytes:
+    tbs = ORACLE.to_be_signed(protected, b"", PAYLOAD)
+    return b"\xd2\x84" + _bstr(protected) + unprotected + _bstr(PAYLOAD) + _bstr(_KEY.sign(tbs))
+
+
+@pytest.mark.parametrize("protected, unprotected, regel", [r[1:] for r in REFUSED_VALUES], ids=[r[0] for r in REFUSED_VALUES])
+def test_a_header_value_scitt_ccf_refuses_gives_signature_false(protected, unprotected, regel):
+    """Holds with or without the [scitt] extra: the rules scitt match runs are plain Python."""
+    res = _match(protected, unprotected)
+    assert (res["match"], res["signature"]) == ("MATCH", False), res["reasons"]
+    assert any(regel in r and "no signature is checked" in r for r in res["reasons"]), res["reasons"]
+
+
+@needs_cbor2
+@pytest.mark.parametrize("protected, unprotected", [r[1:3] for r in REFUSED_VALUES], ids=[r[0] for r in REFUSED_VALUES])
+def test_the_oracle_scitt_ccf_refuses_the_same_bytes_as_malformed(protected, unprotected):
+    from proofbundle import scitt_ccf
+    assert scitt_ccf.verify_statement_signature(_candidate(protected, unprotected))[0] == "malformed"
 
 
 @pytest.mark.parametrize("protected, unprotected", [c[1:] for c in CONTROLS], ids=[c[0] for c in CONTROLS])
