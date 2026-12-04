@@ -204,8 +204,12 @@ REFUSED = {
 ACCEPTED = {
     "no crit": b"\xa1\x01\x32",
     "crit [1], alg is processed": b"\xa2\x01\x32\x02\x81\x01",
-    "a key 2.0 is not crit": b"\xa2\x01\x32\xf9\x40\x00\x81\x18\x63",
 }
+#: A protected key 2.0 with the value [99]. It was a control of ACCEPTED here until deep gate E for 7.0.0: the key is not
+#: crit, so the reader checked the signature and reported it true. Finding C700E-L3-04 (confirmed by two of three jurors):
+#: RFC 9052 section 3 makes a header label an integer or a text string, and `scitt_ccf` does not pass such a header, so
+#: the reader now refuses it as a key that is no label. That it is not read as crit still holds, and is held below.
+KEY_2_0 = b"\xa2\x01\x32\xf9\x40\x00\x81\x18\x63"
 
 
 @pytest.mark.parametrize("case", sorted(REFUSED))
@@ -236,6 +240,13 @@ def test_crit_is_read_in_time_linear_in_the_header_and_in_crit():
     klein = min(kosten(500) for _ in range(3))
     gross = min(kosten(4000) for _ in range(3))
     assert gross < 24 * max(klein, 1e-4), (klein, gross)
+
+
+def test_a_key_2_0_is_not_crit_and_is_refused_as_no_label():
+    res = _match(KEY_2_0)
+    assert (res["match"], res["signature"]) == ("MATCH", False), res["reasons"]
+    assert any("is not a label" in r for r in res["reasons"]), res["reasons"]
+    assert not any("crit" in r for r in res["reasons"]), res["reasons"]
 
 
 @pytest.mark.parametrize("case", sorted(ACCEPTED))

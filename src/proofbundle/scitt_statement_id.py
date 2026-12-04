@@ -58,6 +58,14 @@ THE CRITICAL HEADER PARAMETERS (7.0.0). A protected header that carries crit (la
 the reason unless crit is a non-empty array whose every label is a label of the protected header that this reader
 processes, and it processes alg (label 1) alone: RFC 9052 section 3.1 asks a recipient to refuse a message that lists a
 label it does not understand, as `scitt_ccf` does (ADR 0009, Decision 7).
+
+THE TWO HEADERS (7.0.0, deep gate E, finding C700E-L3-04). A signature is also checked only under headers that RFC 9052
+section 3 allows: every key of the protected and of the unprotected header is a label, an integer or a text string; no
+label stands in both; and crit stands in the protected header alone (section 3.1). Otherwise ``signature`` is False with
+the reason. `scitt_ccf` reads both headers so: a label in both buckets is malformed there, crit in the unprotected
+header is outside the profile, and a key of another type does not pass its reader. This reader reported ``signature``
+true for crit [99] in the unprotected header, for alg in both headers, and for a protected key 2.0 with the value [99].
+The unprotected header still names no algorithm; it is read for these three rules alone. The other axes are unchanged.
 """
 from __future__ import annotations
 
@@ -151,6 +159,28 @@ def _crit_refusal(header: dict) -> str | None:
     return None
 
 
+def _header_refusal(header: dict, unprotected: dict) -> str | None:
+    """Why the two headers of a candidate are not ones under which a signature means anything, or None (THE TWO
+    HEADERS above). Each key is looked at once, so the cost is linear in the two headers."""
+    labels = []
+    for bucket, headers in (("protected", header), ("unprotected", unprotected)):
+        seen = set()
+        for key in headers:
+            if type(key) not in (int, str):
+                return (f"the {bucket} header carries the key {render_safe(key)}, which is not a label (RFC 9052 section "
+                        "3: an integer or a text string), so no signature is checked")
+            seen.add((type(key), key))
+        labels.append(seen)
+    if (int, 2) in labels[1]:
+        return ("the unprotected header carries crit (label 2), which RFC 9052 section 3.1 places in the protected header, "
+                "so no signature is checked")
+    both = labels[0] & labels[1]
+    if both:
+        return (f"the label {render_safe(min(both, key=repr)[1])} stands in both headers, which RFC 9052 section 3 "
+                "forbids, so no signature is checked")
+    return None
+
+
 def _alg_refusal(header: dict) -> str | None:
     """Why the supplied Ed25519 key does not check a signature under this protected header, or None when it does."""
     alg = _header_alg(header)
@@ -231,8 +261,8 @@ def _reference_usable(reference: bytes, scheme: str, alg: int) -> tuple:
 
 
 def _read_candidate(candidate: bytes):
-    """(tagged with 18, body_protected, the protected header map, payload or None for nil, signature), or None when it
-    is not a statement. An empty protected header is the empty map."""
+    """(tagged with 18, body_protected, the protected header map, the unprotected header map, payload or None for nil,
+    signature), or None when it is not a statement. An empty protected header is the empty map."""
     top = _read(candidate, "candidate")
     tagged = type(top) is Tag
     if tagged:
@@ -249,7 +279,7 @@ def _read_candidate(candidate: bytes):
     header = _read(protected, "protected header") if protected else {}
     if type(header) is not dict:
         return None
-    return tagged, protected, header, payload, signature
+    return tagged, protected, header, unprotected, payload, signature
 
 
 @_ein_stand(fehler=ValueError)
@@ -285,7 +315,7 @@ def match_statement(reference: bytes, candidate: bytes, *, scheme: str, alg: int
         reasons.append("the candidate is not a statement under the read check of Section 6")
         result["match"] = _NO_MATCH if usable else _INDETERMINATE
         return result
-    tagged, protected, header, payload, signature = read
+    tagged, protected, header, unprotected, payload, signature = read
     result["is_scitt"] = tagged
     if not tagged:
         reasons.append("the candidate carries no tag 18")
@@ -300,7 +330,8 @@ def match_statement(reference: bytes, candidate: bytes, *, scheme: str, alg: int
         result["digest"] = _digest(alg, covered).hex()
     if usable and covered is not None:
         result["match"] = _MATCH if bytes.fromhex(result["digest"]) == ref_digest else _NO_MATCH
-    refused = _alg_refusal(header) or _crit_refusal(header)
+    # THE TWO HEADERS (C700E-L3-04) after alg and crit, so that a header the two rules refuse keeps its reason
+    refused = _alg_refusal(header) or _crit_refusal(header) or _header_refusal(header, unprotected)
     if public_key is None:
         reasons.append("signature is not evaluated: no public key is supplied")
     elif refused is not None:
