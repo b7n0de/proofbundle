@@ -14,6 +14,14 @@ test (tests/test_the_residual_risk_record_names_a_changelog_entry_by_its_title.p
 
 LIMITS, said here. It reads release-source.json alone. A line number into another file (a release scope, a residual-risk
 record, docs/NON_CLAIMS.md) is not read, and neither is one written without a path before it.
+
+THE RULE WAS NARROWER THAN ITS CLASS (second delta reading of deep gate E for 7.0.0, cloud lens L3, finding
+C700ED2-L3-05). It found "lines N" only within forty characters after the path and with no dot between, so
+`src/proofbundle/renewal.py:901`, `tools/pb_verify_rs/src/main.rs:1106`, `src/proofbundle/renewal.py#L901-L960`, a
+line named after `renewal.verify_sequence` in the same clause, and "CHANGELOG.md, at its 43rd line" all passed. It now
+reads a line number right after the path (`:N`, `#LN`) and, within the clause, "line N", "lines N" and "Nth line";
+a dot inside a name (`renewal.verify_sequence`) does not end the clause, a dot before a space does. The cases below
+plant every form after every kind of path.
 """
 from __future__ import annotations
 
@@ -26,8 +34,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 SOURCE = REPO / "release_notes" / "release-source.json"
 
-#: A path into src/ or tools/, or CHANGELOG.md, followed within one clause by a line number.
-LINE_REF = re.compile(r"(?:\bsrc/|\btools/|\bCHANGELOG\.md)[\w./-]*[^;.]{0,40}?\blines?\s+\d")
+#: A path into src/ or tools/, or CHANGELOG.md, followed right away (`:N`, `#LN`) or within one clause by a line number
+#: ("line N", "lines N", "Nth line"). A dot inside a name does not end the clause; a dot before a space does.
+LINE_REF = re.compile(r"(?:\bsrc/|\btools/|\bCHANGELOG\.md)[\w./-]*(?:(?::|#L)\d"
+                      r"|(?:[^;.]|\.(?=\S)){0,120}?(?:\blines?\s+\d|\b\d+(?:st|nd|rd|th)\s+lines?\b))")
 
 
 def _strings(value, where):
@@ -65,6 +75,30 @@ def test_control_the_wording_of_dbad9a04_and_its_kin_is_refused(planted):
     source = _source()
     source["warum_diese_datei"] += " " + planted
     assert _problems(source)
+
+
+PATHS = ("src/proofbundle/renewal.py", "tools/pb_verify_rs/src/main.rs", "CHANGELOG.md")
+FORMS = ("{p}:901", "{p}#L901-L960", "{p}, in `renewal.verify_sequence` at lines 1235 to 1300", "{p}, at its 43rd line,",
+         "{p} line 7", "{p} (lines 1 to 9)", "{p}, where `budget.render_safe` and `budget.render_key_list` stand, line 77")
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("path", PATHS)
+def test_control_every_form_of_a_line_number_after_every_kind_of_path_is_refused(path, form):
+    source = _source()
+    source["warum_diese_datei"] += " It was read in " + form.format(p=path) + "."
+    assert _problems(source)
+
+
+@pytest.mark.parametrize("free", [
+    "read in src/proofbundle/renewal.py, in `renew_hashtree`, `_check_every_stamp` and `verify_sequence`.",
+    "CHANGELOG.md names the entry by its title. Two lines below it stands the next one.",
+    "tools/pb_verify_rs/src/main.rs; the issuer rule there takes 3 lines of input.",
+])
+def test_control_a_path_without_a_line_number_passes(free):
+    source = _source()
+    source["warum_diese_datei"] += " " + free
+    assert _problems(source) == []
 
 
 def test_control_a_copied_changelog_entry_keeps_its_own_wording():
