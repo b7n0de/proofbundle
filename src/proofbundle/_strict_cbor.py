@@ -296,7 +296,8 @@ class _Reader:
 
 def _grenze(wert) -> str:
     """A limit in a refusal, rendered bounded: a caller's limit of `-10**5000` raised ValueError out of the
-    message that names it (the public-surface generator, 2026-10-18). An ordinary int renders as `str()`."""
+    message that names it (the public-surface generator, 2026-10-18). An int of at most 8192 bits renders as
+    `str()`, within the bounds of `budget.render_safe` (second delta reading of deep gate E for 7.0.0, L6E2-02)."""
     from .budget import render_safe  # noqa: PLC0415 - local import avoids an import cycle
     return render_safe(wert, quote=False)
 

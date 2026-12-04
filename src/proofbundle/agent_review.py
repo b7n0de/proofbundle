@@ -2080,7 +2080,9 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         # The keys of `dig` are the caller's, not the package's (deep gate E for 7.0.0, finding L6-01): `sorted(dig)`
         # wrote them raw into the sentence, and a key 10**5000 raised CPython's ValueError, two keys of different types
         # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes
-        # `str(sorted(dig))` gave for text keys and raises for none.
+        # `str(sorted(dig))` gave for text keys within the bounds its docstring names (a key `repr()` writes in at
+        # most 256 characters), and raises for no key the reading at the call keeps; a key it does not keep is
+        # refused before this body (`canonical._ein_stand`, second delta reading, findings L6E2-02 and L6E2-07).
         if not dig:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_EMPTY",
