@@ -58,7 +58,9 @@ class _BoundedRepr(_reprlib.Repr):
         self._budget = budget
         self.maxlevel = 4
         self.maxdict = 8
-        self.maxlist = self.maxtuple = self.maxset = self.maxfrozenset = self.maxarray = 8
+        # Every container type the walk reads stops at 8 items, the deque included: reprlib leaves maxdeque at 6, and the
+        # sentences on the bounds of the walk name 8 (tenth delta reading of deep gate E for 7.0.0, finding L6E10-01).
+        self.maxlist = self.maxtuple = self.maxset = self.maxfrozenset = self.maxarray = self.maxdeque = 8
         self.maxstring = 256
         self.maxlong = 64
         self.maxother = 256

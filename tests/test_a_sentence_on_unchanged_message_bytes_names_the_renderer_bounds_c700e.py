@@ -627,6 +627,37 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
         finally:
             sys.set_int_max_str_digits(alt)
 
+    #: EVERY ITEM LIMIT OF THE WALK IS THE ONE THE SENTENCES NAME (tenth delta reading of deep gate E for 7.0.0, finding
+    #: L6E10-01). The sentences name 8 items of a container; reprlib keeps one limit per container type, and the deque kept
+    #: its default of 6. Read from reprlib itself, so a limit a later Python adds is held too: every attribute max* of a
+    #: `reprlib.Repr` but the depth and the three length limits.
+    def test_RED_every_item_limit_of_the_walk_is_the_one_the_sentences_name(self):
+        import reprlib
+        from proofbundle.budget import _BoundedRepr
+        laengen = {"maxlevel", "maxstring", "maxlong", "maxother"}
+        grenzen = sorted(a for a in dir(reprlib.Repr()) if a.startswith("max") and a not in laengen)
+        self.assertIn("maxdeque", grenzen)
+        walk = _BoundedRepr(None)
+        for a in grenzen:
+            with self.subTest(grenze=a):
+                self.assertEqual(getattr(walk, a), 8)
+        self.assertEqual(walk.maxlevel, 4)
+
+    def test_an_int_in_a_deque_is_named_within_8_items_and_left_out_past_them(self):
+        """Oracle: `str()` raises ValueError for the int under a limit of 640 digits (Python documentation, integer string
+        conversion length limitation); the position of the int in the deque is counted."""
+        alt = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(640)
+        try:
+            v = 10 ** 700
+            with self.assertRaises(ValueError):
+                str(v)
+            self.assertEqual(render_safe(collections.deque([0] * 7 + [v])), "<unrenderable deque>")
+            text = render_safe(collections.deque([0] * 8 + [v]))
+            self.assertTrue(text.startswith("deque([0, 0, 0, 0, 0, 0, 0, 0, ..."), text)
+        finally:
+            sys.set_int_max_str_digits(alt)
+
     def test_control_the_container_sentences_of_65049431_are_caught(self):
         for alt in ("    raises, and :func:`render_safe` names the value it was passed by its type, the outermost container when\n"
                     "    the int is held in one (seventh delta reading of deep gate E for 7.0.0, finding L6E7-01; eighth, L6E8-03).",
