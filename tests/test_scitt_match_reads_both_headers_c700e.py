@@ -31,6 +31,14 @@ The entry said every header value `scitt_ccf` refuses gives ``signature`` false,
 `scitt match` checked the signature and reported true. The entry and the docstring name the
 limit now, and the cases below hold it from both sides: `scitt match` checks the signature, and `scitt_ccf` answers
 ``malformed``. A change that closes the limit turns them red and has to change the two sentences with them.
+
+IV AND PARTIAL IV (second delta reading, findings L6E2-05 and C700ED2-L3-04, held by three of three jurors). RFC 9052
+section 3.1 types IV (label 5) and Partial IV (label 6) as byte strings. Neither reader checks that, and an IV of 7
+gave ``signature`` true where the docstring said a signature is checked only under headers RFC 9052 section 3 allows
+and the entry that both headers are read as sections 3 and 3.1 ask. The two sentences now say what is read (keys,
+crit, a label in both headers) and name the type of IV and Partial IV as a limit. The cases below hold the limit, and
+the repository's independent strict reader (tools/scitt_ccf_external/pr31_strict_reader) is the oracle that each form
+is not of the type RFC 9052 gives it.
 """
 from __future__ import annotations
 
@@ -118,6 +126,14 @@ LIMIT = [
     ("an indefinite array under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\x9f\x01\xff"),
 ]
 
+#: (id, protected, unprotected, label, value): IV or Partial IV that is no byte string (L6E2-05, C700ED2-L3-04)
+IV_LIMIT = [
+    ("protected IV 7", b"\xa2" + ALG + b"\x05\x07", b"\xa0", 5, 7),
+    ("protected Partial IV text", b"\xa2" + ALG + b"\x06\x61x", b"\xa0", 6, "x"),
+    ("unprotected IV 7", b"\xa1" + ALG, b"\xa1\x05\x07", 5, 7),
+    ("unprotected Partial IV null", b"\xa1" + ALG, b"\xa1\x06\xf6", 6, None),
+]
+
 #: (id, protected, unprotected): headers RFC 9052 allows, under which the signature is checked as before
 CONTROLS = [
     ("nothing unprotected", b"\xa1" + ALG, b"\xa0"),
@@ -174,6 +190,29 @@ def test_LIMIT_the_oracle_scitt_ccf_refuses_the_same_bytes_as_malformed(protecte
     assert scitt_ccf.verify_statement_signature(_candidate(protected, unprotected))[0] == "malformed"
 
 
+@pytest.mark.parametrize("protected, unprotected", [r[1:3] for r in IV_LIMIT], ids=[r[0] for r in IV_LIMIT])
+def test_LIMIT_an_iv_or_partial_iv_that_is_no_byte_string_does_not_stop_the_check(protected, unprotected):
+    res = _match(protected, unprotected)
+    assert (res["match"], res["signature"]) == ("MATCH", True), res["reasons"]
+
+
+def _pr31_reader():
+    pfad = REPO / "tools" / "scitt_ccf_external" / "pr31_strict_reader" / "reader.py"
+    if not pfad.is_file():
+        pytest.skip("NOT MEASURED: the independent reader under tools/ is not in this tree")
+    spec = importlib.util.spec_from_file_location("_pr31_strict_reader_iv", pfad)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_independent_reader_types_iv_and_partial_iv_as_byte_strings():
+    reader = _pr31_reader()
+    assert reader._header_type_ok(5, b"\0" * 12) and reader._header_type_ok(6, b"\x01")
+    for name, _p, _u, label, value in IV_LIMIT:
+        assert reader._header_type_ok(label, value) is False, name
+
+
 def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
     import proofbundle.scitt_statement_id as mod
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -182,6 +221,10 @@ def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
     assert "every other header value the statement rules of `scitt_ccf` refuse give `signature` false" in entry
     assert "every other header value `scitt_ccf` refuses for a Signed Statement" not in entry
     assert "`scitt_ccf` refuses three kinds" not in entry
+    assert "Both headers are read as RFC 9052 sections 3 and 3.1 ask," not in entry
+    for words in ("Both headers are read for their keys, for crit and for a label in both of them",
+                  "types as byte strings and forbids in the same header", "neither for their type nor as a pair"):
+        assert words in entry, words
     for words in ("a head that is not the shortest, an indefinite length, a float, undefined or any simple value but "
                   "false, true and null", "a tag the profile does not name", "not DER X.509", "form by form"):
         assert words in entry, words
@@ -189,7 +232,8 @@ def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
     assert "values that the statement rules of `scitt_ccf` accept" in doc
     for words in ("a head that is not the shortest, an indefinite length, a float, undefined and every simple value "
                   "but false, true and null", "is not DER X.509, as a byte string or as the first element of an array",
-                  "C700ED2-L3-01"):
+                  "C700ED2-L3-01", "headers whose keys and buckets RFC 9052 section 3 allows",
+                  "types IV (label 5) and Partial IV (label 6) as byte strings", "C700ED2-L3-04"):
         assert words in doc, words
 
 

@@ -59,13 +59,14 @@ the reason unless crit is a non-empty array whose every label is a label of the 
 processes, and it processes alg (label 1) alone: RFC 9052 section 3.1 asks a recipient to refuse a message that lists a
 label it does not understand, as `scitt_ccf` does (ADR 0009, Decision 7).
 
-THE TWO HEADERS (7.0.0, deep gate E, finding C700E-L3-04). A signature is also checked only under headers that RFC 9052
-section 3 allows: every key of the protected and of the unprotected header is a label, an integer or a text string; no
-label stands in both; and crit stands in the protected header alone (section 3.1). Otherwise ``signature`` is False with
-the reason. `scitt_ccf` reads both headers so: a label in both buckets is malformed there, crit in the unprotected
-header is outside the profile, and a key of another type does not pass its reader. This reader reported ``signature``
-true for crit [99] in the unprotected header, for alg in both headers, and for a protected key 2.0 with the value [99].
-The unprotected header still names no algorithm; it is read for these three rules alone. The other axes are unchanged.
+THE TWO HEADERS (7.0.0, deep gate E, finding C700E-L3-04). A signature is also checked only under headers whose keys and
+buckets RFC 9052 section 3 allows: every key of the protected and of the unprotected header is a label, an integer or a
+text string; no label stands in both; and crit stands in the protected header alone (section 3.1). Otherwise
+``signature`` is False with the reason. `scitt_ccf` reads both headers so: a label in both buckets is malformed there,
+crit in the unprotected header is outside the profile, and a key of another type does not pass its reader. This reader
+reported ``signature`` true for crit [99] in the unprotected header, for alg in both headers, and for a protected key
+2.0 with the value [99]. The unprotected header still names no algorithm; it is read for these three rules alone. The
+other axes are unchanged.
 
 THE HEADER VALUES (delta reading of deep gate E for 7.0.0, finding L3D-01). A signature is checked only under header
 values that the statement rules of `scitt_ccf` accept, and they are read by those rules, `scitt_ccf._STATEMENT_RULES`,
@@ -74,7 +75,9 @@ COSE_X509, the labels 258 to 260 of RFC 9995 of their types, and the CWT issuer 
 reader reported ``signature`` true for a kid of text or an integer, in either header, and for a content type of -1 or of
 a byte string, where `scitt_ccf` answers ``malformed`` for the same bytes. The rules run after the three of THE TWO
 HEADERS, which make every key a label, so a rule finds a label only under that label. LIMIT, said here: RFC 9052
-section 3.1 also forbids IV (label 5) and Partial IV (label 6) in the same header, and neither reader refuses that yet.
+section 3.1 also types IV (label 5) and Partial IV (label 6) as byte strings and forbids the two in the same header,
+and neither reader checks the type or the pair yet, so an IV of 7 does not keep a signature from being checked (second
+delta reading of deep gate E for 7.0.0, findings L6E2-05 and C700ED2-L3-04).
 LIMIT, said here as well (second delta reading of deep gate E for 7.0.0, findings L6E2-04, C700ED2-L2-01 and
 C700ED2-L3-01): `scitt_ccf` refuses more than its statement rules. Its CBOR reader (`_cbor_prescan`) reads a statement
 only in the CBOR of its profile, so it refuses a head that is not the shortest, an indefinite length, a float,
