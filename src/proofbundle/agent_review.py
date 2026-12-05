@@ -1392,8 +1392,9 @@ def render_disclosure_block(predicate: dict, *, receipt_digest: str | None = Non
     # and `coverage.status` raised the same way; a value that is no string is unreadable there and read
     # as absent, as an `assurance` that is no string already is. `findingsTotal` of `true` is no count
     # either. A valid predicate renders the bytes it rendered before (`_RENDER_PINS`) where each count is a plain int
-    # within the bounds of the contract of `budget.render_safe` (up to 8192 bits); a larger count, valid as well, is
-    # written as a bounded text (fourth delta reading of deep gate E for 7.0.0, finding L6E4-06).
+    # within the bounds of the contract of `budget.render_safe` (up to 8192 bits, wherever the interpreter can write it
+    # in decimal); any other count, valid as well, is written as a bounded text (fourth delta reading of deep gate E for
+    # 7.0.0, finding L6E4-06; fifth, finding C700ED5-L1-03, for the condition of the interpreter).
     authoring = ", ".join(sorted({str(a.get("assertedBy")) for a in as_list(dec.get("authoring"))
                                   if isinstance(a, dict) and isinstance(a.get("assertedBy"), str)})
                           ) or "not stated"

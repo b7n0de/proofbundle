@@ -370,9 +370,16 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
             for umgebung in self._stellen_in(pfad.read_text(encoding="utf-8")):
                 yield pfad.name, umgebung
 
-    @staticmethod
-    def _nennt_vertrag(umgebung):
-        return "plain" in umgebung.lower() and ("bounds" in umgebung or "at most" in umgebung)
+    #: The bound of an int on its own, in bits. A promise that names it names the condition the contract sets beside it
+    #: (fifth delta reading of deep gate E for 7.0.0, findings L6E5-03 and C700ED5-L1-03: `trust_pack._zahl_text` and a
+    #: comment in `agent_review.py` promised digits up to 8192 bits and a bounded text past them, and under a limit the
+    #: host lowered to 640 digits an int of 2326 bits was neither).
+    BITS = re.compile(r"8,?192 bits")
+
+    @classmethod
+    def _nennt_vertrag(cls, umgebung):
+        return ("plain" in umgebung.lower() and ("bounds" in umgebung or "at most" in umgebung)
+                and (cls.BITS.search(umgebung) is None or "can write it in decimal" in umgebung))
 
     def test_each_promise_names_the_plain_value_and_the_bounds(self):
         stellen = list(self._stellen())
@@ -391,7 +398,10 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
                     "    # here. `render_text` writes an int of up to 8192 bits in decimal\n    # as `str()` did, and a larger one",
                     "            # (quote=False keeps 'hashalg:sha256' byte-identical\n            # for every real id)",
                     "    # either. A valid predicate renders the bytes it rendered before (`_RENDER_PINS`).",
-                    "    \"\"\"A relying party's number for a message: an exact int as its digits, any other value by its type only,"):
+                    "    \"\"\"A relying party's number for a message: an exact int as its digits, any other value by its type only,",
+                    # the wording of 0fe07e96 (L6E5-03, C700ED5-L1-03): the bound in bits without the condition of the interpreter
+                    "    \"\"\"A relying party's number for a message: an exact int as its digits where it is a plain value within the bounds\n"
+                    "    of the contract of `budget.render_safe` (up to 8192 bits), a larger one as a bounded text, any other value by its"):
             with self.subTest(alt=alt[-40:]):
                 stellen = list(self._stellen_in(alt))
                 self.assertEqual(len(stellen), 1, alt)

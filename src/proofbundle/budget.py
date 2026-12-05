@@ -191,9 +191,11 @@ def render_key_list(keys) -> str:
     and ``repr()`` writes each in at most 256 characters, quotes included, the result is the text
     ``str(sorted(keys))`` gives (``['sha512']``), so a message that named its keys that way keeps its
     bytes; a key of a subclass of ``str`` is no plain text. For any other keys the result is a list
-    literal, each key written by :func:`render_safe` and so bounded, sorted as written, so keys of incomparable
-    types or a key that cannot be written in decimal do not raise; the order and the form of that list
-    are not part of the contract. The length of the list is not bounded: it grows with the number of keys,
+    literal, each key written by :func:`render_safe` and so bounded, so keys of incomparable types or a key
+    that cannot be written in decimal do not raise; the order and the form of that list are not part of the
+    contract, and this docstring does not describe them (fifth delta reading of deep gate E for 7.0.0,
+    findings L6E5-04 and C700ED5-L1-04: it gave the order of the written keys, and plain texts past 256
+    characters are sorted as they are). The length of the list is not bounded: it grows with the number of keys,
     for plain texts as for any other keys (fourth delta reading of deep gate E for 7.0.0, finding
     C700ED4-L1-03). A mapping the reading at the call cannot take as one state refuses the
     call before this body runs, with ``_StandUnkopierbar``, a ``ProofBundleError``

@@ -51,6 +51,8 @@ def test_each_key_is_bounded_and_the_list_grows_with_their_number():
     doc = " ".join(_b.render_key_list.__doc__.split())
     assert "each key bounded" in doc and "The length of the list is not bounded" in doc
     assert "is a bounded list literal" not in doc
+    # fifth delta reading (L6E5-04, C700ED5-L1-04): the order is outside the contract, and no sentence describes it any more
+    assert "sorted as written" not in doc and "this docstring does not describe them" in doc
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "for any other keys a bounded list" not in changelog
     assert "whose length grows with the number of keys" in changelog

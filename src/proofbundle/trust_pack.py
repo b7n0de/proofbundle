@@ -100,9 +100,10 @@ def _is_digest(obj: Any) -> TypeGuard[dict]:
 
 def _zahl_text(v: Any) -> str:
     """A relying party's number for a message: an exact int as its digits where it is a plain value within the bounds
-    of the contract of `budget.render_safe` (up to 8192 bits), a larger one as a bounded text, any other value by its
-    type only, so rendering it runs none of the caller's methods (deep gate 6.2.0 at 2348f0a7, the number axis; fourth
-    delta reading of deep gate E for 7.0.0, finding L6E4-06, for the bound).
+    of the contract of `budget.render_safe` (up to 8192 bits, wherever the interpreter can write it in decimal), any
+    other exact int as a bounded text, any other value by its type only, so rendering it runs none of the caller's
+    methods (deep gate 6.2.0 at 2348f0a7, the number axis; fourth delta reading of deep gate E for 7.0.0, finding
+    L6E4-06, for the bound; fifth, findings L6E5-03 and C700ED5-L1-03, for the condition of the interpreter).
 
     The digits are bounded: `int.__repr__` raised ValueError for an int past the int->str cap
     (CVE-2020-10735), so `verify_trust_pack` with `prev_version` or `prev_root_threshold` = `10**5000`
