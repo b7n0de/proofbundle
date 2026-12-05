@@ -71,7 +71,10 @@ REPO = Path(__file__).resolve().parents[1]
 SOURCE = REPO / "release_notes" / "release-source.json"
 
 #: A path: under one of the directories of the repository, CHANGELOG.md, or a name with one of the suffixes the
-#: docstring lists. A path never ends on a dot, so the full stop after it still ends the sentence.
+#: docstring lists. A path never ends on a dot, so the full stop after it ends the sentence where the docstring says one
+#: ends; a path that itself ends on i.e, e.g or cf after a character that is no word character (docs/cf, tools/i.e,
+#: examples/e.g) is the exception: SENTENCE_END reads those letters before the stop, the path included, so the
+#: sentence runs on (ninth delta reading of deep gate E for 7.0.0, finding C700ED9-L3-04).
 PATH = re.compile(r"\b(?:src|tools|docs|tests|scripts|release_notes|conformance|examples)/(?:[\w./-]*[\w/-])?"
                   r"|\bCHANGELOG\.md\b|\b[\w-]+\.(?:py|rs|md|json|toml|ya?ml|txt|sh|rst|cfg|ini|xml|html|csv)\b")
 #: The end of a sentence: a full stop, a question or an exclamation mark followed by white space and then an ASCII capital,
@@ -368,6 +371,30 @@ def test_RED_the_character_between_a_name_and_a_glued_mark_decides_as_the_docstr
     for words in ('"renewal.py_Line 901"', '"CHANGELOG.md_Line 43"', "such as \u00bd", "the word characters of Python's re",
                   "any other character ends the path"):
         assert words in doc, words
+
+
+#: Ninth delta reading of deep gate E for 7.0.0, finding C700ED9-L3-04: a path that itself ends on i.e, e.g or cf.
+ABKUERZUNGEN = ("i.e", "e.g", "cf")
+
+
+def test_RED_a_path_that_ends_on_an_abbreviation_runs_its_sentence_on_and_the_comment_names_it():
+    """C700ED9-L3-04, by a generator over the three abbreviations and three characters before them, under docs/: the stop
+    after such a path does not end its sentence, so a line mark in the next sentence refuses the field; the same path
+    with other last letters ends it and passes. The oracle is the docstring's sentence end, written out in the text: one
+    space and the ASCII capital L after the stop. The comment over PATH names the exception with its examples."""
+    checked = 0
+    for vor in "/.-":
+        for kurz in ABKUERZUNGEN + ("cg",):
+            source = _source()
+            source["warum_diese_datei"] += f" It was read in docs/x{vor}{kurz}. Line 4 of the release notes says why."
+            assert bool(_problems(source)) is (kurz in ABKUERZUNGEN), (vor, kurz)
+            checked += 1
+    assert checked == 3 * 4
+    quelle = Path(__file__).read_text(encoding="utf-8")
+    kommentar = " ".join(z[2:].strip() for z in quelle.splitlines() if z.startswith("#:"))
+    for words in ("(docs/cf, tools/i.e, examples/e.g)", "the path included, so the sentence runs on"):
+        assert words in kommentar, words
+    assert "so the full stop after it still ends the sentence." not in kommentar
 
 
 def test_control_a_copied_changelog_entry_keeps_its_own_wording():
