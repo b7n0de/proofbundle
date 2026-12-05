@@ -27,8 +27,10 @@ or exclamation mark right after i.e, e.g or cf written so, in lower case and wit
 that rest refuse the field: the word line, lines or ll as a word of its own, in any case as the re module folds case
 (so the dotless ı and the dotted capital İ count as i, and the long ſ as s), with or without a dot after it, and an
 apostrophe bounds a word, so the ll of "we'll" counts; an L
-directly followed by a number; and a colon or # with a number right after the path or right after the backtick that
-closes it (fourth delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed).
+directly followed by a number; and a colon or # with a number right after the path or right after the backticks that
+close it, one or more, as CommonMark closes a code span with a backtick string of the length that opened it (fourth
+delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed; ninth, finding C700ED9-L3-02:
+"``src/proofbundle/renewal.py``:901" passed).
 
 THE FOURTH DELTA READING of deep gate E for 7.0.0 found the rule short of its own sentences (findings L6E4-07 and
 L6E4-08): the sentence ended at "i.e." before a capital, so "i.e. Line 901" passed, and the suffix list had no .txt or
@@ -83,8 +85,9 @@ PATH = re.compile(r"\b(?:src|tools|docs|tests|scripts|release_notes|conformance|
 #: or a capital (L6E6-04).
 SENTENCE_END = re.compile(r"(?<!\bi\.e)(?<!\be\.g)(?<!\bcf)[.!?](?=\s+[A-Z(`\[]|\s*$)")
 #: A mark of a line in the rest of the sentence after a path: the word line, lines or ll in any case, with or without a
-#: dot, also after an apostrophe (L6E6-03), L with a number, or a colon or # with a number right after the path.
-LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^`?[:#]L?\d", re.IGNORECASE)
+#: dot, also after an apostrophe (L6E6-03), L with a number, or a colon or # with a number right after the path or right
+#: after the backticks that close it, one or more (C700ED9-L3-02).
+LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^`*[:#]L?\d", re.IGNORECASE)
 
 
 def _line_references(text: str) -> list:
@@ -163,7 +166,9 @@ PAST_THE_OLD_RULE = ("It was read in src/proofbundle/renewal.py, i.e. Line 901."
                      "It was read in audit_artifacts/661/pre_tag_audit_output_v6.6.1.txt, line 40.",
                      "It was read in .clusterfuzzlite/build.sh, line 40.",
                      # C700ED4-L3-04: the colon right after the backtick that closes the path
-                     "It was read in `src/proofbundle/renewal.py`:901.", "It was read in `CHANGELOG.md`:43.")
+                     "It was read in `src/proofbundle/renewal.py`:901.", "It was read in `CHANGELOG.md`:43.",
+                     # C700ED9-L3-02: the colon right after a closing backtick string of two
+                     "It was read in ``src/proofbundle/renewal.py``:901.", "It was read in ``CHANGELOG.md``:43.")
 
 
 @pytest.mark.parametrize("planted", PAST_THE_OLD_RULE)
@@ -285,17 +290,18 @@ def _cases(word):
 @pytest.mark.parametrize("path", PATHS)
 def test_every_mark_the_docstring_names_is_read_in_every_case_and_place(path):
     """The other direction of the narrowed promise, by a generator: the words line, lines and ll. in every case, an L with a
-    number in either case, and a colon or # after the path or after its closing backtick, each refuses the field."""
+    number in either case, and a colon or # after the path or after its closing backticks, one or two, each refuses the
+    field."""
     planted = [f"It was read in {path}, {w} 901." for word in ("line", "lines", "ll.") for w in _cases(word)]
     planted += [f"It was read in {path} {w}901." for w in ("L", "l")]
-    planted += [f"It was read in {q}{path}{q}{m}901." for q in ("", "`") for m in (":", "#", "#L", ":L")]
+    planted += [f"It was read in {q}{path}{q}{m}901." for q in ("", "`", "``") for m in (":", "#", "#L", ":L")]
     missed = []
     for text in planted:
         source = _source()
         source["warum_diese_datei"] += " " + text
         if not _problems(source):
             missed.append(text)
-    assert len(planted) == 16 + 32 + 4 + 2 + 8 and missed == [], missed
+    assert len(planted) == 16 + 32 + 4 + 2 + 12 and missed == [], missed
 
 
 @pytest.mark.parametrize("free", [
