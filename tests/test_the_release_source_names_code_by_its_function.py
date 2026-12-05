@@ -17,15 +17,24 @@ C700ED3-L3-04). The second delta reading had widened a list of forms ("line N", 
 and the third found six more past it: "Lines" with a capital, "line no. 43", "L43", "ll. 1100-1110", a number in
 words, "i.e. line 901" and a reference more than 120 characters after the path. A rule that lists the forms of a line
 number is one form short each time. So the rule no longer lists forms. It finds every path (under src/, tools/,
-docs/, tests/, scripts/, release_notes/, conformance/ or examples/, CHANGELOG.md, and any name with the suffix of a
-source file or document) and reads the rest of its sentence, other paths in it skipped. A sentence ends at a full
-stop, a question or an exclamation mark that stands before a capital, a parenthesis, a backtick, a bracket or the
-end; a dot inside a name or in "i.e." does not end it. Any mark of a line in that rest refuses the field: the words
-line, lines or ll. in any case, an L with a number, or a colon or # with a number right after the path.
+docs/, tests/, scripts/, release_notes/, conformance/ or examples/, CHANGELOG.md, and any name with one of the suffixes
+.py, .rs, .md, .json, .toml, .yaml, .yml, .txt, .sh, .rst, .cfg, .ini, .xml, .html or .csv) and reads the rest of its
+sentence, other paths in it skipped. A sentence ends at a full stop, a question or an exclamation mark that stands
+before a capital, a parenthesis, a backtick, a bracket or the end; a dot inside a name, or the dot that closes i.e.,
+e.g. or cf., does not end it. Any mark of a line in that rest refuses the field: the words line, lines or ll. in any
+case, an L with a number, or a colon or # with a number right after the path or after the backtick that closes it
+(fourth delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed).
+
+THE FOURTH DELTA READING of deep gate E for 7.0.0 found the rule short of its own sentences (findings L6E4-07 and
+L6E4-08): the sentence ended at "i.e." before a capital, so "i.e. Line 901" passed, and the suffix list had no .txt or
+.sh, so an Internet-Draft in text form and a shell script of this tree passed with "line 40" after them.
 
 LIMITS, said here. It reads release-source.json alone, every field but `abschnitte`. A number without a mark of a line
-is not read as one, so "holds 39 cases" and "than for 6.6.1" after a path pass; and a line named before the path in
-its sentence, or with no path in the sentence, is not read either.
+is not read as one, so "holds 39 cases" and "than for 6.6.1" after a path pass; a line named before the path in its
+sentence, or with no path in the sentence, is not read either; a name with another suffix than those above, outside
+the directories above, is not read as a path (MANIFEST.in, formal/z381_pruefentscheidung/Cargo.lock); and the dot
+of any abbreviation but i.e., e.g. and cf. before a capital ends the sentence, so a mark after it is not read
+("at approx. L901"; fourth delta reading, findings C700ED4-L3-04 and -05).
 """
 from __future__ import annotations
 
@@ -38,16 +47,17 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 SOURCE = REPO / "release_notes" / "release-source.json"
 
-#: A path: under one of the directories of the repository, CHANGELOG.md, or a name with the suffix of a source file or
-#: document. A path never ends on a dot, so the full stop after it still ends the sentence.
+#: A path: under one of the directories of the repository, CHANGELOG.md, or a name with one of the suffixes the
+#: docstring lists. A path never ends on a dot, so the full stop after it still ends the sentence.
 PATH = re.compile(r"\b(?:src|tools|docs|tests|scripts|release_notes|conformance|examples)/(?:[\w./-]*[\w/-])?"
-                  r"|\bCHANGELOG\.md\b|\b[\w-]+\.(?:py|rs|md|json|toml|ya?ml)\b")
+                  r"|\bCHANGELOG\.md\b|\b[\w-]+\.(?:py|rs|md|json|toml|ya?ml|txt|sh|rst|cfg|ini|xml|html|csv)\b")
 #: The end of a sentence: a full stop, a question or an exclamation mark before a capital, a parenthesis, a backtick, a
-#: bracket or the end. A dot inside a name (`renewal.verify_sequence`, `x.py`) or in "i.e." is no end.
-SENTENCE_END = re.compile(r"[.!?](?=\s+[A-Z(`\[]|\s*$)")
+#: bracket or the end. A dot inside a name (`renewal.verify_sequence`, `x.py`) is no end, nor the dot that closes i.e.,
+#: e.g. or cf. (L6E4-07).
+SENTENCE_END = re.compile(r"(?<!\bi\.e)(?<!\be\.g)(?<!\bcf)[.!?](?=\s+[A-Z(`\[]|\s*$)")
 #: A mark of a line in the rest of the sentence after a path: line, lines or ll. in any case, L with a number, or a
 #: colon or # with a number right after the path.
-LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^[:#]L?\d", re.IGNORECASE)
+LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^`?[:#]L?\d", re.IGNORECASE)
 
 
 def _line_references(text: str) -> list:
@@ -116,6 +126,39 @@ def test_control_every_form_of_a_line_number_after_every_kind_of_path_is_refused
     source = _source()
     source["warum_diese_datei"] += " It was read in " + form.format(p=path) + "."
     assert _problems(source)
+
+
+#: Fourth delta reading of deep gate E for 7.0.0: a line mark after an abbreviation before a capital (L6E4-07), and after
+#: a path with a suffix the list did not hold (L6E4-08), each with the forms the finding measured.
+PAST_THE_OLD_RULE = ("It was read in src/proofbundle/renewal.py, i.e. Line 901.", "It was read in src/proofbundle/renewal.py, i.e. L901.",
+                     "It was read in tools/pb_verify_rs/src/main.rs, cf. Lines 1100 to 1110.", "It was read in CHANGELOG.md, e.g. Line 43.",
+                     "It was read in interop/scitt-statement-identification-04/draft-gruszka-scitt-statement-identification-04.txt, line 40.",
+                     "It was read in audit_artifacts/661/pre_tag_audit_output_v6.6.1.txt, line 40.",
+                     "It was read in .clusterfuzzlite/build.sh, line 40.",
+                     # C700ED4-L3-04: the colon right after the backtick that closes the path
+                     "It was read in `src/proofbundle/renewal.py`:901.", "It was read in `CHANGELOG.md`:43.")
+
+
+@pytest.mark.parametrize("planted", PAST_THE_OLD_RULE)
+def test_RED_a_line_mark_after_an_abbreviation_or_a_further_suffix_is_refused(planted):
+    source = _source()
+    source["warum_diese_datei"] += " " + planted
+    assert _problems(source)
+
+
+#: The limits the docstring names for C700ED4-L3-04 and -05, each with the text that passes (it holds the limit, not a
+#: promise): the docstring names each of them in these words.
+NAMED_LIMITS = ("It was read in MANIFEST.in, line 12.", "It was read in formal/z381_pruefentscheidung/Cargo.lock, line 12.",
+                "It was read in src/proofbundle/renewal.py at approx. L901.")
+
+
+@pytest.mark.parametrize("named", NAMED_LIMITS)
+def test_a_named_limit_passes_and_the_docstring_names_it(named):
+    source = _source()
+    source["warum_diese_datei"] += " " + named
+    assert not _problems(source)
+    doc = " ".join(__doc__.split())
+    assert ("approx. L901" if "approx." in named else named.split()[4].rstrip(",")) in doc
 
 
 @pytest.mark.parametrize("free", [
