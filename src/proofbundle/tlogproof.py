@@ -91,7 +91,9 @@ def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_check
     """Serialize a tlog-proof. ``signed_checkpoint`` is a complete signed note (log signature,
     optionally cosignatures) included verbatim; it must end with a newline. The note is framed as its
     verifier frames it, without the verifier's budget on signature lines (see the module docstring), and
-    ``extra`` of ``None`` or ``b""`` writes no extra line.
+    ``extra`` of ``None`` or ``b""`` writes no extra line. An index below 0 or past 2**64 - 1 and a hash
+    of another length than 32 bytes are refused, as the parser of this library reads neither; these are
+    not all its refusals (eighth delta reading of deep gate E for 7.0.0, finding L6E8-01).
 
     Every argument is read once (lens run 8 at fddc00f4, the sweep of finding B): the index as an exact
     `int` (it was compared through the caller's `__lt__` and written through `__format__`), the note as
@@ -230,7 +232,8 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
     roots are compared as the bytes they decode to, not as texts. Each step of the inclusion proof
     must also be the 32 bytes of one SHA-256 hash, as the format writes one per line; `verify_bundle`
     takes a step of another length, so a bundle it verifies with such a step is refused here (sixth
-    delta reading, finding C700ED6-L1-01). Every refusal is a
+    delta reading, finding C700ED6-L1-01). A `leaf_index` below 0 or past 2**64 - 1 is refused, as the
+    index line of the format is a uint64 (finding L6E8-01). Every refusal is a
     `ProofBundleError`. The builder does not verify the bundle: its signature, its other fields and
     whether the inclusion proof binds the payload are left to `verify_bundle`."""
     from ._plain_value import plain_json  # noqa: PLC0415

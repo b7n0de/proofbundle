@@ -14,7 +14,10 @@ directions where it has two:
   verifier does not read the note, when the note's tree size is not the bundle's `tree_size`, when the bundle's root is
   not canonical standard base64 or not the note's root as bytes, or when a step of the inclusion proof is not 32 bytes
   (sixth delta reading, finding C700ED6-L1-01: `verify_bundle` takes a step of another length, the builder does not);
-  over the four spellings of one root measured here, a pair builds exactly when the bundle's root is canonical;
+  these are not all its refusals, and two more are measured here: a root that is not 32 bytes, which the verifier of
+  the note reads, and a `leaf_index` below 0 or past 2**64 - 1, which the index line of the format cannot carry (eighth
+  delta reading, finding L6E8-01); over the four spellings of one root measured here, a pair builds exactly when the
+  bundle's root is canonical;
 - the builder does not verify the bundle, so a proof it builds verifies only where the inclusion proof binds the payload
   at the bundle's `leaf_index`: a `leaf_index` equal to `tree_size` builds a proof that does not verify (seventh delta
   reading, finding L6E7-03, named rather than changed);
@@ -238,6 +241,52 @@ class TheBuilderReadsTheBundleByTheRulesOfItsVerifier(unittest.TestCase):
         self.assertIn("when the note's tree size is not the bundle's `tree_size`", eigen)
         self.assertIn("a `leaf_index` equal to `tree_size` builds a proof that does not verify", eigen)
         self.assertNotIn("what is built verifies", eigen)
+
+    def test_RED_the_refusals_named_are_not_all_and_two_more_are_measured(self):
+        """L6E8-01: the first rule above named the builder's refusals as if they were all of them. The builder also refuses a
+        root that is not 32 bytes, which the verifier of the note reads, and a `leaf_index` below 0 or past 2**64 - 1, which
+        the index line of the format cannot carry. Oracles: `verify_checkpoint` reads the note with a root of 31 bytes (the
+        verifier, not the builder); RFC 4648 section 3.5 for the canonical spelling; C2SP tlog-proof writes the index as a
+        uint64. The docstrings that state the rules of the producers name both refusals."""
+        key, pub, _payload, bundle = _setup()
+        vkey = cp.vkey(ORIGIN, pub)
+        size = bundle["merkle"]["tree_size"]
+        r31 = base64.b64encode(b"\x01" * 31).decode()
+        n31 = _signed_note(key, pub, size, r31)
+        self.assertTrue(cp.verify_checkpoint(n31, vkey)["ok"], "oracle: the verifier reads a note with a root of 31 bytes")
+        self.assertTrue(_oracle_canonical(r31), "oracle: the bundle's root of 31 bytes is canonical")
+        with self.assertRaises(ProofBundleError):
+            tlog_proof_for_bundle(_with(bundle, "root_b64", r31), n31)
+        note = cp.sign_checkpoint(ORIGIN, size, base64.b64decode(bundle["merkle"]["root_b64"]), key, ORIGIN)
+        for index in (-1, 2 ** 64):
+            with self.subTest(leaf_index=index), self.assertRaises(ProofBundleError):
+                tlog_proof_for_bundle(_with(bundle, "leaf_index", index), note)
+        for index in (0, 2 ** 64 - 1):     # control: an index inside the bounds builds
+            with self.subTest(leaf_index=index):
+                self.assertIsInstance(tlog_proof_for_bundle(_with(bundle, "leaf_index", index), note), str)
+        eigen = " ".join(ast.get_docstring(ast.parse(Path(__file__).read_text(encoding="utf-8"))).split())
+        for words in ("these are not all its refusals", "a root that is not 32 bytes", "a `leaf_index` below 0 or past 2**64 - 1"):
+            with self.subTest(words=words):
+                self.assertIn(words, eigen)
+        for name, doc in (("format_tlog_proof", tlogproof.format_tlog_proof.__doc__),
+                          ("tlog_proof_for_bundle", tlogproof.tlog_proof_for_bundle.__doc__)):
+            with self.subTest(docstring=name):
+                self.assertIn("below 0 or past 2**64 - 1", " ".join(doc.split()))
+                self.assertIn("32 bytes", " ".join(doc.split()))
+
+    def test_RED_the_changelog_names_what_a_built_proof_does_not_promise(self):
+        """L6E8-02: the 7.0.0 entry on the readers of a checkpoint note names the rules of the builder; it names now that the
+        builder does not verify the bundle, so a `leaf_index` equal to `tree_size` builds a proof that does not verify. The
+        notes are rendered from this entry, so they say it too."""
+        text = (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+        start = text.index("\n## [7.0.0]")
+        section = text[start:text.index("\n## [", start + 1)]
+        entry = next(z for z in section.splitlines()
+                     if z.startswith("- **Every reader of a checkpoint note reads its size line by one rule.**"))
+        for words in ("The builder does not verify the bundle", "a `leaf_index` equal to `tree_size` builds a proof that does not verify",
+                      "one below 0 or past 2**64 - 1 is refused"):
+            with self.subTest(words=words):
+                self.assertIn(words, entry)
 
     def test_control_the_bundle_as_emitted_builds_and_verifies(self):
         key, pub, payload, bundle = _setup()
