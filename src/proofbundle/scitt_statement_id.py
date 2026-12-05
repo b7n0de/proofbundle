@@ -88,7 +88,11 @@ C700ED2-L3-01): `scitt_ccf` refuses more than its statement rules, and this sent
 (`_cbor_prescan`) reads a statement only in the CBOR of its own profile, with limits on size and nesting, and its key
 selection checks the end-entity certificate of a protected x5chain. This reader reads by Section 6 of the draft, which
 accepts every valid CBOR data item (THE READ CHECK above), so valid CBOR that `scitt_ccf` refuses before its statement
-rules does not keep a signature from being checked here, where `scitt_ccf` answers ``malformed`` for the same bytes.
+rules, where `scitt_ccf` answers ``malformed``, is judged here by the rules of this reader alone, and that refusal
+decides nothing: a value one of the statement rules refuses as this reader reads it leaves no signature checked (a kid
+that is a float or undefined, CWT claims whose key is true or 1.0), a value no rule refuses does not keep a signature
+from being checked, and a form the strict reader does not represent gives no verdict (NO VERDICT above; fifth delta
+reading of deep gate E for 7.0.0, findings L6E5-08 and C700ED5-L2-01: this sentence promised the check for all three).
 The two statements of this limit before named the refused forms one by one and were four short each time (third delta
 reading, findings L6E3-05 and C700ED3-L2-01: a key that is neither an integer nor a text string inside a value, a
 nesting deeper than 16, a statement over 65536 bytes, and tag 1 around a text). The test holds the limit for every

@@ -27,9 +27,17 @@ THE LIMIT (second delta reading of deep gate E for 7.0.0, findings L6E2-04, C700
 `scitt_ccf` refuses headers before its statement rules run: its CBOR reader reads only the CBOR of its own profile, and
 its key selection checks the certificate of a protected x5chain. The entry said every header value `scitt_ccf` refuses
 gives ``signature`` false, and for such forms `scitt match` checked the signature and reported true. The entry and the
-docstring name the limit now, and the cases below hold it from both sides: `scitt match` checks the signature, and
-`scitt_ccf` answers ``malformed``. A change that closes the limit turns them red and has to change the two sentences
-with them.
+docstring name the limit now, and the cases below hold it from both sides for a value no statement rule refuses:
+`scitt match` checks the signature, and `scitt_ccf` answers ``malformed``. A change that closes the limit turns them red
+and has to change the two sentences with them.
+
+THE LIMIT, NARROWED (fifth delta reading of deep gate E for 7.0.0, findings L6E5-08 and C700ED5-L2-01). The two sentences
+still promised the check for all valid CBOR that `scitt_ccf` refuses before its statement rules. Where a statement rule
+refuses a value as this reader reads it, the rule refuses and no signature is checked: seven forms were measured, a kid
+that is a float, a tag 24 or undefined, a content type that is a float, an x5chain under tag 24, and CWT claims whose key
+is true or 1.0. The sentences now say that the rules of this reader decide, and the cases below hold the three outcomes:
+a rule refuses (RULE_REFUSES, each form valid CBOR by cbor2 and malformed for `scitt_ccf` where the extra is installed),
+no rule refuses (LIMIT), and no verdict (NO_VERDICT).
 
 THE LIMIT AS A CLASS (third delta reading, findings L6E3-05 and C700ED3-L2-01). The two sentences of the limit had
 listed the refused forms, and each reading found forms the list left out. The sentences no longer list forms, and
@@ -144,6 +152,20 @@ LIMIT = [
      b"\xa0"),
 ]
 
+F15 = b"\xfb" + struct.pack(">d", 1.5)
+F10 = b"\xfb" + struct.pack(">d", 1.0)
+#: (id, protected, unprotected): valid CBOR that `scitt_ccf` refuses before its statement rules, under a label a statement
+#: rule reads, so the rule refuses it as `scitt match` reads it and no signature is checked (L6E5-08, C700ED5-L2-01)
+RULE_REFUSES = [
+    ("kid a float 1.5, unprotected", b"\xa1" + ALG, b"\xa1\x04" + F15),
+    ("kid tag 24 around a byte string, unprotected", b"\xa1" + ALG, b"\xa1\x04\xd8\x18\x41k"),
+    ("kid undefined, protected", b"\xa2" + ALG + b"\x04\xf7", b"\xa0"),
+    ("content type a float 1.5, protected", b"\xa2" + ALG + b"\x03" + F15, b"\xa0"),
+    ("x5chain tag 24 around a byte string, protected", b"\xa2" + ALG + b"\x18\x21\xd8\x18\x41k", b"\xa0"),
+    ("CWT claims with the key 1.0, protected", b"\xa2" + ALG + b"\x0f\xa1" + F10 + b"\x05", b"\xa0"),
+    ("CWT claims with the key true, protected", b"\xa2" + ALG + b"\x0f\xa1\xf5\x05", b"\xa0"),
+]
+
 #: (id, unprotected): valid CBOR under label 99 that neither reader reads, so scitt match gives no verdict (finding
 #: C700ED4-L2-02); the protected header is {1: -19}
 NO_VERDICT = [
@@ -240,6 +262,28 @@ def test_LIMIT_a_value_scitt_ccf_refuses_before_its_statement_rules_does_not_sto
 def test_LIMIT_the_oracle_scitt_ccf_refuses_the_same_bytes_as_malformed(protected, unprotected):
     from proofbundle import scitt_ccf
     assert scitt_ccf.verify_statement_signature(_candidate(protected, unprotected))[0] == "malformed"
+
+
+@pytest.mark.parametrize("protected, unprotected", [r[1:] for r in RULE_REFUSES], ids=[r[0] for r in RULE_REFUSES])
+def test_RULE_REFUSES_a_value_a_statement_rule_refuses_leaves_no_signature_checked(protected, unprotected):
+    res = _match(protected, unprotected)
+    assert (res["match"], res["signature"]) == ("MATCH", False), res["reasons"]
+    assert any("which scitt_ccf refuses" in r and "no signature is checked" in r for r in res["reasons"]), res["reasons"]
+
+
+@needs_cbor2
+@pytest.mark.parametrize("protected, unprotected", [r[1:] for r in RULE_REFUSES], ids=[r[0] for r in RULE_REFUSES])
+def test_RULE_REFUSES_each_form_is_valid_cbor_and_scitt_ccf_refuses_it_before_its_rules(protected, unprotected):
+    import cbor2
+
+    from proofbundle import scitt_ccf
+    candidate = _candidate(protected, unprotected)
+    cbor2.loads(candidate)                       # the external decoder reads the candidate and its protected header
+    cbor2.loads(protected)
+    assert scitt_ccf.verify_statement_signature(candidate)[0] == "malformed"
+    with pytest.raises(scitt_ccf.ScittFormatError) as refusal:
+        scitt_ccf._validate_statement(candidate)
+    assert not any(rule.name in str(refusal.value) for rule in scitt_ccf._STATEMENT_RULES), str(refusal.value)
 
 
 @pytest.mark.parametrize("protected, unprotected", [r[1:3] for r in IV_LIMIT], ids=[r[0] for r in IV_LIMIT])
@@ -350,6 +394,18 @@ def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
     for words in ("C700ED2-L3-01", "types IV (label 5) and Partial IV (label 6) as byte strings", "C700ED2-L3-04",
                   "C700ED3-L2-01", "C700ED3-L2-02", "C700ED3-L2-03"):
         assert words in doc, words
+    # fifth delta reading, findings L6E5-08 and C700ED5-L2-01: neither sentence promises the check for every such form,
+    # each says that the rules of this reader decide, and so does the docstring of this file
+    assert "does not keep a signature from being checked here, where" not in doc
+    assert "`signature` is still checked here where this reader can read the candidate itself" not in entry
+    assert "is judged here by the rules of this reader alone, and that refusal decides nothing" in doc
+    assert "this reader judges the candidate by its own rules alone" in entry
+    # and the narrowed sentence promises no check either: without a key, or with a signature that is no 64 bytes, none is made
+    assert "where no rule refuses it, the signature is checked" not in entry
+    assert "does not keep the signature from being checked" in entry
+    assert "leaves no signature checked" in doc and "no signature is checked" in entry
+    assert "gives no verdict" in doc and "gives no verdict" in entry
+    assert "hold it from both sides for a value no statement rule refuses" in eigen_doc
 
 
 def test_the_reason_for_a_label_in_both_headers_says_what_rfc9052_says():

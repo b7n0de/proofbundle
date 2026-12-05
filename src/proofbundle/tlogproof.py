@@ -66,6 +66,17 @@ def _b64d(value: str, what: str) -> bytes:
         raise BundleFormatError(f"{what} is not valid standard base64") from exc
 
 
+def _kappe_der_schritte(n_steps: int) -> None:
+    """ONE CAP ON THE STEPS OF AN INCLUSION PROOF, for the parser and for both producers (fifth delta reading of deep gate
+    E for 7.0.0, the sweep of the class of C700ED5-L1-01). `parse_tlog_proof` refused a proof of more than `merkle_path`
+    steps, and `format_tlog_proof` and `tlog_proof_for_bundle` wrote one: 257 steps built a proof this library's own
+    parser refuses. The count is known before any hash is decoded, so the producers check it there as the parser does."""
+    if n_steps > DEFAULT_BUDGET.merkle_path:
+        raise BundleFormatError(
+            f"inclusion proof has {n_steps} steps (> merkle_path={DEFAULT_BUDGET.merkle_path}) "
+            "— refused before decoding (DoS guard, cap before work)")
+
+
 @_ein_stand
 def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_checkpoint: str,
                       extra: Optional[bytes] = None) -> str:
@@ -113,6 +124,7 @@ def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_check
     stored = plain_list(inclusion_proof)                # the list read once from storage
     # any other iterable read once, through the base iteration where it has one (round 12)
     inclusion_proof = stored if stored is not None else _folge_von(inclusion_proof)
+    _kappe_der_schritte(len(inclusion_proof))
     lines = [MAGIC]
     if extra is not None:
         lines.append(f"extra {_b64(extra)}")
@@ -162,11 +174,7 @@ def parse_tlog_proof(text: str) -> dict:
     # Zeile zuerst (gemessen: 186408 Schritte bei 8 MiB, alle dekodiert, bevor root_from_inclusion 'too long'
     # sagte). `len(lines) - pos` ist ohne das Dekodieren berechenbar und exakt die Schrittzahl, also greift
     # die Owner-Ausnahme nicht. Ein Beweis ueber der Kappe kann per Konstruktion nie verifizieren.
-    n_steps = len(lines) - pos
-    if n_steps > DEFAULT_BUDGET.merkle_path:
-        raise BundleFormatError(
-            f"inclusion proof has {n_steps} steps (> merkle_path={DEFAULT_BUDGET.merkle_path}) "
-            "— refused before decoding (DoS guard, cap before work)")
+    _kappe_der_schritte(len(lines) - pos)
     proof = []
     for line in lines[pos:]:
         if not line:
@@ -194,7 +202,13 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
     build time rather than left to fail at verify time. So is a checkpoint whose origin, size or
     root line its verifier would refuse as malformed: each of the three lines is read by the rule
     `verify_checkpoint` reads it with, and a root must be 32 bytes, as the inclusion proof binds a
-    SHA-256 root."""
+    SHA-256 root.
+
+    The four ``merkle`` fields the proof is built from, ``tree_size``, ``root_b64``, ``leaf_index``
+    and ``inclusion_proof_b64``, are read by the rules `verify_bundle` reads them with, and the two
+    roots are compared as the bytes they decode to, not as texts. Every refusal is a
+    `ProofBundleError`. The builder does not verify the bundle: its signature, its other fields and
+    whether the inclusion proof binds the payload are left to `verify_bundle`."""
     from ._plain_value import plain_json  # noqa: PLC0415
     from .signature import plain_text  # noqa: PLC0415
     if not issubclass(type(bundle), dict):    # iter5 never-raise: non-dict raised raw AttributeError from .get
@@ -237,13 +251,25 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
         raise BundleFormatError("checkpoint root is not valid standard base64") from exc
     if len(root) != 32:
         raise BundleFormatError("checkpoint root must be 32 bytes, the SHA-256 root an inclusion proof binds")
-    tree_size = mk.get("tree_size")
-    if type(tree_size) is not int or tree_size != size:
+    # THE BUNDLE BY THE RULES OF ITS VERIFIER (fifth delta reading of deep gate E for 7.0.0, findings L6E5-01,
+    # C700ED5-L1-01 and C700ED5-L1-02). The note was read by its verifier's rules, the bundle was not: the root line was
+    # compared with `merkle.root_b64` as a text, so a note `verify_checkpoint` reads, whose root is the bundle's 32 bytes
+    # written with a pad bit set, was refused, and a bundle whose `root_b64` `verify_bundle` refuses for that pad bit was
+    # built from. A missing `leaf_index` raised KeyError and an `inclusion_proof_b64` that is no list raised TypeError,
+    # past the `ProofBundleError` this builder raises everywhere else, and a missing list was read as an empty one. The
+    # four fields are read here by the helpers `verify_bundle` reads them with, and the roots are compared as bytes.
+    from .bundle import _b64d as _feld_b64, _require, _require_int  # noqa: PLC0415 - local import avoids an import cycle
+    if _require_int(mk, "tree_size", "merkle.tree_size") != size:
         raise BundleFormatError("checkpoint tree size does not match the bundle's merkle.tree_size")
-    if note_text[2] != mk.get("root_b64"):
+    if _feld_b64(_require(mk, "root_b64", "merkle.root_b64"), "merkle.root_b64") != root:
         raise BundleFormatError("checkpoint root does not match the bundle's merkle.root_b64")
-    proof = [_b64d(p, "merkle.inclusion_proof_b64[]") for p in mk.get("inclusion_proof_b64", [])]
-    return format_tlog_proof(mk["leaf_index"], proof, signed_checkpoint, extra=extra)
+    leaf_index = _require_int(mk, "leaf_index", "merkle.leaf_index")
+    proof_list = _require(mk, "inclusion_proof_b64", "merkle.inclusion_proof_b64")
+    if not isinstance(proof_list, list):
+        raise BundleFormatError("field merkle.inclusion_proof_b64 must be a list")
+    _kappe_der_schritte(len(proof_list))
+    proof = [_feld_b64(p, "merkle.inclusion_proof_b64[]") for p in proof_list]
+    return format_tlog_proof(leaf_index, proof, signed_checkpoint, extra=extra)
 
 
 def _tlog_failclosed(detail: str, expected_origin: "str | None" = None) -> dict:
