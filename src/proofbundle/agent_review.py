@@ -53,8 +53,9 @@ from typing import Any, TypeGuard
 
 from ._membership import as_dict, as_list, is_member, require_switch
 # The one renderer for a value from outside in a message: an integer too long to write in decimal
-# (CVE-2020-10735 cap) is described, not printed, and a value within the bounds that the docstring of
-# budget.render_safe names renders as repr() did; past them it is shortened where it is cut.
+# (CVE-2020-10735 cap) is described, not printed, and a plain value within the bounds of the contract in
+# the docstring of budget.render_safe renders as repr() did; any other value is written in a bounded form
+# that contract does not fix (third delta reading of deep gate E for 7.0.0, finding C700ED3-L1-10).
 from .budget import render_key_list, render_safe
 from .canonical import (_ein_stand, _eine_kopie, _feld_von, _folge_von, _pruefkopie,
                         _richtlinie_von, _zeichen_von)
@@ -2080,9 +2081,10 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         # The keys of `dig` are the caller's, not the package's (deep gate E for 7.0.0, finding L6-01): `sorted(dig)`
         # wrote them raw into the sentence, and a key 10**5000 raised CPython's ValueError, two keys of different types
         # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes
-        # `str(sorted(dig))` gave for text keys within the bounds its docstring names (a key `repr()` writes in at
-        # most 256 characters), and raises for no key the reading at the call keeps; a key it does not keep is
-        # refused before this body (`canonical._ein_stand`, second delta reading, findings L6E2-02 and L6E2-07).
+        # `str(sorted(dig))` gave when every key is a plain text within the bounds of its contract (a `str` of
+        # exactly that type that `repr()` writes in at most 256 characters); for other keys its list is bounded and
+        # its form not promised. A digest the reading at the call cannot take as one state is refused before this
+        # body (`canonical._ein_stand`, second delta reading, findings L6E2-02 and L6E2-07; third, C700ED3-L1-03).
         if not dig:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_EMPTY",

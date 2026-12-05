@@ -215,8 +215,10 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
     if len(note_text) < 3:
         raise BundleFormatError("signed checkpoint note must have at least 3 lines")
     # The bundle's value is compared as text: `str()` of a `tree_size` of `10**5000` raised ValueError
-    # here (lens run 10 generator on d6d89763). `render_text` writes an int of up to 8192 bits in decimal
-    # as `str()` did, and a larger one as a description no note line equals, so it is a mismatch.
+    # here (lens run 10 generator on d6d89763). `render_text` writes a plain int of up to 8192 bits in decimal
+    # as `str()` did, within the bounds of the contract of `budget.render_safe`, wherever the interpreter can write
+    # it in decimal; a larger one, or one under a lowered int-to-str limit, is written as a text no note line
+    # equals, so it is a mismatch (third delta reading of deep gate E for 7.0.0, finding C700ED3-L1-07).
     if note_text[1] != render_text(mk.get("tree_size")):
         raise BundleFormatError("checkpoint tree size does not match the bundle's merkle.tree_size")
     if note_text[2] != mk.get("root_b64"):

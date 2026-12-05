@@ -1,4 +1,4 @@
-"""A sentence that promises unchanged message bytes names the bounds of the renderer that writes them.
+"""A sentence that promises unchanged message bytes names the contract of the renderer that writes them.
 
 Deep gate E for 7.0.0, cloud lens L3, finding C700E-L3-06: the 7.0.0 entry on an integer that cannot be written in
 decimal said "For an input that did not raise before, every verdict and every message text is unchanged." The five
@@ -7,24 +7,21 @@ evidence pack whose `type` is a text of 300 characters, which never raised, got 
 stood in the entry on `validate_statement_shape` and in the docstring of `budget.render_key_list`, which promised the
 bytes of `str(sorted(keys))` for every string key; a key of 255 characters is shortened.
 
-Each bound a sentence names is measured here on both sides, with `repr()`, `str()` or `str(sorted())` as the oracle,
-so a sentence whose number no longer matches the renderer fails, and so does a renderer whose bound moves.
+The delta reading of deep gate E for 7.0.0 found two more (L6D-01, L6D-02): the bounds were stated in characters and
+digits while reprlib measures the written text, and `render_key_list` sorted the written keys, so a quote moved a key.
+The second delta reading found four more (L6E2-01, -02, -03, -07): values the reading at the call does not hand on as
+they are, two comments without a bound, the form past a bound, and the refusal before the body.
 
-The delta reading of deep gate E for 7.0.0 found two more (L6D-01, L6D-02). The bounds were stated in characters and
-digits, and reprlib measures the written text: a text of 128 newlines, 128 characters, was shortened under "at most
-254 characters", and -10**63 in a list under "at most 64 digits". The sentences name the written length now, and the
-cases here hold a text with escapes and a negative integer on both sides. And `render_key_list` sorted the written
-keys, so a quote moved a key: `{"sha256": h, "sha256 ": h}` gave `['sha256 ', 'sha256']`. It sorts string keys as
-keys now, and the keys that showed it are cases here.
-
-The second delta reading of deep gate E for 7.0.0 found four more. The bound held only for values the reading at the
-call hands on as they are (an object of another class is written as a stand-in), and a bytes past 256 characters and a
-deque of 7 items were shortened under no named bound (L6E2-01). Two comments promised the bytes of `str(sorted())`
-and of `str()` without a bound, and the guard here knew one wording only (L6E2-02); it now reads every wording of the
-class, over comment and docstring lines joined. "Shortened where it is cut" did not hold for the order of a dict or an
-int past the budget (L6E2-03). And a key the reading at the call does not keep, a `Fraction`, made `render_key_list`
-and `validate_statement_shape` raise where the entry said they raise for no key (L6E2-07): the reading refuses such a
-call before the body, as at every public function, and the sentences name that now.
+THE CONTRACT INSTEAD OF A LIST (third delta reading of deep gate E for 7.0.0). The second statement of the bound listed
+the types the reading at the call hands on and how each is written, and the third reading refuted it again and again
+(findings L6E3-02 to L6E3-04, C700ED3-L1-01, -02, -05, -08 to -11): a time with a zone or a path in a set, an Enum
+member, a namedtuple, a set without a sort order, an int past the budget in a list, a key of a subclass of str. Each fix
+of one sentence had brought the next case. The docstrings now promise ``repr()`` for one class of values, a PLAIN VALUE
+within named bounds, and for every other value only a bounded text, with its form left open; the refusal before the
+body stays. The cases here measure both halves over generated values (three seeds), with ``repr()`` and ``str()`` as the
+oracle for the first and the length of the text and the type of the exception for the second, and they measure each
+named bound on both sides. The guard reads every promise of repr() or str() bytes in src/, over comment and docstring
+lines joined, and asks that it names the plain value and the bounds.
 """
 import collections
 import datetime
@@ -32,6 +29,7 @@ import decimal
 import enum
 import fractions
 import pathlib
+import random
 import re
 import sys
 import unittest
@@ -42,6 +40,7 @@ from proofbundle.budget import render_key_list, render_safe
 from proofbundle.errors import ProofBundleError
 
 REPO = Path(__file__).resolve().parent.parent
+SEEDS = (20261205, 7, 700)
 
 
 def _nested(levels):
@@ -51,46 +50,239 @@ def _nested(levels):
     return v
 
 
-#: (the words a sentence names the bound with, the value at the bound, the value one past it). The oracle is `repr()`.
+#: (the bound, a plain value at it, a plain value one past it). The oracle is `repr()`.
 REPR_BOUNDS = (
     ("256 characters, quotes included", "\n" * 127, "\n" * 128),
-    ("254 characters of text", "a" * 254, "a" * 255),
+    ("a text of 254 characters", "a" * 254, "a" * 255),
+    ("bytes in 256 characters", b"x" * 253, b"x" * 254),
     ("8 items", list(range(8)), list(range(9))),
-    ("sorted order", {"a": 1, "b": 2}, {"b": 1, "a": 2}),
+    ("keys in sorted order", {"a": 1, "b": 2}, {"b": 1, "a": 2}),
     ("4 levels", _nested(4), _nested(5)),
-    ("64 digits", [10 ** 63], [10 ** 64]),
-    ("63 for a negative integer", [-(10 ** 62)], [-(10 ** 63)]),
-    ("8192 bits", 2 ** 8191, 2 ** 8192),
-    ("512 characters in all", ["a" * 250, "b" * 250, ""], ["a" * 250, "b" * 250, "c"]),
-    ("a bytes or a Decimal", b"x" * 253, b"x" * 254),
-    ("at most 6 items", collections.deque(range(6)), collections.deque(range(7))),
-    ("an object of another class", decimal.Decimal("1.5"), fractions.Fraction(1, 3)),
+    ("64 characters for an int in a container", [10 ** 63], [10 ** 64]),
+    ("its sign included", [-(10 ** 62)], [-(10 ** 63)]),
+    ("8,192 bits", 2 ** 8191, 2 ** 8192),
+    ("512 characters", ["a" * 250, "b" * 250, ""], ["a" * 250, "b" * 250, "c"]),
 )
 
-#: Values the reading at the call hands on as they are (`canonical._art_des_blatts`), each on its own and in a list.
-KEPT_LEAVES = (1 + 2j, range(3), decimal.Decimal("-0.5"), datetime.date(2026, 12, 4), datetime.timedelta(days=1),
-               datetime.datetime(2026, 12, 4, 21, 0), datetime.datetime(2026, 12, 4, tzinfo=datetime.timezone.utc),
-               datetime.time(21, 0), pathlib.PurePosixPath("/x"), b"bytes", 1.5, None, True)
+
+def _levels(v):
+    if type(v) in (list, tuple):
+        return 1 + max((_levels(x) for x in v), default=0)
+    if type(v) is dict:
+        return 1 + max((_levels(x) for x in v.values()), default=0)
+    return 0
+
+
+def _parts_within(v, top):
+    """Each part of a plain value within the bounds of the contract, measured on `repr()` of the part."""
+    t = type(v)
+    if t in (list, tuple, dict):
+        if len(v) > 8:
+            return False
+        if t is dict:
+            keys = list(v)
+            if any(type(k) is not str for k in keys) or keys != sorted(keys):
+                return False
+            return all(_parts_within(k, False) and _parts_within(x, False) for k, x in v.items())
+        return all(_parts_within(x, False) for x in v)
+    if t is int:
+        return v.bit_length() <= 8192 if top else len(repr(v)) <= 64
+    return len(repr(v)) <= 256
+
+
+def _within(v):
+    if type(v) is int:
+        return v.bit_length() <= 8192
+    return _levels(v) <= 4 and _parts_within(v, True) and len(repr(v)) <= 512
+
+
+def _plain(rng, depth=0):
+    kinds = ("str", "bytes", "int", "float", "bool", "none") + (("list", "tuple", "dict") if depth < 5 else ())
+    kind = rng.choice(kinds)
+    if kind == "str":
+        return "".join(rng.choice("ab \n\t\\'\"é") for _ in range(rng.choice((0, 3, 40, 130, 260))))
+    if kind == "bytes":
+        return bytes(rng.randrange(256) for _ in range(rng.choice((0, 5, 70, 260))))
+    if kind == "int":
+        return rng.choice((rng.randint(-100, 100), rng.randint(-10 ** 20, 10 ** 20), 10 ** 63, -(10 ** 63), 2 ** 8191))
+    if kind == "float":
+        return rng.choice((rng.uniform(-1e6, 1e6), float("inf"), float("nan"), -0.0, 1e300))
+    if kind == "bool":
+        return rng.random() < 0.5
+    if kind == "none":
+        return None
+    items = [_plain(rng, depth + 1) for _ in range(rng.choice((0, 1, 3, 8, 9)))]
+    if kind == "list":
+        return items
+    if kind == "tuple":
+        return tuple(items)
+    keys = sorted({"".join(rng.choice("abc") for _ in range(rng.randint(1, 3))) for _ in items})
+    return dict(zip(keys, items))
 
 
 class _Colour(enum.Enum):
     RED = 1
 
 
-#: Keys the reading at the call keeps (`canonical._schluessel_von`) and keys it does not keep, with no code of this
-#: package as the oracle: the lists are those of the docstring of `_schluessel_von`.
+class _Level(enum.IntEnum):
+    A = 1
+
+
+class _Text(str):
+    pass
+
+
+_Pair = collections.namedtuple("_Pair", "a b")
+
+
+def _other(rng):
+    """A value that is no plain value, or a plain value past a bound."""
+    utc = datetime.timezone.utc
+    makers = (
+        lambda: _Text("sha256"), lambda: _Level.A, lambda: _Colour.RED, lambda: _Pair(1, 2),
+        lambda: collections.OrderedDict(b=1, a=2), lambda: collections.deque(range(rng.randint(0, 12))),
+        lambda: {None, 3, 1j}, lambda: {frozenset({1}), frozenset({2}), frozenset({3})}, lambda: {-3, "c"},
+        lambda: frozenset({fractions.Fraction(1, 3)}), lambda: {datetime.datetime(2026, 12, 5, tzinfo=utc)},
+        lambda: [datetime.time(1, tzinfo=utc)], lambda: {pathlib.PurePosixPath("/x")}, lambda: decimal.Decimal("1.5"),
+        lambda: datetime.date(2026, 12, 5), lambda: datetime.timedelta(1), lambda: 1 + 2j, lambda: range(10 ** 50),
+        lambda: fractions.Fraction(1, 3), lambda: object(), lambda: [2 ** 9000], lambda: {"k": 2 ** 9000},
+        lambda: "a" * rng.randint(300, 900), lambda: list(range(rng.randint(9, 40))), lambda: _nested(rng.randint(5, 9)),
+        lambda: {"b": 1, "a": 2}, lambda: {5: 1, "zzz": 1}, lambda: {fractions.Fraction(1, 3): 1},
+        lambda: {_Colour.RED: 1}, lambda: [_plain(rng) for _ in range(20)],
+    )
+    return rng.choice(makers)()
+
+
+class ThePlainValueContractHolds(unittest.TestCase):
+
+    def test_a_plain_value_within_the_bounds_is_written_as_repr_and_str_without_quotes(self):
+        for seed in SEEDS:
+            rng = random.Random(seed)
+            measured = 0
+            for _ in range(3000):
+                v = _plain(rng)
+                if not _within(v):
+                    continue
+                measured += 1
+                with self.subTest(seed=seed, value=repr(v)[:60]):
+                    self.assertEqual(render_safe(v), repr(v))
+                    self.assertEqual(render_safe(v, quote=False), str(v))
+            self.assertGreater(measured, 500, "the generator measured too few plain values within the bounds")
+
+    def test_every_other_value_is_a_bounded_text_or_refused_before_the_body(self):
+        for seed in SEEDS:
+            rng = random.Random(seed)
+            refused = 0
+            for _ in range(1500):
+                v = _other(rng)
+                try:
+                    text = render_safe(v)
+                except ProofBundleError as refusal:
+                    self.assertEqual(type(refusal).__name__, "_StandUnkopierbar")
+                    refused += 1
+                    continue
+                with self.subTest(seed=seed, value=type(v).__name__):
+                    self.assertIsInstance(text, str)
+                    self.assertLessEqual(len(text), 512)
+            self.assertGreater(refused, 0, "the generator reached no refusal before the body")
+
+    def test_each_bound_holds_on_both_sides(self):
+        for words, inside, outside in REPR_BOUNDS:
+            with self.subTest(bound=words):
+                self.assertTrue(_within(inside) and not _within(outside), "the case is measured by the contract")
+                self.assertEqual(render_safe(inside), repr(inside))
+                self.assertNotEqual(render_safe(outside), repr(outside))
+
+    def test_a_text_on_its_own_without_quotes_is_whole_up_to_512_characters(self):
+        self.assertEqual(render_safe("a" * 512, quote=False), "a" * 512)
+        self.assertNotEqual(render_safe("a" * 513, quote=False), "a" * 513)
+
+    def test_under_a_lowered_limit_an_unwritable_int_is_a_bounded_text(self):
+        alt = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(640)
+        try:
+            texts = [render_safe(10 ** 700), render_safe([10 ** 700]), render_safe({"a": 10 ** 700})]
+        finally:
+            sys.set_int_max_str_digits(alt)
+        for text in texts:
+            self.assertLessEqual(len(text), 512)
+
+
+class TheKeyListContractHolds(unittest.TestCase):
+
+    def test_plain_text_keys_give_the_bytes_of_str_sorted(self):
+        for seed in SEEDS:
+            rng = random.Random(seed)
+            for _ in range(500):
+                keys = {"".join(rng.choice("ab \n\\'\"") for _ in range(rng.choice((0, 2, 9, 126)))): 1
+                        for _ in range(rng.randint(0, 6))}
+                if all(len(repr(k)) <= 256 for k in keys):
+                    with self.subTest(keys=sorted(keys)[:3]):
+                        self.assertEqual(render_key_list(keys), str(sorted(keys)))
+
+    def test_each_key_bound_holds_on_both_sides(self):
+        for keys, same in (({"k" * 254: 1, "a": 2}, True), ({"k" * 255: 1, "a": 2}, False),
+                           ({"\\" * 127: 1, "a": 2}, True), ({"\\" * 128: 1, "a": 2}, False),
+                           ({"sha256": 1, "sha256 ": 2}, True), ({"b'": 1, "a": 2}, True)):
+            with self.subTest(keys=sorted(keys)[0][:12]):
+                self.assertEqual(render_key_list(keys) == str(sorted(keys)), same)
+
+    def test_other_keys_give_a_bounded_list_and_never_raise_in_the_body(self):
+        for keys in ({5: 1, "zzz": 1}, {_Text("sha256"): 1, "sha256 ": 2}, {10 ** 5000: 1}, {(1, "a"): 1}, 5):
+            with self.subTest(keys=type(keys).__name__):
+                text = render_key_list(keys)
+                self.assertIsInstance(text, str)
+                self.assertTrue(text.startswith("[") and text.endswith("]"))
+
+
+def _statement(digest):
+    return {"_type": agent_review.INTOTO_STATEMENT_TYPE, "subject": [{"name": "x", "digest": digest}]}
+
+
+class _Separate(str):
+    """A text key that writes as `sha512` and stays apart from the plain `sha512` in the caller's dict."""
+
+    def __hash__(self):
+        return 1
+
+    def __eq__(self, other):
+        return self is other
+
+
+#: Keys the reading at the call keeps (`canonical._schluessel_von`) and keys it does not keep.
 KEPT_KEYS = (b"k", 5, 1.5, True, None, 1 + 2j, decimal.Decimal(1), range(2), datetime.date(2026, 1, 1),
-             datetime.timedelta(1), datetime.datetime(2026, 1, 1), (1, "a"), frozenset({1}),
-             type("Text", (str,), {})("k"))
+             datetime.timedelta(1), datetime.datetime(2026, 1, 1), (1, "a"), frozenset({1}), _Text("k"))
 REFUSED_KEYS = (fractions.Fraction(1, 3), _Colour.RED, object(), len,
                 datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
 
-#: Keys whose written text sorts in another order than the keys (L6D-01). The oracle is `str(sorted(keys))`.
-KEY_ORDER_CASES = (
-    {"sha256": "0" * 64, "sha256 ": "0" * 64},
-    {"b'": "x", "a": "y"},
-    {"sha1": "x", "sha1!": "y"},
-)
+
+class AMappingTheReadingCannotTakeIsRefusedBeforeTheBody(unittest.TestCase):
+    """L6E2-07 and C700ED3-L1-03: every key the reading at the call keeps is written and raises nothing; a key it does
+    not keep, and two keys that meet as one in its copy, refuse the call before the body with a `ProofBundleError`."""
+
+    def _refused(self, digest):
+        for call in (lambda: render_key_list(digest), lambda: render_safe(digest),
+                     lambda: agent_review.validate_statement_shape(_statement(digest), {})):
+            with self.assertRaises(ProofBundleError) as refusal:
+                call()
+            self.assertEqual(type(refusal.exception).__name__, "_StandUnkopierbar")
+
+    def test_a_kept_key_raises_nowhere(self):
+        for key in KEPT_KEYS:
+            with self.subTest(key=repr(key)):
+                self.assertIsInstance(render_key_list({key: 1, "a": 2}), str)
+                self.assertIsInstance(render_safe({key: 1}), str)
+                self.assertIsInstance(agent_review.validate_statement_shape(_statement({key: "a" * 64}), {}), list)
+
+    def test_a_key_the_reading_does_not_keep_is_refused_before_the_body(self):
+        for key in REFUSED_KEYS:
+            with self.subTest(key=repr(key)):
+                self._refused({key: 1, "a": 2})
+
+    def test_two_keys_that_meet_as_one_in_the_copy_are_refused_before_the_body(self):
+        digest = {"sha512": "a" * 128, _Separate("sha512"): "b" * 128}
+        self.assertEqual(len(digest), 2)
+        self._refused(digest)
 
 
 def _seven_zero_zero() -> str:
@@ -106,167 +298,70 @@ def _entry(section: str, title: str) -> str:
     raise AssertionError("no entry titled %r in the 7.0.0 section" % title)
 
 
-class TheBoundsAreMeasured(unittest.TestCase):
-
-    def test_render_safe_writes_repr_up_to_each_bound_and_not_one_past(self):
-        for words, inside, outside in REPR_BOUNDS:
-            with self.subTest(bound=words):
-                self.assertEqual(render_safe(inside), repr(inside))
-                self.assertNotEqual(render_safe(outside), repr(outside))
-
-    def test_a_set_is_written_sorted(self):
-        """The delta reading found the order of a dict and a set (L3D-02): reprlib writes keys and items sorted. A set of
-        small ints whose repr() is not in sorted order is written otherwise than repr(); one in sorted order is not."""
-        unsortiert = next(s for s in ({8, 1}, {2 ** 40, 1}, {16, 2}) if repr(s) != "{" + ", ".join(map(repr, sorted(s))) + "}")
-        self.assertNotEqual(render_safe(unsortiert), repr(unsortiert))
-        self.assertEqual(render_safe({1, 2}), "{1, 2}")
-
-    def test_every_value_the_reading_keeps_is_written_as_repr_alone_and_in_a_list(self):
-        for v in KEPT_LEAVES:
-            with self.subTest(value=repr(v)):
-                self.assertEqual(render_safe(v), repr(v))
-                self.assertEqual(render_safe([v]), repr([v]))
-
-    def test_under_a_lowered_limit_a_container_holding_an_unwritable_int_is_named_by_its_type(self):
-        alt = sys.get_int_max_str_digits()
-        sys.set_int_max_str_digits(640)
-        try:
-            ergebnis = [render_safe(10 ** 700), render_safe([10 ** 700]), render_safe((10 ** 700,)),
-                        render_safe({"a": 10 ** 700})]
-        finally:
-            sys.set_int_max_str_digits(alt)
-        self.assertEqual(ergebnis, ["<unrenderable int>", "<unrenderable list>", "<unrenderable tuple>",
-                                    "<unrenderable dict>"])
-
-    def test_past_a_bound_a_value_is_cut_reordered_or_described_as_the_docstring_says(self):
-        """L6E2-03: past the order bound a dict is written sorted at the same length, past the budget an int is
-        described; past the length bounds a value is cut and says so."""
-        unsortiert = {"b": 1, "a": 2}
-        self.assertEqual(render_safe(unsortiert), "{'a': 2, 'b': 1}")
-        self.assertEqual(len(render_safe(unsortiert)), len(repr(unsortiert)))
-        self.assertEqual(render_safe(2 ** 8192), "<int, 8193 bits>")
-        for lang in ("a" * 300, list(range(9)), [10 ** 64], _nested(5)):
-            with self.subTest(value=repr(lang)[:20]):
-                self.assertIn("...", render_safe(lang))
-
-    def test_a_text_on_its_own_without_quotes_is_whole_up_to_512_characters(self):
-        self.assertEqual(render_safe("a" * 512, quote=False), "a" * 512)
-        self.assertNotEqual(render_safe("a" * 513, quote=False), "a" * 513)
-
-    def test_render_key_list_gives_the_bytes_of_sorted_up_to_254_characters(self):
-        for n, same in ((1, True), (254, True), (255, False), (600, False)):
-            with self.subTest(key_length=n):
-                keys = {"k" * n: 1, "a": 2}
-                self.assertEqual(render_key_list(keys) == str(sorted(keys)), same)
-
-    def test_render_key_list_measures_a_key_by_its_written_length(self):
-        for n, same in ((127, True), (128, False)):
-            with self.subTest(backslashes=n):
-                keys = {"\\" * n: 1, "a": 2}
-                self.assertEqual(render_key_list(keys) == str(sorted(keys)), same)
-
-    def test_render_key_list_sorts_string_keys_as_keys(self):
-        for keys in KEY_ORDER_CASES:
-            with self.subTest(keys=sorted(keys)):
-                self.assertEqual(render_key_list(keys), str(sorted(keys)))
-
-    def test_control_keys_of_mixed_types_are_written_and_never_raise(self):
-        self.assertEqual(render_key_list({5: 1, "zzz": 1}), "['zzz', 5]")
-        self.assertEqual(render_key_list(5), "[<unrenderable keys>]")
+#: Words of the list the third delta reading refuted; no sentence of the contract carries them any more.
+LIST_WORDS = ("as a stand-in", "a date and the like", "a deque is written", "with at most 6 items",
+              "a bytes or a Decimal among them", "is written sorted, at the same length", "hands on as it is")
 
 
-def _statement(key):
-    return {"_type": agent_review.INTOTO_STATEMENT_TYPE, "subject": [{"name": "x", "digest": {key: "a" * 64}}]}
+class TheSentencesNameTheContract(unittest.TestCase):
 
-
-class AKeyTheReadingDoesNotKeepIsRefusedBeforeTheBodyAsNamed(unittest.TestCase):
-    """L6E2-07: every key the reading at the call keeps is written and raises nothing, beside a text key and alone in
-    the digest; every other key refuses the call before the body with a `ProofBundleError`, which the entry and both
-    docstrings name."""
-
-    def test_a_kept_key_raises_nowhere(self):
-        for key in KEPT_KEYS:
-            with self.subTest(key=repr(key)):
-                self.assertIsInstance(render_key_list({key: 1, "a": 2}), str)
-                self.assertIsInstance(render_safe({key: 1}), str)
-                self.assertIsInstance(agent_review.validate_statement_shape(_statement(key), {}), list)
-
-    def test_a_key_the_reading_does_not_keep_is_refused_before_the_body(self):
-        for key in REFUSED_KEYS:
-            with self.subTest(key=repr(key)):
-                for aufruf in (lambda: render_key_list({key: 1, "a": 2}), lambda: render_safe({key: 1}),
-                               lambda: agent_review.validate_statement_shape(_statement(key), {})):
-                    with self.assertRaises(ProofBundleError) as fang:
-                        aufruf()
-                    self.assertEqual(type(fang.exception).__name__, "_StandUnkopierbar")
-
-    def test_the_entry_and_both_docstrings_name_the_refusal(self):
-        entry = _entry(_seven_zero_zero(), "`validate_statement_shape` names a digest key that is no string instead of "
-                                           "raising.")
-        for words in ("raises for no key that the reading at the call keeps",
-                      "is refused before the body with a `ProofBundleError`", "`canonical._ein_stand`"):
+    def test_the_docstrings_state_the_plain_value_contract_and_no_list(self):
+        safe = " ".join(render_safe.__doc__.split())
+        keys = " ".join(render_key_list.__doc__.split())
+        for words in ("A PLAIN VALUE is a ``str``, ``bytes``, ``int``, ``float`` or ``bool`` of exactly that type",
+                      "``render_safe(v) == repr(v)``", "in at most 256 characters, quotes included",
+                      "in at most 64 characters, its sign included", "at most 8 items", "at most 4 levels",
+                      "at most 512 characters", "8,192 bits", "is not part of the contract",
+                      "is refused before the body"):
             with self.subTest(words=words):
-                self.assertIn(words, entry)
-        self.assertIn("refuses the call before this body runs", " ".join(render_key_list.__doc__.split()))
-        self.assertIn("is refused before the body", " ".join(render_safe.__doc__.split()))
-
-
-class TheSentencesNameTheBounds(unittest.TestCase):
-
-    def test_the_entry_on_an_unwritable_integer_names_every_bound(self):
-        entry = _entry(_seven_zero_zero(), "An integer that cannot be written in decimal no longer escapes a surface "
-                                           "that promises a result.")
-        start = entry.find("For an input that did not raise before, ")
-        end = entry.find("as the docstring of `budget.render_safe` states", start)
-        self.assertTrue(0 <= start < end, "the sentence and the reference to the docstring stand in the entry")
-        sentence = entry[start:end]
-        for words, _inside, _outside in REPR_BOUNDS:
-            with self.subTest(bound=words):
-                self.assertRegex(sentence, r"\b%s\b" % re.escape(words))
-        self.assertIn("512 for a text on its own written without quotes", sentence)
-
-    def test_no_entry_of_7_0_0_promises_every_message_text_unchanged_without_a_bound(self):
-        self.assertNotIn("every verdict and every message text is unchanged", _seven_zero_zero())
-
-    def test_the_entry_on_validate_statement_shape_names_the_key_bound(self):
-        entry = _entry(_seven_zero_zero(), "`validate_statement_shape` names a digest key that is no string instead of "
-                                           "raising.")
-        self.assertIn("`str(sorted(keys))` gave for string keys that `repr()` writes in at most 256 characters", entry)
-
-    def test_the_docstring_of_render_key_list_names_the_key_bound(self):
-        self.assertIn("For string keys whose ``repr()`` has at most 256 characters, quotes included",
-                      " ".join(render_key_list.__doc__.split()))
-
-    def test_the_docstring_of_render_safe_names_the_written_length(self):
-        doc = " ".join(render_safe.__doc__.split())
-        for words in ("in at most 256 characters, quotes included", "at most 254 characters of text",
-                      "64 digits and 63 for a negative int", "already stands in sorted order",
-                      "a bytes or a Decimal among them", "with at most 6 items", "as a stand-in of the reading",
-                      "``<unrenderable list>``", "is written sorted, at the same length", "``<int, 8193 bits>``"):
+                self.assertIn(words, safe)
+        for words in ("a ``str`` of exactly that type", "``str(sorted(keys))``", "are not part of the contract",
+                      "refuses the call before this body runs", "two keys that meet as one in its copy"):
             with self.subTest(words=words):
-                self.assertIn(words, doc)
+                self.assertIn(words, keys)
+        for words in LIST_WORDS:
+            with self.subTest(gone=words):
+                self.assertNotIn(words, safe)
+                self.assertNotIn(words, keys)
+
+    def test_the_entries_of_7_0_0_state_the_contract_and_no_list(self):
+        section = _seven_zero_zero()
+        integer = _entry(section, "An integer that cannot be written in decimal no longer escapes a surface that "
+                                  "promises a result.")
+        keys = _entry(section, "`validate_statement_shape` names a digest key that is no string instead of raising.")
+        for words in ("a plain value within the bounds of the contract", "in at most 256 characters, quotes included",
+                      "in at most 64 characters, its sign included", "at most 8 items", "at most 4 levels",
+                      "at most 512 characters", "8192 bits", "whose form the contract does not fix"):
+            with self.subTest(words=words):
+                self.assertIn(words, integer)
+        for words in ("when every key is a plain text", "whose order and form it does not promise",
+                      "is refused before the body with a `ProofBundleError`", "`canonical._ein_stand`",
+                      "two keys that meet as one in its copy"):
+            with self.subTest(words=words):
+                self.assertIn(words, keys)
+        for words in LIST_WORDS:
+            with self.subTest(gone=words):
+                self.assertNotIn(words, integer)
+                self.assertNotIn(words, keys)
+        self.assertNotIn("every verdict and every message text is unchanged", section)
 
 
-class EveryPromiseOfReprBytesInTheSourceNamesItsBounds(unittest.TestCase):
-    """The delta reading found a further sentence (L3D-05): a comment in agent_review.py said that "an ordinary value
-    renders as repr() did", with no bound. Each place in src/ that promises repr() bytes now names the bounds of
-    render_safe, within the comment or docstring that makes the promise.
-
-    The second delta reading found two more in other words (L6E2-02): "`render_key_list` gives the bytes
-    `str(sorted(dig))` gave" in agent_review.py, across a line break of the comment, and "An ordinary int renders as
-    `str()`" in _strict_cbor.py. The guard reads every wording of the class now, over comment and docstring lines
-    joined, and a bound is "bounds" or "at most" near the promise."""
+class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
+    """The delta readings found promise after promise in other words (L3D-05, L6E2-02), and the third found two more
+    that the guard did not read (C700ED3-L1-06 in hashalg.py, "byte-identical for every real id", and C700ED3-L1-07 in
+    tlogproof.py, "in decimal as `str()` did"). The guard reads every wording of the class over comment and docstring
+    lines joined, and a promise names the contract: the plain value, and the bounds or a length."""
 
     VERSPRECHEN = re.compile(r"(?:renders|is written|writes it) as `*repr\(\)`* did"
                              r"|gives? the (?:bytes|text) `*str\(sorted|is the text `*str\(sorted"
-                             r"|renders as `*str\(\)|byte-identical to `*repr\(\)"
-                             r"|(?:bytes|text) `*(?:repr|str)\(.{0,30}?\)`* gave")
+                             r"|renders as `*str\(\)|byte-identical to `*repr\(\)|quote=False keeps [^.]{0,60}?byte-identical"
+                             r"|(?:bytes|text) `*(?:repr|str)\(.{0,30}?\)`* gave|as `*str\(\)`* did")
     ZEILENUMBRUCH = re.compile(r"\n[ \t]*#?[ \t]*")
 
     def _stellen_in(self, text):
         text = self.ZEILENUMBRUCH.sub(" ", text)
         for m in self.VERSPRECHEN.finditer(text):
-            yield text[max(0, m.start() - 300):m.end() + 200]
+            yield text[max(0, m.start() - 300):m.end() + 300]
 
     def _stellen(self):
         for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
@@ -274,25 +369,29 @@ class EveryPromiseOfReprBytesInTheSourceNamesItsBounds(unittest.TestCase):
                 yield pfad.name, umgebung
 
     @staticmethod
-    def _nennt_grenze(umgebung):
-        return "bounds" in umgebung or "at most" in umgebung
+    def _nennt_vertrag(umgebung):
+        return "plain" in umgebung.lower() and ("bounds" in umgebung or "at most" in umgebung)
 
-    def test_each_promise_names_the_bounds(self):
+    def test_each_promise_names_the_plain_value_and_the_bounds(self):
         stellen = list(self._stellen())
-        self.assertGreaterEqual(len(stellen), 5, "the search found fewer promises than stand in src/")
+        namen = {name for name, _ in stellen}
+        self.assertTrue({"budget.py", "agent_review.py", "_strict_cbor.py", "tlogproof.py", "hashalg.py",
+                         "attested_inference.py"} <= namen, namen)
         for name, umgebung in stellen:
             with self.subTest(datei=name, stelle=umgebung[300:360]):
-                self.assertTrue(self._nennt_grenze(umgebung), umgebung)
+                self.assertTrue(self._nennt_vertrag(umgebung), umgebung)
 
     def test_control_the_old_comments_are_caught(self):
         for alt in ("# (CVE-2020-10735 cap) is described, not printed, and an ordinary value renders as repr() did.",
                     "        # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes\n"
                     "        # `str(sorted(dig))` gave for text keys and raises for none.",
-                    "    message that names it (the public-surface generator, 2026-10-18). An ordinary int renders as `str()`."):
+                    "    message that names it (the public-surface generator, 2026-10-18). An ordinary int renders as `str()`.",
+                    "    # here. `render_text` writes an int of up to 8192 bits in decimal\n    # as `str()` did, and a larger one",
+                    "            # (quote=False keeps 'hashalg:sha256' byte-identical\n            # for every real id)"):
             with self.subTest(alt=alt[-40:]):
                 stellen = list(self._stellen_in(alt))
                 self.assertEqual(len(stellen), 1, alt)
-                self.assertFalse(self._nennt_grenze(stellen[0]))
+                self.assertFalse(self._nennt_vertrag(stellen[0]))
 
 
 if __name__ == "__main__":

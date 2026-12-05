@@ -105,53 +105,40 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     and WIDTH too (``reprlib``), its body never raises for any input (a hostile ``__repr__``, a
     self-referential container, a nested huge int), and it is the ONE renderer every message site
     on those paths uses. Like every public function of this package, it reads its argument at the
-    call, and a value that reading cannot take as one state (a dict whose key is an object of a
-    class of the caller, such as a ``Fraction`` or an ``Enum`` member) is refused before the body
-    with a ``ProofBundleError`` (``canonical._ein_stand``, second delta reading of deep gate E for
-    7.0.0, finding L6E2-07). For a value within the bounds stated next the output is
-    byte-identical to ``repr()`` / ``str()``, so existing message assertions keep their meaning.
+    call, and a value that reading cannot take as one state is refused before the body with a
+    ``ProofBundleError`` (``canonical._ein_stand``, second delta reading of deep gate E for 7.0.0,
+    finding L6E2-07).
 
-    THE BOUND, stated as measured rather than as "ordinary". ``render_safe(v) == repr(v)`` holds
-    while ``v`` holds only values that the reading at the call hands on as they are, a ``str``,
-    ``bytes``, ``int``, ``float``, ``bool``, None, ``complex``, ``range``, ``Decimal``, ``date``,
-    ``timedelta``, a ``datetime`` or ``time`` without a ``tzinfo`` or with the standard library's
-    ``timezone``, and a path of ``pathlib``, in
-    lists, tuples, dicts, sets and frozensets (``canonical._art_des_blatts``): an object of another
-    class reaches this function as a stand-in of the reading and is written as that stand-in
-    (``<proofbundle.canonical.Fraction object at 0x...>``), and a deque is written by reprlib with at
-    most 6 items and without its ``maxlen``. Further, while ``repr()`` writes every string in ``v``
-    in at most 256 characters, quotes included (reprlib elides a longer one in the middle,
-    ``'aaa...aaa'``), which is at most 254 characters of text with no character ``repr()`` escapes,
-    since a newline, a tab or a backslash takes two, and every other value that is neither a
-    container nor an int, a bytes or a Decimal among them, in at most 256 characters as well; while
-    it writes every int nested in a container in at most 64 characters, its sign included, which is
-    at most 64 digits and 63 for a negative int; while every list, tuple, dict, set and frozenset has
-    at most 8 items (``[0, 1, 2, 3, 4, 5, 6, 7, ...]``) and the nesting at most 4 levels; while every
-    dict and set already stands in sorted order, since reprlib writes their keys and items sorted
-    (``{'b': 1, 'a': 2}`` is written ``{'a': 2, 'b': 1}``); and while the whole has at most 512
-    characters (``_MAX_RENDER_CHARS``, then ``...``). reprlib measures the written text, not
-    the value (delta reading of deep gate E for 7.0.0, finding L6D-02: the first statement of this
-    bound counted characters and digits, and a text of 128 newlines or the int -10**63 in a list was
-    shortened under it; the delta reading also found the order of a dict and a set, finding L3D-02;
-    the second delta reading found the stand-in, the bytes and the deque, finding L6E2-01). With
-    ``quote=False`` a top-level string is itself up to 512 characters. A top-level int within the
-    budget (8,192 bits) is written in full, up to 2,467 digits, under the default int-to-str limit
-    of 4,300 digits; it is the one rendering longer than 512 characters. Under a limit a host has
-    lowered (down to 640 digits), an int that CPython cannot write there renders as
-    ``<unrenderable int>``, and a container that holds one renders as a whole by its own type,
-    ``<unrenderable list>``, ``<unrenderable tuple>`` or ``<unrenderable dict>``. A value past these
-    bounds is written otherwise than ``repr()`` writes it, and how depends on the bound (second delta
-    reading, finding L6E2-03): a text, an int in a container, a container with more items, a deeper
-    nesting or a whole longer than 512 characters is shortened where it is cut and says so with
-    ``...``; a dict or set that does not stand in sorted order is written sorted, at the same length;
-    an int on its own past the budget is described, ``<int, 8193 bits>``. Where the text is data
-    rather than a diagnostic (a subject name, a key that is looked up), :func:`render_text` keeps a
-    ``str`` whole.
+    THE CONTRACT, kept narrow on purpose (third delta reading of deep gate E for 7.0.0). Three readings
+    in a row refuted a longer statement of this bound sentence by sentence: it listed the types the
+    reading at the call hands on and how each is written, and each list was short by a case (findings
+    L6D-02, L3D-02, L6E2-01, L6E2-03, L6E3-02 to L6E3-04, C700ED3-L1-01, -02, -05, -08, -09). The
+    promise is made for one class of values now, and the tests measure it over generated values of that
+    class and of every other (tests/test_a_sentence_on_unchanged_message_bytes_names_the_renderer_bounds_c700e.py):
 
-    ``quote=True`` (default) is the bounded replacement for ``{value!r}``; ``quote=False`` is the
-    bounded replacement for a plain ``{value}`` — a ``str`` renders as itself (clipped), everything
-    else falls back to the bounded repr, because ``str()`` on a hostile object recurses exactly like
-    ``repr()`` does.
+    * A PLAIN VALUE is a ``str``, ``bytes``, ``int``, ``float`` or ``bool`` of exactly that type, or
+      None, or a ``list``, ``tuple`` or ``dict`` of exactly that type that holds only plain values, a
+      dict with ``str`` keys that stand in sorted order. For a plain value ``v`` within these bounds,
+      ``render_safe(v) == repr(v)``: ``repr()`` writes every text and bytes in it in at most 256
+      characters, quotes included, and every int inside a container in at most 64 characters, its sign
+      included; every container has at most 8 items; the nesting is at most 4 levels; and the whole
+      ``repr(v)`` has at most 512 characters. A top-level int of at most 8,192 bits is written in full,
+      as ``repr()`` writes it, wherever the interpreter can write it in decimal at all.
+    * EVERY OTHER VALUE, and a plain value past one of these bounds, is written as a text of at most
+      512 characters (a top-level int within the budget excepted), and the call does not raise beyond
+      the refusal before the body named above. The form of that text is not part of the contract: it
+      may be cut and marked with ``...``, reordered, described (``<int, 8193 bits>``) or named by its
+      type (``<unrenderable list>``), and it may change.
+
+    Where the text is data rather than a diagnostic (a subject name, a key that is looked up),
+    :func:`render_text` keeps a ``str`` whole.
+
+    ``quote=True`` (default) is the bounded replacement for ``{value!r}``. ``quote=False`` is the bounded
+    replacement for a plain ``{value}``: a ``str`` is written as itself, up to 512 characters, and every
+    other value as with ``quote=True``. So the bytes of ``str()`` are promised for a plain value within
+    the bounds, whose ``str()`` and ``repr()`` agree but for a text, and not for any other value (finding
+    C700ED3-L1-05: a ``Decimal`` or a date is written as ``repr()`` writes it); ``str()`` on a hostile
+    object recurses exactly like ``repr()`` does.
     """
     try:
         if isinstance(value, bool):
@@ -195,24 +182,20 @@ def render_keys_safe(keys) -> "list[str]":
 
 @_ein_stand
 def render_key_list(keys) -> str:
-    """The keys of an untrusted mapping as ONE list literal for a message, sorted and bounded.
+    """The keys of an untrusted mapping as ONE list literal for a message, bounded, its body never raising.
 
-    For string keys whose ``repr()`` has at most 256 characters, quotes included, this is the text
-    ``str(sorted(keys))`` gave (``['sha512']``), so a message that named its keys that way keeps its
-    bytes. That is a key of at most 254 characters with no character ``repr()`` escapes; a newline, a
-    tab or a backslash takes two. A longer key is shortened where it is cut, as :func:`render_safe`
-    writes a text past its bounds (deep gate E for 7.0.0, the class of finding C700E-L3-06).
-
-    When every key is a ``str``, the keys are sorted as keys and then written, which is the order of
-    ``sorted()``. The first form sorted the written texts, and a quote changes where a text sorts:
-    ``{"sha256": h, "sha256 ": h}`` came out as ``['sha256 ', 'sha256']`` (delta reading of deep gate
-    E for 7.0.0, finding L6D-01). When any key is not a ``str``, the keys are written first and sorted
-    as written (:func:`render_keys_safe`), so two keys of incomparable types or a key that cannot be
-    written in decimal do not raise. A key that the reading at the call does not keep
-    (``canonical._schluessel_von``: an object of a class of the caller, such as a ``Fraction`` or an
-    ``Enum`` member) refuses the call before this body runs, with ``_StandUnkopierbar``, a
-    ``ProofBundleError`` (``canonical._ein_stand``, second delta reading of deep gate E for 7.0.0,
-    finding L6E2-07)."""
+    THE CONTRACT, narrow like that of :func:`render_safe` (third delta reading of deep gate E for 7.0.0,
+    findings L6E3-03 and C700ED3-L1-11). When every key is a plain text, a ``str`` of exactly that type,
+    and ``repr()`` writes each in at most 256 characters, quotes included, the result is the text
+    ``str(sorted(keys))`` gives (``['sha512']``), so a message that named its keys that way keeps its
+    bytes; a key of a subclass of ``str`` is no plain text. For any other keys the result is a bounded
+    list literal, the keys written by :func:`render_safe` and sorted as written, so keys of incomparable
+    types or a key that cannot be written in decimal do not raise; the order and the form of that list
+    are not part of the contract. A mapping the reading at the call cannot take as one state refuses the
+    call before this body runs, with ``_StandUnkopierbar``, a ``ProofBundleError``
+    (``canonical._ein_stand``): a key that reading does not keep (``canonical._schluessel_von``), and two
+    keys that meet as one in its copy (second delta reading of deep gate E for 7.0.0, finding L6E2-07;
+    third, finding C700ED3-L1-03)."""
     try:
         gelesen = list(keys)
         if all(type(k) is str for k in gelesen):

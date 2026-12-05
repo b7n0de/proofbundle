@@ -291,7 +291,8 @@ def verify_dual_hash(data: bytes, digests: Mapping[str, str]) -> VerificationRes
             spec = resolve_hash_alg(alg_id, allow_deprecated=True)
         except HashAlgError as exc:
             # the Check NAME renders the untrusted key too (quote=False keeps 'hashalg:sha256' byte-identical
-            # for every real id; only an unrenderable/huge key is described instead of printed)
+            # for every real id, a plain text within the bounds of the contract of render_safe; any other key
+            # is written in a bounded form that contract does not fix)
             result.checks.append(Check(f"hashalg:{render_safe(alg_id, quote=False)}", False, str(exc)))
             continue
         actual = compute_digest(data, alg_id, allow_deprecated=True)
