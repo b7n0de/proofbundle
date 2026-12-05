@@ -471,8 +471,62 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
             self.assertLessEqual(v.bit_length(), 8192)
             self.assertEqual(render_safe(v), "<unrenderable int>")
             self.assertEqual(render_safe([[v]]), "<unrenderable list>")
+            # L6E8-03: held in any container, the outermost container is named and its other items are not shown
+            self.assertEqual(render_safe({"a": v, "b": 1}), "<unrenderable dict>")
+            self.assertEqual(render_safe((1, v)), "<unrenderable tuple>")
         finally:
             sys.set_int_max_str_digits(alt)
+
+    #: A SENTENCE THAT NAMES AN UNWRITABLE INT BY ITS TYPE NAMES THE CONTAINER (eighth delta reading of deep gate E for
+    #: 7.0.0, finding L6E8-03). Two sentences said such an int is named by its type; held in a container, the outermost
+    #: container is named instead and its other items are not shown. Every sentence in src/ that names an int by its type
+    #: says so, over comment and docstring lines joined. A sentence counts when it names an int that cannot be written in decimal;
+    #: the sentence of the contract that leaves the form of every other value open names no such int and is not read.
+    NACH_TYP = re.compile(r"\bname[sd]?\s+(?:the\s+value\s+(?:it\s+was\s+passed\s+)?)?by\s+its\s+type")
+    UNSCHREIBBAR = re.compile(r"(?:cannot|does\s+not\s+let\s+``str\(\)``)\s+(?:be\s+)?writ(?:e|ten)")
+
+    def test_RED_a_sentence_that_names_an_unwritable_int_by_its_type_names_the_container(self):
+        gefunden = 0
+        for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+            text = self.ZEILENUMBRUCH.sub(" ", pfad.read_text(encoding="utf-8"))
+            for m in self.NACH_TYP.finditer(text):
+                satz = self._satz(text, m)
+                if self.GANZZAHL.search(satz) is None or self.UNSCHREIBBAR.search(satz) is None:
+                    continue
+                gefunden += 1
+                with self.subTest(datei=pfad.name, satz=satz[-120:]):
+                    self.assertIn("container", satz)
+        self.assertGreaterEqual(gefunden, 3, "the guard reads the sentences it was written for")
+
+    def test_control_the_type_sentences_of_0e481d7e_are_caught(self):
+        for alt in ("# The one renderer: an integer past the magnitude budget (`int_bits`) is described, not printed, and one\n"
+                    "# within it that the interpreter cannot write in decimal (CVE-2020-10735 cap) is named by its type; a",
+                    "    that a lowered interpreter limit does not let ``str()`` write is named by its type instead\n"
+                    "    (``<unrenderable int>``), as the contract below allows (finding L6E7-01).",
+                    "    levels deep is described as ``<int, N bits>``, exactly like a top-level one. An int within that budget\n"
+                    "    that the interpreter cannot write in decimal under a lowered limit is not described here: the walk\n"
+                    "    raises, and :func:`render_safe` names the value by its type (seventh delta reading of deep gate E for"):
+            with self.subTest(alt=alt[-40:]):
+                text = self.ZEILENUMBRUCH.sub(" ", alt)
+                m = self.NACH_TYP.search(text)
+                self.assertIsNotNone(m)
+                satz = self._satz(text, m)
+                self.assertIsNotNone(self.GANZZAHL.search(satz))
+                self.assertIsNotNone(self.UNSCHREIBBAR.search(satz))
+                self.assertNotIn("container", satz)
+
+    def test_control_the_sentence_that_leaves_the_form_open_is_not_read(self):
+        """The contract of render_safe leaves the form of every other value open, naming `<int, 8193 bits>` and `<unrenderable list>`
+        as forms it may take; it names no int that cannot be written in decimal, so the guard does not read it."""
+        offen = ("    512 characters (a top-level int within the budget excepted), and the call does not raise beyond the refusal. The form\n"
+                 "    of that text is not part of the contract: it may be cut and marked with ``...``, reordered, described\n"
+                 "    (``<int, 8193 bits>``) or named by its type (``<unrenderable list>``), and it may change.")
+        text = self.ZEILENUMBRUCH.sub(" ", offen)
+        m = self.NACH_TYP.search(text)
+        self.assertIsNotNone(m)
+        satz = self._satz(text, m)
+        self.assertIsNotNone(self.GANZZAHL.search(satz))
+        self.assertIsNone(self.UNSCHREIBBAR.search(satz))
 
     def test_control_the_old_comments_are_caught(self):
         for alt in ("# (CVE-2020-10735 cap) is described, not printed, and an ordinary value renders as repr() did.",

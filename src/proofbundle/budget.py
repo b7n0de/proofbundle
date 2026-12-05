@@ -47,8 +47,8 @@ class _BoundedRepr(_reprlib.Repr):
     the one place every integer passes, so an int past the magnitude budget (``int_bits``) nested three
     levels deep is described as ``<int, N bits>``, exactly like a top-level one. An int within that budget
     that the interpreter cannot write in decimal under a lowered limit is not described here: the walk
-    raises, and :func:`render_safe` names the value by its type (seventh delta reading of deep gate E for
-    7.0.0, finding L6E7-01).
+    raises, and :func:`render_safe` names the value it was passed by its type, the outermost container when
+    the int is held in one (seventh delta reading of deep gate E for 7.0.0, finding L6E7-01; eighth, L6E8-03).
     """
 
     def __init__(self, budget: "VerificationBudget | None"):
@@ -98,8 +98,10 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     Beyond the magnitude budget (``int_bits``, 8192 bits by default) the value is described rather than
     printed: ``<int, 16610 bits>``. That is honest (it names what it is and how big) and it is exactly
     what a reader needs — nobody diagnoses anything from 5000 decimal digits. An int within that budget
-    that a lowered interpreter limit does not let ``str()`` write is named by its type instead
-    (``<unrenderable int>``), as the contract below allows (finding L6E7-01).
+    that a lowered interpreter limit does not let ``str()`` write is not written either: the value passed
+    is named by its type, the int itself when it is passed on its own (``<unrenderable int>``), and the
+    outermost container when it is held in one (``<unrenderable list>``), whose other items are then not
+    shown, as the contract below allows (findings L6E7-01 and L6E8-03).
 
     THE THIRD HALF, deep gate 2026-09-05 (L2-BDOS-RENDER-NEIGHBOURS-01, L3-600-01, L3-600-03): the
     rejection text of ``verify_bundle``, ``anchors.verify_anchor`` and ``hashalg.verify_dual_hash``
