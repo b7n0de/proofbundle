@@ -10,10 +10,14 @@ The sweep found a neighbour of the same class: both producers wrote a proof of m
 
 THE CLASS: a producer reads a field by another rule than its own verifier does. THE RULES HELD HERE, each in both
 directions where it has two:
-- for a note within the verifier's budget on signature lines, the pair (bundle, note) builds exactly when the note's
-  verifier reads the note, the bundle's root is canonical standard base64, both roots are the same bytes and each step
-  of the inclusion proof is 32 bytes (sixth delta reading, finding C700ED6-L1-01: `verify_bundle` takes a step of
-  another length, the builder does not); what is built verifies;
+- for a note within the verifier's budget on signature lines, the builder refuses the pair (bundle, note) when the note's
+  verifier does not read the note, when the note's tree size is not the bundle's `tree_size`, when the bundle's root is
+  not canonical standard base64 or not the note's root as bytes, or when a step of the inclusion proof is not 32 bytes
+  (sixth delta reading, finding C700ED6-L1-01: `verify_bundle` takes a step of another length, the builder does not);
+  over the four spellings of one root measured here, a pair builds exactly when the bundle's root is canonical;
+- the builder does not verify the bundle, so a proof it builds verifies only where the inclusion proof binds the payload
+  at the bundle's `leaf_index`: a `leaf_index` equal to `tree_size` builds a proof that does not verify (seventh delta
+  reading, finding L6E7-03, named rather than changed);
 - every refusal is a `ProofBundleError`, and a field the bundle's verifier cannot read is refused;
 - no producer writes a proof of more steps than the parser reads;
 - the producers do not apply the verifier's budget on signature lines (sixth delta reading, finding L6E6-01): a note
@@ -208,7 +212,32 @@ class TheBuilderReadsTheBundleByTheRulesOfItsVerifier(unittest.TestCase):
         doc = " ".join(tlogproof.tlog_proof_for_bundle.__doc__.split())
         self.assertIn("Each step of the inclusion proof must also be the 32 bytes of one SHA-256 hash", doc)
         eigen = " ".join(ast.get_docstring(ast.parse(Path(__file__).read_text(encoding="utf-8"))).split())
-        self.assertIn("each step of the inclusion proof is 32 bytes", eigen)
+        self.assertIn("when a step of the inclusion proof is not 32 bytes", eigen)
+
+    def test_RED_a_note_over_another_tree_size_is_refused_and_a_leaf_outside_the_tree_builds_a_proof_that_does_not_verify(self):
+        """L6E7-03: the sentence of this file named four conditions under which the pair builds "exactly when" and said
+        "what is built verifies". The builder also refuses a note whose tree size is another than the bundle's, and it
+        builds a proof from a `leaf_index` equal to `tree_size`, which does not verify. Oracles: `verify_checkpoint`
+        reads the note over the other size (the verifier, not the builder); RFC 9162 section 2.1.3.2, step 1: an index
+        not below the tree size fails the inclusion proof."""
+        key, pub, payload, bundle = _setup()
+        vkey = cp.vkey(ORIGIN, pub)
+        size = bundle["merkle"]["tree_size"]
+        root = base64.b64decode(bundle["merkle"]["root_b64"])
+        anders = cp.sign_checkpoint(ORIGIN, size + 1, root, key, ORIGIN)
+        self.assertTrue(cp.verify_checkpoint(anders, vkey)["ok"], "oracle: the verifier reads the note over the other size")
+        with self.assertRaises(ProofBundleError):
+            tlog_proof_for_bundle(bundle, anders)
+        note = cp.sign_checkpoint(ORIGIN, size, root, key, ORIGIN)
+        aussen = _with(bundle, "leaf_index", size)
+        self.assertFalse(aussen["merkle"]["leaf_index"] < size, "oracle: RFC 9162 2.1.3.2 step 1 fails this index")
+        ergebnis = verify_tlog_proof(tlog_proof_for_bundle(aussen, note), payload, vkey)
+        self.assertFalse(ergebnis["ok"])
+        self.assertFalse(ergebnis["inclusion_ok"])
+        eigen = " ".join(ast.get_docstring(ast.parse(Path(__file__).read_text(encoding="utf-8"))).split())
+        self.assertIn("when the note's tree size is not the bundle's `tree_size`", eigen)
+        self.assertIn("a `leaf_index` equal to `tree_size` builds a proof that does not verify", eigen)
+        self.assertNotIn("what is built verifies", eigen)
 
     def test_control_the_bundle_as_emitted_builds_and_verifies(self):
         key, pub, payload, bundle = _setup()
