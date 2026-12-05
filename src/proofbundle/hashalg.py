@@ -263,15 +263,13 @@ def verify_dual_hash(data: bytes, digests: Mapping[str, str]) -> VerificationRes
     # stillschweigend wegfilterte: "es gab keine" und "ich habe keine gesehen" sind verschiedene
     # Aussagen, und nur die erste traegt.
     #
-    # OHNE DIE GROESSEN-ACHSE `int_bits` (Vollsuite 09.09.2026, zwei rote Faelle in
-    # tests/test_ablehnungstext_rendert_beschraenkt.py). Diese Flaeche hat die Magnitude-Klasse
-    # BEREITS geloest, und zwar besser: `render_safe` BESCHREIBT einen Schluessel jenseits von `int_bits` des
-    # Standardbudgets (8192 Bits), etwa als `<int, 16610 bits>`, statt ihn zu drucken, und die Ablehnung nennt damit
-    # den Uebeltaeter. Einen Schluessel innerhalb von `int_bits`, den der Interpreter unter einem gesenkten Limit
-    # nicht dezimal schreiben kann, beschreibt sie nicht, sie schreibt ihn als `<unrenderable int>` (neunter
-    # Delta-Lauf von E fuer 7.0.0, Fund C700ED9-L1-02).
-    # Der Budget-Waechter haette davor abgebrochen und nur allgemein "int_bits ueberschritten"
-    # gemeldet — dieselbe Ablehnung, aber ohne die Angabe, WELCHER Eintrag sie ausgeloest hat.
+    # WITHOUT THE MAGNITUDE AXIS `int_bits` (full suite of 2026-09-09, two red cases in
+    # tests/test_ablehnungstext_rendert_beschraenkt.py). This surface already handles the magnitude class, and better:
+    # `render_safe` describes a key past `int_bits` of the default budget (8192 bits), as `<int, 16610 bits>` for one,
+    # instead of printing it, and the refusal thereby names the culprit. A key within `int_bits` that the interpreter
+    # cannot write in decimal under a lowered limit is not described: it is written `<unrenderable int>` (ninth delta
+    # reading of deep gate E for 7.0.0, finding C700ED9-L1-02). The budget guard would have stopped before that and
+    # reported only "int_bits exceeded" in general: the same refusal, but without saying WHICH entry caused it.
     #
     # Der Fund, gegen den dieser Block gebaut ist, war die ANZAHL der Eintraege (eine Million
     # Digest-Eintraege = 3,68 s und +399 MB), nicht die Groesse eines einzelnen. Die Achsen

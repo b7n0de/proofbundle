@@ -466,7 +466,7 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
     #: or German and in either voice, that an int or a key is described names `int_bits`. The int or key is looked for
     #: outside the written form `<int, N bits>` itself.
     BESCHREIBT = re.compile(r"\b(?:is|are)\s+described\b|\bdescribes\b|\bbeschreibt\b|\bbeschrieben\b", re.I)
-    GANZZAHL_ODER_SCHLUESSEL = re.compile(r"\bint(?:eger)?s?\b|\bschl(?:ue|\u00fc)ssel\w*|\bganzzahl\w*", re.I)
+    GANZZAHL_ODER_SCHLUESSEL = re.compile(r"\bint(?:eger)?s?\b|\bkeys?\b|\bschl(?:ue|\u00fc)ssel\w*|\bganzzahl\w*", re.I)
     FORM = re.compile(r"<int, [^>]*>")
 
     @staticmethod
@@ -508,6 +508,12 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
     def test_control_the_german_sentence_of_65049431_is_caught(self):
         alt = ("    # BEREITS geloest, und zwar besser: `render_safe` BESCHREIBT einen riesigen Schluessel\n"
                "    # (`<int, 16610 bits>`), statt ihn zu drucken, und die Ablehnung nennt damit den Uebeltaeter.\n")
+        saetze = [s for p in self._prosa(alt) for s in self._beschreibende_saetze(p)]
+        self.assertEqual(len(saetze), 1, saetze)
+        self.assertNotIn("int_bits", saetze[0])
+
+    def test_control_an_english_key_sentence_without_the_budget_is_caught(self):
+        alt = "    # `render_safe` describes a huge key (`<int, 16610 bits>`) instead of printing it.\n"
         saetze = [s for p in self._prosa(alt) for s in self._beschreibende_saetze(p)]
         self.assertEqual(len(saetze), 1, saetze)
         self.assertNotIn("int_bits", saetze[0])
