@@ -121,7 +121,10 @@ INTERNE_MARKEN = (
 #:   and C700ED5-L3-01: this sentence said such an id passes).
 #:   An id with the letters of a listed term passes outside the three forms and their bounds, such as "finding 'G5'",
 #:   "finding #G5" and the second id of "findings G5 and F95".
-#: - NO SPELLING IS READ THAT THE PATTERNS DO NOT NAME. Each pattern reads its characters as they stand in it: another
+#: - NO SPELLING IS READ THAT THE PATTERNS DO NOT NAME. Each pattern reads its characters as they stand in it, and a
+#:   pattern compiled with re.IGNORECASE reads each letter in any case as Python's re module folds it: that fold also
+#:   reads the dotless ı and the dotted capital İ as i and the long ſ as s, so "the fındıng G5" and "(revıew of the
+#:   release, G5)" refuse the page (sixth delta reading of deep gate E for 7.0.0, finding C700ED6-L3-01). Another
 #:   apostrophe, other white space between two words of a pattern, another dash between the parts of an id is not
 #:   read as the one written there. So "the lens’s G5" with U+2019 is not in the form FUNDWORT_DAVOR, and "deep gate"
 #:   with U+00A0, two spaces or a line break between its words is neither a review word of INTERNE_MARKEN nor the
@@ -161,7 +164,8 @@ def ist_kennungsform(wort: str) -> bool:
 #: technical term and a finding, and the text around them says which. Where a word in the shape of an id stands in one
 #: of these forms, it refuses the page whether FACHWOERTER names it or not:
 #: - FUNDWORT_DAVOR: one of the words finding, findings, lens, lens's (with the apostrophe U+0027), lenses, register
-#:   row, juror, re-gate, probe, item, row, card or order, in any case and as a whole word, stands before it. After the word come, in this order:
+#:   row, juror, re-gate, probe, item, row, card or order, in any case as the re module folds it (see above) and as a
+#:   whole word, stands before it. After the word come, in this order:
 #:   optional white space, line breaks included, of any length; at most one colon or opening parenthesis; optional
 #:   white space; and at most one backtick right before the id ("finding G5", "finding: G5", "finding `G5",
 #:   "lens\nF95"). "finding ` G5" is not this form. The whole text before the word is read, not a window. Its end is
@@ -172,7 +176,8 @@ def ist_kennungsform(wort: str) -> bool:
 #:   40 characters may precede the severity after the opening parenthesis, and none of those characters may be a
 #:   closing parenthesis ("G5 (P1)", "G5, (as P2)", "G5`, (P3)"). "G5 , (P1)" is not this form.
 #: - PRUEFKLAMMER_DAVOR: it stands after an opening parenthesis that begins with the letters deep gate, review, lens,
-#:   delta reading or run, in any case, the two words of deep gate and of delta reading joined by one space U+0020,
+#:   delta reading or run, in any case as the re module folds it, the two words of deep gate and of delta reading
+#:   joined by one space U+0020,
 #:   with at most 80 characters between those letters and the word and no
 #:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word. As above, `$` lets
 #:   one line break stand right before the word, outside the count of 80.
