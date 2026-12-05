@@ -48,7 +48,11 @@ another way ends the sentence before a capital, so the mark after it is not read
 C700ED4-L3-04 and -05). It reads release-source.json alone, every field but `abschnitte`. A number without a mark of a
 line is not read as one, so "holds 39 cases" and "than for 6.6.1" after a path pass; a line named before the path in
 its sentence, or with no path in the sentence, is not read either; and a name with another suffix than those above,
-outside the directories above, is not read as a path (MANIFEST.in, formal/z381_pruefentscheidung/Cargo.lock).
+outside the directories above, is not read as a path (MANIFEST.in, formal/z381_pruefentscheidung/Cargo.lock). A path
+under one of the directories above runs on over letters, digits, underscores, dots, hyphens and slashes, so a mark
+written onto it with no white space between is read as part of the path, not as a mark: "src/proofbundle/renewal.py.Line
+901" and "src/proofbundle/renewal.py-L901" pass, while the same marks written onto a name outside those directories are
+refused ("renewal.py.Line 901", "renewal.py-L901", "CHANGELOG.md.Line 43"; seventh delta reading, finding L6E7-02).
 """
 from __future__ import annotations
 
@@ -306,6 +310,32 @@ def test_control_a_full_stop_after_a_path_ends_its_sentence():
     assert _problems(source) == []
     source["warum_diese_datei"] += " It was read in src/proofbundle/renewal.py at line 4."
     assert _problems(source)
+
+
+#: Seventh delta reading of deep gate E for 7.0.0, finding L6E7-02: a mark written onto a path with no white space between.
+GLUED = (".Line 901", "-L901", ".line 901", "-Line 901")
+
+
+def test_RED_a_mark_written_onto_a_path_under_a_directory_is_part_of_the_path_and_the_docstring_names_it():
+    """L6E7-02, by a generator over the four paths and four glued marks: onto a path under one of the directories the mark
+    is read as part of the path and passes; onto the file name alone, and onto CHANGELOG.md, it is read as a mark and
+    refuses the field. The docstring names the limit with its examples. The oracle of the split is the docstring's own
+    rule, written out here: a path under a directory runs on over letters, digits, `_`, `.`, `-` and `/`."""
+    in_einem_verzeichnis = ("src/", "tools/", "docs/")
+    checked = 0
+    for path in PATHS:
+        for glued in GLUED:
+            for name in dict.fromkeys((path, path.rsplit("/", 1)[-1])):    # CHANGELOG.md is its own file name: once
+                source = _source()
+                source["warum_diese_datei"] += f" It was read in {name}{glued} holds it."
+                passes = name.startswith(in_einem_verzeichnis)
+                assert (not _problems(source)) is passes, (name, glued)
+                checked += 1
+    assert checked == 3 * 4 * 2 + 1 * 4
+    doc = " ".join(__doc__.split())
+    for words in ('"src/proofbundle/renewal.py.Line 901"', '"src/proofbundle/renewal.py-L901"', '"renewal.py.Line 901"',
+                  '"renewal.py-L901"', '"CHANGELOG.md.Line 43"', "runs on over letters, digits, underscores, dots, hyphens"):
+        assert words in doc, words
 
 
 def test_control_a_copied_changelog_entry_keeps_its_own_wording():
