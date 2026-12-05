@@ -20,21 +20,29 @@ number is one form short each time. So the rule no longer lists forms. It finds 
 docs/, tests/, scripts/, release_notes/, conformance/ or examples/, CHANGELOG.md, and any name with one of the suffixes
 .py, .rs, .md, .json, .toml, .yaml, .yml, .txt, .sh, .rst, .cfg, .ini, .xml, .html or .csv) and reads the rest of its
 sentence, other paths in it skipped. A sentence ends at a full stop, a question or an exclamation mark that stands
-before a capital, a parenthesis, a backtick, a bracket or the end; a dot inside a name, or the dot that closes i.e.,
-e.g. or cf., does not end it. Any mark of a line in that rest refuses the field: the words line, lines or ll. in any
-case, an L with a number, or a colon or # with a number right after the path or after the backtick that closes it
-(fourth delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed).
+before a capital, a parenthesis, a backtick, a bracket or the end; a dot inside a name does not end it, nor the dot
+that closes i.e., e.g. or cf. written so, in lower case and without a space. Three marks of a line in that rest refuse
+the field, and only these: the words line, lines or ll. in any case; an L directly followed by a number; and a colon
+or # with a number right after the path or right after the backtick that closes it (fourth delta reading, finding
+C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed).
 
 THE FOURTH DELTA READING of deep gate E for 7.0.0 found the rule short of its own sentences (findings L6E4-07 and
 L6E4-08): the sentence ended at "i.e." before a capital, so "i.e. Line 901" passed, and the suffix list had no .txt or
 .sh, so an Internet-Draft in text form and a shell script of this tree passed with "line 40" after them.
 
-LIMITS, said here. It reads release-source.json alone, every field but `abschnitte`. A number without a mark of a line
-is not read as one, so "holds 39 cases" and "than for 6.6.1" after a path pass; a line named before the path in its
-sentence, or with no path in the sentence, is not read either; a name with another suffix than those above, outside
-the directories above, is not read as a path (MANIFEST.in, formal/z381_pruefentscheidung/Cargo.lock); and the dot
-of any abbreviation but i.e., e.g. and cf. before a capital ends the sentence, so a mark after it is not read
-("at approx. L901"; fourth delta reading, findings C700ED4-L3-04 and -05).
+LIMITS, said here. THE RULE READS THE FORMS NAMED ABOVE AND NO OTHER. Every other form is not read, and the field
+passes. The fifth delta reading of deep gate E for 7.0.0 (findings L6E5-05 to -07 and C700ED5-L3-05 to -07) found
+again a spelling past a sentence that promised more than its expression read, as each reading before it had; so the
+promise is narrowed to what the expressions read, and the examples below are named, not the bound. Another
+abbreviation or spelling of a line is not read ("l. 901", "ln. 901", "lineno 901", "L 901" with a space); a colon or #
+after another character that closes the path is not read ('"src/proofbundle/renewal.py":901',
+"**src/proofbundle/renewal.py**:901", "(src/proofbundle/renewal.py):901"); the dot of i.e., e.g. or cf. written
+another way ends the sentence before a capital, so the mark after it is not read ("Cf. Line 901", "I.e. Line 901",
+"i. e. Line 901"), and so does the dot of any other abbreviation ("at approx. L901"; fourth delta reading, findings
+C700ED4-L3-04 and -05). It reads release-source.json alone, every field but `abschnitte`. A number without a mark of a
+line is not read as one, so "holds 39 cases" and "than for 6.6.1" after a path pass; a line named before the path in
+its sentence, or with no path in the sentence, is not read either; and a name with another suffix than those above,
+outside the directories above, is not read as a path (MANIFEST.in, formal/z381_pruefentscheidung/Cargo.lock).
 """
 from __future__ import annotations
 
@@ -159,6 +167,57 @@ def test_a_named_limit_passes_and_the_docstring_names_it(named):
     assert not _problems(source)
     doc = " ".join(__doc__.split())
     assert ("approx. L901" if "approx." in named else named.split()[4].rstrip(",")) in doc
+
+
+#: Fifth delta reading of deep gate E for 7.0.0 (L6E5-05 to -07, C700ED5-L3-05 to -07): each form a finding measured past
+#: the rule, with the words the docstring names it by. The rule is not widened to read them; the promise is narrowed, so
+#: each passes and the docstring says so.
+NOT_READ = (
+    ("It was read in src/proofbundle/renewal.py, l. 901.", '"l. 901"'),
+    ("It was read in src/proofbundle/renewal.py, ln. 901.", '"ln. 901"'),
+    ("It was read in src/proofbundle/renewal.py, lineno 901.", '"lineno 901"'),
+    ("It was read in src/proofbundle/renewal.py, L 901.", '"L 901" with a space'),
+    ('It was read in "src/proofbundle/renewal.py":901.', '\'"src/proofbundle/renewal.py":901\''),
+    ("It was read in **src/proofbundle/renewal.py**:901.", '"**src/proofbundle/renewal.py**:901"'),
+    ("It was read in (src/proofbundle/renewal.py):901.", '"(src/proofbundle/renewal.py):901"'),
+    ("It was read in src/proofbundle/renewal.py, Cf. Line 901.", '"Cf. Line 901"'),
+    ("It was read in src/proofbundle/renewal.py, I.e. Line 901.", '"I.e. Line 901"'),
+    ("It was read in src/proofbundle/renewal.py, i. e. Line 901.", '"i. e. Line 901"'),
+)
+
+
+@pytest.mark.parametrize("planted, words", NOT_READ)
+def test_RED_a_form_the_rule_does_not_read_passes_and_the_docstring_names_it(planted, words):
+    source = _source()
+    source["warum_diese_datei"] += " " + planted
+    assert not _problems(source), "the example passes: the rule does not read this form"
+    doc = " ".join(__doc__.split())
+    assert words in doc
+    assert "THE RULE READS THE FORMS NAMED ABOVE AND NO OTHER. Every other form is not read" in doc
+
+
+def _cases(word):
+    """Every spelling of `word` in upper and lower case, letters only varied."""
+    spellings = [""]
+    for ch in word:
+        spellings = [s + c for s in spellings for c in ({ch.lower(), ch.upper()} if ch.isalpha() else {ch})]
+    return sorted(spellings)
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_every_mark_the_docstring_names_is_read_in_every_case_and_place(path):
+    """The other direction of the narrowed promise, by a generator: the words line, lines and ll. in every case, an L with a
+    number in either case, and a colon or # after the path or after its closing backtick, each refuses the field."""
+    planted = [f"It was read in {path}, {w} 901." for word in ("line", "lines", "ll.") for w in _cases(word)]
+    planted += [f"It was read in {path} {w}901." for w in ("L", "l")]
+    planted += [f"It was read in {q}{path}{q}{m}901." for q in ("", "`") for m in (":", "#", "#L", ":L")]
+    missed = []
+    for text in planted:
+        source = _source()
+        source["warum_diese_datei"] += " " + text
+        if not _problems(source):
+            missed.append(text)
+    assert len(planted) == 16 + 32 + 4 + 2 + 8 and missed == [], missed
 
 
 @pytest.mark.parametrize("free", [
