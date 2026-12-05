@@ -115,9 +115,18 @@ INTERNE_MARKEN = (
 #:   ASCII, keeps it from matching ("finding G5_extra", "finding éG5"); beside an id of several parts it can instead
 #:   leave a shorter run of its parts in the shape, which is then caught ("finding C700E-L1-01_x" refuses the page for
 #:   C700E-L1). The parts are joined by the ASCII hyphen-minus alone, so an id written with another dash, such as
-#:   U+2010 HYPHEN, U+2011 NON-BREAKING HYPHEN or U+2013 EN DASH, is not in the shape and passes ("finding RT‐04").
+#:   U+2010 HYPHEN, U+2011 NON-BREAKING HYPHEN or U+2013 EN DASH, is not in the shape as a whole; each part between
+#:   such dashes is a word of its own, which passes or refuses the page by these rules alone ("finding RT‐04" passes,
+#:   "finding C700E‐L1‐01" refuses it for C700E and L1; fifth delta reading of deep gate E for 7.0.0, findings L6E5-02
+#:   and C700ED5-L3-01: this sentence said such an id passes).
 #:   An id with the letters of a listed term passes outside the three forms and their bounds, such as "finding 'G5'",
 #:   "finding #G5" and the second id of "findings G5 and F95".
+#: - NO SPELLING IS READ THAT THE PATTERNS DO NOT NAME. Each pattern reads its characters as they stand in it: another
+#:   apostrophe, other white space between two words of a pattern, another dash between the parts of an id is not
+#:   read as the one written there. So "the lens’s G5" with U+2019 is not in the form FUNDWORT_DAVOR, and "deep gate"
+#:   with U+00A0, two spaces or a line break between its words is neither a review word of INTERNE_MARKEN nor the
+#:   start of PRUEFKLAMMER_DAVOR, so "(deep gate E, G5)" written so passes the page whole (fifth delta reading,
+#:   findings C700ED5-L3-02 and -03). The examples here are named, not the bound.
 #: - NOT EVERY ORDINARY WORD PASSES. A match can be the head of a longer word joined by dashes, so
 #:   "Ed25519-Key-based authentication" refuses the page for Ed25519-Key; and the letters of a review word can begin a
 #:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side. The
@@ -151,8 +160,8 @@ def ist_kennungsform(wort: str) -> bool:
 #: THE CONTEXT OF A FINDING, in these three forms and within these bounds, and in no other. The same letters can name a
 #: technical term and a finding, and the text around them says which. Where a word in the shape of an id stands in one
 #: of these forms, it refuses the page whether FACHWOERTER names it or not:
-#: - FUNDWORT_DAVOR: one of the words finding, findings, lens, lens's, lenses, register row, juror, re-gate, probe,
-#:   item, row, card or order, in any case and as a whole word, stands before it. After the word come, in this order:
+#: - FUNDWORT_DAVOR: one of the words finding, findings, lens, lens's (with the apostrophe U+0027), lenses, register
+#:   row, juror, re-gate, probe, item, row, card or order, in any case and as a whole word, stands before it. After the word come, in this order:
 #:   optional white space, line breaks included, of any length; at most one colon or opening parenthesis; optional
 #:   white space; and at most one backtick right before the id ("finding G5", "finding: G5", "finding `G5",
 #:   "lens\nF95"). "finding ` G5" is not this form. The whole text before the word is read, not a window. Its end is
@@ -163,7 +172,8 @@ def ist_kennungsform(wort: str) -> bool:
 #:   40 characters may precede the severity after the opening parenthesis, and none of those characters may be a
 #:   closing parenthesis ("G5 (P1)", "G5, (as P2)", "G5`, (P3)"). "G5 , (P1)" is not this form.
 #: - PRUEFKLAMMER_DAVOR: it stands after an opening parenthesis that begins with the letters deep gate, review, lens,
-#:   delta reading or run, in any case, with at most 80 characters between those letters and the word and no
+#:   delta reading or run, in any case, the two words of deep gate and of delta reading joined by one space U+0020,
+#:   with at most 80 characters between those letters and the word and no
 #:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word. As above, `$` lets
 #:   one line break stand right before the word, outside the count of 80.
 #: The case over the release texts in tests/test_render_release.py reads ids with patterns of its own (KONTEXT); they
@@ -185,8 +195,9 @@ def im_fundkontext(text: str, treffer: "re.Match") -> bool:
 #: The technical terms a page may name although they have the shape of an id, each with the source that defines it.
 #: An entry stands here because the page of the source names the term, never only so that a test passes; a test holds
 #: that each entry is on the rendered page and has a source, and reads a source that names a vector of a test package
-#: against the cases of that package in interop/ (fourth delta reading of deep gate E for 7.0.0, finding L6E4-01: OP17
-#: and OP20 stood here with the test package of a draft that holds neither).
+#: against the cases of that package in interop/, by their ids and the draft each case names, its author included
+#: (fourth delta reading of deep gate E for 7.0.0, finding L6E4-01: OP17 and OP20 stood here with the test package of a
+#: draft that holds neither; fifth, finding C700ED5-L3-04: the author was not read).
 FACHWOERTER = {
     "AVX-512": "Intel 64 and IA-32 Architectures Software Developer's Manual: the AVX-512 instruction set extensions",
     "AVX2": "Intel 64 and IA-32 Architectures Software Developer's Manual: Intel Advanced Vector Extensions 2",

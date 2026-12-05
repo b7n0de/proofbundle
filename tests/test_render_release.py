@@ -1270,15 +1270,18 @@ AUTORITAET = (r"^(?:RFC \d{4},|FIPS \d{3}|RustSec Advisory Database: RUSTSEC-\d{
 
 def _quelle_traegt_den_vektor(quelle):
     """None if the source names no vector of a test package; else whether the package of that draft in interop/ holds a
-    case with that id. A draft without its package here cannot be read and counts as False."""
+    case with that id whose field `draft` names that draft, its author included. A draft without its package here cannot
+    be read and counts as False (fifth delta reading of deep gate E for 7.0.0, finding C700ED5-L3-04: the author part of
+    the name was dropped and the field `draft` never read, so a source naming another author's draft passed)."""
     import re
-    m = re.fullmatch(r"draft-[a-z0-9]+-([a-z0-9-]+-\d{2}), its test package: vector (\S+)", quelle)
+    m = re.fullmatch(r"(draft-[a-z0-9]+-([a-z0-9-]+-\d{2})), its test package: vector (\S+)", quelle)
     if m is None:
         return None
-    ordner = REPO / "interop" / m.group(1) / "cases"
+    ordner = REPO / "interop" / m.group(2) / "cases"
     if not ordner.is_dir():
         return False
-    return m.group(2) in {json.loads(p.read_text(encoding="utf-8")).get("id") for p in ordner.glob("*.json")}
+    faelle = [json.loads(p.read_text(encoding="utf-8")) for p in ordner.glob("*.json")]
+    return any(f.get("id") == m.group(3) and f.get("draft") == m.group(1) for f in faelle)
 
 
 class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
@@ -1329,6 +1332,9 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
             self.assertIs(_quelle_traegt_den_vektor("draft-gruszka-audit-decision-receipts-07, its test package: vector "
                                                     + falsch), False)
         self.assertIs(_quelle_traegt_den_vektor("draft-gruszka-audit-decision-receipts-07, its test package: vector F95"), True)
+        # C700ED5-L3-04: the same vector under the draft of another author is no source of the term
+        self.assertIs(_quelle_traegt_den_vektor("draft-someoneelse-audit-decision-receipts-07, its test package: vector F95"),
+                      False)
 
     def test_the_page_of_the_source_names_no_internal_marker(self):
         self.assertEqual(_rr.interne_marken(self._seite()), [])
@@ -1404,6 +1410,10 @@ class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
         # fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L3-01
         ("finding L6E3", []),
         ("finding RT‐04", []),
+        # fifth delta reading of deep gate E for 7.0.0: the parts of an id written with another dash are words of their own
+        # (L6E5-02, C700ED5-L3-01), and an apostrophe the pattern does not name is not read (C700ED5-L3-02)
+        ("finding C700E‐L1‐01", ["C700E", "L1"]),
+        ("the lens’s G5", []),
     )
 
     def _woerter(self, text):
@@ -1417,6 +1427,24 @@ class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn('"' + text + '"', kommentar, "the comment names this limit in these words")
                 self.assertEqual(self._woerter(text), erwartet)
+
+    def test_RED_no_spelling_is_read_that_the_patterns_do_not_name(self):
+        """Fifth delta reading of deep gate E for 7.0.0, findings C700ED5-L3-02 and -03: the comment named no limit for an
+        apostrophe or for white space the patterns do not hold. The promise is narrowed to the characters the patterns
+        hold, and each example is measured here against a fixed result, beside the spelling the pattern does name."""
+        quelle = Path(_rr.__file__).read_text(encoding="utf-8")
+        kommentar = " ".join(z.strip().lstrip("#: ").strip() for z in quelle.splitlines())
+        for words in ("NO SPELLING IS READ THAT THE PATTERNS DO NOT NAME.", "with U+00A0, two spaces or a line break between its words",
+                      "lens's (with the apostrophe U+0027)", "the two words of deep gate and of delta reading joined by one space U+0020",
+                      "The examples here are named, not the bound."):
+            with self.subTest(words=words):
+                self.assertIn(words, kommentar)
+        self.assertNotIn("is not in the shape and passes", kommentar)
+        for zwischen in (" ", "  ", "\n"):
+            with self.subTest(zwischen=repr(zwischen)):
+                self.assertEqual(self._woerter("(deep" + zwischen + "gate E, G5)"), [])
+        self.assertEqual(self._woerter("(deep gate E, G5)"), ["deep gate", "G5"])
+        self.assertEqual(self._woerter("the lens's G5"), ["G5"])
 
     def test_RED_the_comment_says_the_case_over_the_release_texts_reads_with_patterns_of_its_own(self):
         """Fourth delta reading of deep gate E for 7.0.0, finding L6E4-04: the comment said the three forms of a finding
