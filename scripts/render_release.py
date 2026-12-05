@@ -99,7 +99,7 @@ INTERNE_MARKEN = (
 #: id refuses the page unless FACHWOERTER names it, with the source that defines it. A technical term that is not on
 #: the list refuses the page until it is named there. That strictness is the point, and it is said here.
 #:
-#: WHAT THE RULE PROMISES, AND NO MORE. Four counter-readings of this rule (PB584-SEITENREGEL-R1 to R4) each found new
+#: WHAT THE RULE PROMISES, AND NO MORE. Five counter-readings of this rule (PB584-SEITENREGEL-R1 to R5) each found new
 #: edges of a recognition by form, and an edge of a pattern is not closed by one more pattern. So the promise is cut to
 #: what the code does, and the regular expressions below decide: the sentences here and in THE CONTEXT OF A FINDING
 #: describe them with examples and do not replace them. The rule refuses a page for
@@ -117,12 +117,12 @@ INTERNE_MARKEN = (
 #: - NOT EVERY ORDINARY WORD PASSES. A match can be the head of a longer word joined by dashes, so
 #:   "Ed25519-Key-based authentication" refuses the page for Ed25519-Key; and the letters of a review word can begin a
 #:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side. The
-#:   author words the sentence another way, out of the context of a finding. A technical term that FACHWOERTER does not
-#:   list and that stands outside that context can instead be named there, where a source defines it; listing a term
-#:   does not exempt it in the context of a finding.
-#: The cases of tests/test_render_release.py check each example of a limit above against a fixed result and that it is
-#: written here, and selected cases on both sides of each bound of THE CONTEXT OF A FINDING. They do not prove that
-#: these sentences describe every edge.
+#:   author can reword a sentence so that the unwanted match no longer occurs; for a listed term refused in a finding
+#:   context, the author can instead word it outside that context. An unlisted technical term outside that context can
+#:   be named in FACHWOERTER when a source defines it; listing a term does not exempt it in a finding context.
+#: The tests check the listed limit examples against fixed results and verify that those strings appear in the promise
+#: comment. They also exercise selected context cases; they do not check both sides of every stated bound or prove that
+#: the comments describe every edge correctly.
 #: The shape: a capital, then capitals, small letters or digits, then one or more parts after a dash that each begin
 #: with a capital or a digit (C700E-L1-01, RT-04, F-9, SHA-1, ML-DSA-65, L3-620v6-T15, R6b-1, Abc-1); or one to four
 #: capitals and digits, with one letter after them at most (S120, L4, R6b, ES256, OP17). A match with a dash counts
@@ -150,9 +150,9 @@ def ist_kennungsform(wort: str) -> bool:
 #:   white space; and at most one backtick right before the id ("finding G5", "finding: G5", "finding `G5",
 #:   "lens\nF95"). "finding ` G5" is not this form. The whole text before the word is read, not a window.
 #: - SCHWERE_DANACH: right after it come, in this order: at most one backtick, at most one comma, optional white space,
-#:   and an opening parenthesis in which a severity P0, P1, P2 or P3, in capitals and as a word, follows within 40
-#:   characters that hold no closing parenthesis ("G5 (P1)", "G5, (as P2)", "G5`, (P3)"). "G5 , (P1)" is not this
-#:   form.
+#:   and an opening parenthesis followed by a severity P0, P1, P2 or P3, in capitals and bounded as a word. At most
+#:   40 characters may precede the severity after the opening parenthesis, and none of those characters may be a
+#:   closing parenthesis ("G5 (P1)", "G5, (as P2)", "G5`, (P3)"). "G5 , (P1)" is not this form.
 #: - PRUEFKLAMMER_DAVOR: it stands after an opening parenthesis that begins with the letters deep gate, review, lens,
 #:   delta reading or run, in any case, with at most 80 characters between those letters and the word and no
 #:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word.
