@@ -98,7 +98,9 @@ class Vector:
 
     @property
     def digest(self) -> str:
-        return hashlib.sha256(self.content).hexdigest()
+        # under the first chain's algorithm, the one the policy names for the data digests (C700E-L3-05); for OURS that
+        # is sha256, so its bytes are the reference tool's as before
+        return hashlib.new(self.first_hash, self.content).hexdigest()
 
     def build(self, tamper_role: "str | None" = None) -> list:
         """T1 and T2 under first_hash, then a hash-tree renewal to renewed_hash with T3. Each stamp has its own key.
@@ -115,12 +117,12 @@ class Vector:
                                 signers={"ed25519": k["T3"]})
         return seq
 
-    def policy(self, windows: dict, horizons: dict) -> "rn.StampPolicy":
+    def policy(self, windows: dict, horizons: dict, data_hash_alg: "str | None" = None) -> "rn.StampPolicy":
         keys = tuple(rn.StampKey(key_id=r, public_keys={"ed25519": _pub(self.keys[r])},
                                  not_before=self.not_before, not_after=_t(windows[r]))
                      for r in ("T1", "T2", "T3"))
         return rn.StampPolicy(keys=keys, hash_horizons={a: _t(h) for a, h in horizons.items()},
-                              verification_time=self.v)
+                              verification_time=self.v, data_hash_alg=data_hash_alg or self.first_hash)
 
 
 # --- our half: exactly the reference tool's parameters -------------------------------------------------------
@@ -164,10 +166,10 @@ EXPECTED = {1: "VERIFIED", 2: "WITHHELD", 3: "VERIFIED", 4: "WITHHELD", 5: "WITH
             6: "VERIFIED", 7: "WITHHELD", 8: "VERIFIED", 9: "WITHHELD", 10: "WITHHELD"}
 # the check that must fail for each WITHHELD case (the reason, not merely ok False)
 EXPECTED_FAILING = {2: {"renewal:stamp:c0a0:window"},
-                    4: {"renewal:stamp:c0a1:horizon", "renewal:renewal_before_horizon:c1"},
+                    4: {"renewal:stamp:c0a1:horizon", "renewal:renewal_before_horizon:c1", "renewal:data_digests:horizon"},
                     5: {"renewal:stamp:c0a0:signature"},
                     7: {"renewal:stamp:c0a1:window"},
-                    9: {"renewal:stamp:c0a1:horizon", "renewal:renewal_before_horizon:c1"},
+                    9: {"renewal:stamp:c0a1:horizon", "renewal:renewal_before_horizon:c1", "renewal:data_digests:horizon"},
                     10: {"renewal:stamp:c0a1:signature"}}
 
 
@@ -300,9 +302,10 @@ def test_a_hash_without_a_horizon_is_never_read_as_no_limit() -> None:
 
 def test_renewal_before_horizon_of_every_algorithm_of_the_renewed_chain() -> None:
     """A chain that mixes algorithms (hand-built): its last stamp is sha3-256 and within horizon, its first is
-    sha256. The hash-tree renewal must come before the horizon of sha256 too; only that rule fires here."""
+    sha256. The hash-tree renewal must come before the horizon of sha256 too; only that rule fires here. The data
+    digests are sha3-256 here, so the data rule of C700E-L3-05 stays out of the way."""
     vec = OURS
-    k, d = vec.keys, [vec.digest]
+    k, d = vec.keys, [hashlib.sha3_256(vec.content).hexdigest()]
     t1, t2, t3 = vec.times
     a0 = rn.build_initial_sequence(d, hash_alg="sha256", time=t1, sig_alg="ed25519", signers={"ed25519": k["T1"]})[0][0]
     a1 = rn._make_ats("sha3-256", compute_digest(a0.token().encode(), "sha3-256"), t2, "confirmed", "ed25519",
@@ -312,16 +315,17 @@ def test_renewal_before_horizon_of_every_algorithm_of_the_renewed_chain() -> Non
     windows = {"T1": _LONG, "T2": _LONG, "T3": _LONG}
     # sha256 is relied on by a0 only up to t2; its horizon lies between t2 and t3
     horizons = {"sha256": "2027-06-01T00:00:00Z", "sha3-256": "2050-01-01T00:00:00Z", "sha3-512": "2050-01-01T00:00:00Z"}
-    res = rn.verify_sequence(seq, d, stamp_policy=vec.policy(windows, horizons))
+    res = rn.verify_sequence(seq, d, stamp_policy=vec.policy(windows, horizons, "sha3-256"))
     assert res.ok is False
     assert _failing(res) == {"renewal:renewal_before_horizon:c1", "renewal:every_stamp"}
     # with a later sha256 horizon the same sequence verifies (the structure itself is sound)
     horizons["sha256"] = "2035-01-01T00:00:00Z"
-    assert rn.verify_sequence(seq, d, stamp_policy=vec.policy(windows, horizons)).ok is True
+    assert rn.verify_sequence(seq, d, stamp_policy=vec.policy(windows, horizons, "sha3-256")).ok is True
 
 
 @pytest.mark.parametrize("bad", ["policy-as-dict", "keys-not-tuple", "key-not-stampkey", "not_after-bool",
-                                 "not_before-after-not_after", "horizon-str", "v-str", "public_keys-not-dict"])
+                                 "not_before-after-not_after", "horizon-str", "v-str", "public_keys-not-dict",
+                                 "data_hash_alg-not-text"])
 def test_a_malformed_policy_object_fails_closed(bad: str) -> None:
     vec, seq, policy = _case(1)
     k0 = policy.keys[0]
@@ -339,6 +343,8 @@ def test_a_malformed_policy_object_fails_closed(bad: str) -> None:
         p = dataclasses.replace(policy, hash_horizons=dict(policy.hash_horizons, sha256="2035"))
     elif bad == "v-str":
         p = dataclasses.replace(policy, verification_time=str(vec.v))
+    elif bad == "data_hash_alg-not-text":
+        p = dataclasses.replace(policy, data_hash_alg=256)
     else:
         p = dataclasses.replace(policy, keys=(dataclasses.replace(k0, public_keys=None),) + policy.keys[1:])
     res = rn.verify_sequence(seq, [vec.digest], stamp_policy=p)
@@ -350,7 +356,7 @@ def _policy_dict(vec: Vector, windows: dict, horizons: dict) -> dict:
     return {"keys": [{"key_id": r, "public_keys": {"ed25519": _pub(vec.keys[r]).hex()},
                       "not_before": vec.not_before, "not_after": _t(windows[r])} for r in ("T1", "T2", "T3")],
             "hash_horizons": {a: _t(h) for a, h in horizons.items()},
-            "verification_time": vec.v}
+            "verification_time": vec.v, "data_hash_alg": vec.first_hash}
 
 
 @pytest.mark.parametrize("n", [1, 2, 4, 5])
@@ -382,6 +388,10 @@ def test_from_dict_gives_the_same_verdict(n: int) -> None:
     lambda d: d["keys"][0].__setitem__("public_keys", {"rsa": "00"}),
     lambda d: d["keys"][0].__setitem__("public_keys", {}),
     lambda d: d.__setitem__("unknown_field", 1),
+    lambda d: d.pop("data_hash_alg"),
+    lambda d: d.__setitem__("data_hash_alg", None),
+    lambda d: d.__setitem__("data_hash_alg", ""),
+    lambda d: d.__setitem__("data_hash_alg", 256),
     lambda d: d["keys"][0].__setitem__("not_before", d["keys"][0]["not_after"] + 1),
 ])
 def test_from_dict_refuses_a_missing_or_mistyped_field(mutate) -> None:
@@ -412,6 +422,8 @@ def _reference_reading(vec: Vector, seq: list, windows: dict, horizons: dict, *,
         if horizons_on and ref >= h.get(a.hash_alg, 0):
             bad = True
     if horizons_on and seq[1][0].time >= h[vec.first_hash]:
+        bad = True
+    if horizons_on and vec.v >= h.get(vec.first_hash, 0):    # the data digests at V (C700E-L3-05)
         bad = True
     return "WITHHELD" if bad else "VERIFIED"
 
@@ -444,7 +456,8 @@ def test_require_pq_counts_a_pq_leg_verified_under_the_stamp_policy() -> None:
     seq_pq = rn.renew_timestamp(seq, time=t2, sig_alg="mldsa65", signers={"mldsa65": m})
     keys = (rn.StampKey(key_id="T1", public_keys={"ed25519": _pub(vec.keys["T1"])}, not_before=vec.not_before, not_after=vec.v),
             rn.StampKey(key_id="PQ", public_keys={"mldsa65": m_pub}, not_before=vec.not_before, not_after=vec.v))
-    policy = rn.StampPolicy(keys=keys, hash_horizons={"sha256": _t("2035-01-01T00:00:00Z")}, verification_time=vec.v)
+    policy = rn.StampPolicy(keys=keys, hash_horizons={"sha256": _t("2035-01-01T00:00:00Z")}, verification_time=vec.v,
+                            data_hash_alg="sha256")
     res = rn.verify_sequence(seq_pq, d, stamp_policy=policy, require_pq=True)
     assert res.ok is True, [str(c) for c in res.checks]
     res = rn.verify_sequence(seq, d, stamp_policy=policy, require_pq=True)
@@ -466,7 +479,8 @@ def test_require_pq_counts_the_policy_check_beside_a_caller_anchor() -> None:
     seq_pq = rn.renew_timestamp(seq, time=t2, sig_alg="mldsa65", signers={"mldsa65": m})
     keys = (rn.StampKey(key_id="T1", public_keys={"ed25519": _pub(vec.keys["T1"])}, not_before=vec.not_before, not_after=vec.v),
             rn.StampKey(key_id="PQ", public_keys={"mldsa65": m_pub}, not_before=vec.not_before, not_after=vec.v))
-    policy = rn.StampPolicy(keys=keys, hash_horizons={"sha256": _t("2035-01-01T00:00:00Z")}, verification_time=vec.v)
+    policy = rn.StampPolicy(keys=keys, hash_horizons={"sha256": _t("2035-01-01T00:00:00Z")}, verification_time=vec.v,
+                            data_hash_alg="sha256")
     res = rn.verify_sequence(seq_pq, d, stamp_policy=policy, anchor_verifier=lambda a: True, require_pq=True)
     assert res.ok is True, [str(c) for c in res.checks]
     assert any(c.name == "renewal:last_anchor" and "caller anchor_verifier" in c.detail for c in res.checks)

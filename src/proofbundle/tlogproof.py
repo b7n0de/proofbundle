@@ -10,8 +10,10 @@ and optionally cosigned by witnesses. Because it verifies against a fixed set of
 Byte-exact rules (the ones that bite):
   - Line 1 MUST be exactly ``c2sp.org/tlog-proof@v1``.
   - Line 2 MAY be ``extra <base64>`` (STANDARD RFC 4648 §4 base64). Omitted when absent — never
-    an empty ``extra``. The extra data is **unauthenticated**: it exists to carry data needed to
-    reconstruct the leaf hash; a verifier MUST NOT trust it.
+    an empty ``extra``: the producers here write no extra line for ``None`` or for ``b""``, and the
+    parser refuses an extra line that carries no data, as the reference implementation of the format
+    does (transparency-dev/formats, ``proof/tlog_proof.go``). The extra data is **unauthenticated**: it
+    exists to carry data needed to reconstruct the leaf hash; a verifier MUST NOT trust it.
   - Next line: ``index <decimal>`` — zero-based entry index, ASCII decimal, no leading zeros
     (a lone ``0`` is allowed).
   - Then zero or more non-empty lines: the inclusion-proof hashes, one standard-base64 SHA-256
@@ -19,6 +21,12 @@ Byte-exact rules (the ones that bite):
   - Then ONE empty line, then the signed checkpoint **verbatim** (which itself contains its own
     empty-line separator and signature/cosignature lines) — so the proof-vs-checkpoint split is
     the FIRST empty line, never the last.
+
+The producers frame the note as its verifier frames it, but they do not apply the verifier's budget on
+signature lines (``DEFAULT_BUDGET.signatures``): that budget guards a verifier against foreign files, C2SP
+sets no such limit, and an operator's own note with more cosignatures is still packaged (see
+``checkpoint._split_signed_note``). The parser and the verifier of this library refuse a proof built from
+such a note (sixth delta reading of deep gate E for 7.0.0, finding L6E6-01, named rather than changed).
 
 Verification (spec steps, all offline):
   1. compute the leaf hash — application-specific; for proofbundle the leaf is the exact payload
@@ -40,13 +48,14 @@ import base64
 from typing import Optional, Sequence
 
 from . import merkle
-from .budget import DEFAULT_BUDGET, render_text
+from .budget import DEFAULT_BUDGET
 from .canonical import (_bytes_von, _ein_stand, _folge_von, _ganzzahl_von, _plain_for_jcs,
                         _zeichen_von)
-from .checkpoint import (_LARGEST_UINT64, _log_key_material_of, _split_signed_note, _uint64_decimal,
-                         expected_origin_wellformed, verify_checkpoint, witness_quorum)
+from .checkpoint import (_LARGEST_UINT64, _baumgroesse_der_note, _log_key_material_of, _origin_wellformed,
+                         _split_signed_note, _uint64_decimal, expected_origin_wellformed, verify_checkpoint,
+                         witness_quorum)
 from .errors import BundleFormatError, ProofBundleError
-from ._wire_b64 import decode_b64
+from ._wire_b64 import decode_b64, decode_b64_c2sp
 
 __all__ = ["MAGIC", "format_tlog_proof", "parse_tlog_proof", "tlog_proof_for_bundle",
            "verify_tlog_proof"]
@@ -65,11 +74,26 @@ def _b64d(value: str, what: str) -> bytes:
         raise BundleFormatError(f"{what} is not valid standard base64") from exc
 
 
+def _kappe_der_schritte(n_steps: int) -> None:
+    """ONE CAP ON THE STEPS OF AN INCLUSION PROOF, for the parser and for both producers (fifth delta reading of deep gate
+    E for 7.0.0, the sweep of the class of C700ED5-L1-01). `parse_tlog_proof` refused a proof of more than `merkle_path`
+    steps, and `format_tlog_proof` and `tlog_proof_for_bundle` wrote one: 257 steps built a proof this library's own
+    parser refuses. The count is known before any hash is decoded, so the producers check it there as the parser does."""
+    if n_steps > DEFAULT_BUDGET.merkle_path:
+        raise BundleFormatError(
+            f"inclusion proof has {n_steps} steps (> merkle_path={DEFAULT_BUDGET.merkle_path}) "
+            "— refused before decoding (DoS guard, cap before work)")
+
+
 @_ein_stand
 def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_checkpoint: str,
                       extra: Optional[bytes] = None) -> str:
     """Serialize a tlog-proof. ``signed_checkpoint`` is a complete signed note (log signature,
-    optionally cosignatures) included verbatim; it must end with a newline.
+    optionally cosignatures) included verbatim; it must end with a newline. The note is framed as its
+    verifier frames it, without the verifier's budget on signature lines (see the module docstring), and
+    ``extra`` of ``None`` or ``b""`` writes no extra line. An index below 0 or past 2**64 - 1 and a hash
+    of another length than 32 bytes are refused, as the parser of this library reads neither; these are
+    not all its refusals (eighth delta reading of deep gate E for 7.0.0, finding L6E8-01).
 
     Every argument is read once (lens run 8 at fddc00f4, the sweep of finding B): the index as an exact
     `int` (it was compared through the caller's `__lt__` and written through `__format__`), the note as
@@ -112,8 +136,13 @@ def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_check
     stored = plain_list(inclusion_proof)                # the list read once from storage
     # any other iterable read once, through the base iteration where it has one (round 12)
     inclusion_proof = stored if stored is not None else _folge_von(inclusion_proof)
+    _kappe_der_schritte(len(inclusion_proof))
     lines = [MAGIC]
-    if extra is not None:
+    # NO EMPTY EXTRA (sixth delta reading of deep gate E for 7.0.0, finding L6E6-05). The module's byte rule says an
+    # extra line is omitted when there is no extra data, and C2SP tlog-proof says the same ("If no extra data is
+    # present, this line is omitted"); `extra=b""` wrote the line `extra ` all the same, which the reference reader
+    # refuses ("tlog proof empty extra data"). Zero bytes are no extra data, so no line is written for them.
+    if extra:
         lines.append(f"extra {_b64(extra)}")
     lines.append(f"index {index}")
     for h in inclusion_proof:
@@ -143,7 +172,12 @@ def parse_tlog_proof(text: str) -> dict:
     pos = 1
     extra: Optional[bytes] = None
     if pos < len(lines) and lines[pos].startswith("extra "):
-        extra = _b64d(lines[pos][len("extra "):], "extra data")
+        daten = lines[pos][len("extra "):]
+        # The same rule as the producers above, read the way the reference reader reads it: an extra line with no
+        # data is refused, not read as `b""` (L6E6-05).
+        if not daten:
+            raise BundleFormatError("tlog-proof extra line carries no data — an empty extra is omitted, never written")
+        extra = _b64d(daten, "extra data")
         pos += 1
     if pos >= len(lines) or not lines[pos].startswith("index "):
         raise BundleFormatError("tlog-proof is missing the index line")
@@ -161,11 +195,7 @@ def parse_tlog_proof(text: str) -> dict:
     # Zeile zuerst (gemessen: 186408 Schritte bei 8 MiB, alle dekodiert, bevor root_from_inclusion 'too long'
     # sagte). `len(lines) - pos` ist ohne das Dekodieren berechenbar und exakt die Schrittzahl, also greift
     # die Owner-Ausnahme nicht. Ein Beweis ueber der Kappe kann per Konstruktion nie verifizieren.
-    n_steps = len(lines) - pos
-    if n_steps > DEFAULT_BUDGET.merkle_path:
-        raise BundleFormatError(
-            f"inclusion proof has {n_steps} steps (> merkle_path={DEFAULT_BUDGET.merkle_path}) "
-            "— refused before decoding (DoS guard, cap before work)")
+    _kappe_der_schritte(len(lines) - pos)
     proof = []
     for line in lines[pos:]:
         if not line:
@@ -190,7 +220,24 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
     """Build a tlog-proof from a proofbundle's own ``merkle`` object plus a signed checkpoint
     over the SAME root/size. No-Fake guard: the checkpoint's tree size and root MUST match the
     bundle's merkle fields — a proof whose checkpoint disagrees with its bundle is refused at
-    build time rather than left to fail at verify time."""
+    build time rather than left to fail at verify time. So is a checkpoint whose origin, size or
+    root line its verifier would refuse as malformed: each of the three lines is read by the rule
+    `verify_checkpoint` reads it with, and a root must be 32 bytes, as the inclusion proof binds a
+    SHA-256 root. The verifier's budget on signature lines is not applied here (see the module
+    docstring): a note with more signature lines than that budget builds a proof this library's parser
+    refuses.
+
+    The four ``merkle`` fields the proof is built from, ``tree_size``, ``root_b64``, ``leaf_index``
+    and ``inclusion_proof_b64``, are read by the rules `verify_bundle` reads them with, and the two
+    roots are compared as the bytes they decode to, not as texts. Each step of the inclusion proof
+    must also be the 32 bytes of one SHA-256 hash, as the format writes one per line; `verify_bundle`
+    takes a step of another length, so a bundle it verifies with such a step is refused here (sixth
+    delta reading, finding C700ED6-L1-01). A `leaf_index` below 0 or past 2**64 - 1 is refused, as the
+    index line of the format is a uint64 (finding L6E8-01). These are not all its refusals: an ``extra`` that
+    is not bytes or None, for one, is refused as :func:`format_tlog_proof` refuses it (ninth delta reading of
+    deep gate E for 7.0.0, finding L6E9-02). Every refusal is a
+    `ProofBundleError`. The builder does not verify the bundle: its signature, its other fields and
+    whether the inclusion proof binds the payload are left to `verify_bundle`."""
     from ._plain_value import plain_json  # noqa: PLC0415
     from .signature import plain_text  # noqa: PLC0415
     if not issubclass(type(bundle), dict):    # iter5 never-raise: non-dict raised raw AttributeError from .get
@@ -214,15 +261,44 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
                                    apply_budget_cap=False)[0].split("\n")
     if len(note_text) < 3:
         raise BundleFormatError("signed checkpoint note must have at least 3 lines")
-    # The bundle's value is compared as text: `str()` of a `tree_size` of `10**5000` raised ValueError
-    # here (lens run 10 generator on d6d89763). `render_text` writes an int of up to 8192 bits in decimal
-    # as `str()` did, and a larger one as a description no note line equals, so it is a mismatch.
-    if note_text[1] != render_text(mk.get("tree_size")):
+    # THE NOTE BY THE RULES OF ITS VERIFIER (fourth delta reading of deep gate E for 7.0.0, finding L6E4-05, and its
+    # neighbours in the same three lines). This builder compared the size line with a rendered text of the bundle's
+    # value, compared the root line with the bundle's text alone, and did not read the origin. So a note that
+    # `verify_checkpoint` refuses as malformed built a proof: a size line that is no uint64 (the bounded text written
+    # for an int past 8192 bits, or 2**64), a root line that is no standard base64, an origin with an edge space or an
+    # invisible character. Each line is read here by the rule the verifier reads it with, and the bundle's tree size is
+    # compared as the integer it is, never as a text, so no rendering of a value outside the contract of
+    # `budget.render_safe` decides. A root of another length than 32 bytes is refused as well: the inclusion proof binds
+    # a SHA-256 root, so such a proof could never verify.
+    if not _origin_wellformed(note_text[0]):
+        raise BundleFormatError("checkpoint origin must be a printable-ASCII identity without edge/double spaces, "
+                                "invisible characters, or '+' (malformed)")
+    size = _baumgroesse_der_note(note_text[1])
+    try:
+        root = decode_b64_c2sp(note_text[2])
+    except (ValueError, TypeError) as exc:
+        raise BundleFormatError("checkpoint root is not valid standard base64") from exc
+    if len(root) != 32:
+        raise BundleFormatError("checkpoint root must be 32 bytes, the SHA-256 root an inclusion proof binds")
+    # THE BUNDLE BY THE RULES OF ITS VERIFIER (fifth delta reading of deep gate E for 7.0.0, findings L6E5-01,
+    # C700ED5-L1-01 and C700ED5-L1-02). The note was read by its verifier's rules, the bundle was not: the root line was
+    # compared with `merkle.root_b64` as a text, so a note `verify_checkpoint` reads, whose root is the bundle's 32 bytes
+    # written with a pad bit set, was refused, and a bundle whose `root_b64` `verify_bundle` refuses for that pad bit was
+    # built from. A missing `leaf_index` raised KeyError and an `inclusion_proof_b64` that is no list raised TypeError,
+    # past the `ProofBundleError` this builder raises everywhere else, and a missing list was read as an empty one. The
+    # four fields are read here by the helpers `verify_bundle` reads them with, and the roots are compared as bytes.
+    from .bundle import _b64d as _feld_b64, _require, _require_int  # noqa: PLC0415 - local import avoids an import cycle
+    if _require_int(mk, "tree_size", "merkle.tree_size") != size:
         raise BundleFormatError("checkpoint tree size does not match the bundle's merkle.tree_size")
-    if note_text[2] != mk.get("root_b64"):
+    if _feld_b64(_require(mk, "root_b64", "merkle.root_b64"), "merkle.root_b64") != root:
         raise BundleFormatError("checkpoint root does not match the bundle's merkle.root_b64")
-    proof = [_b64d(p, "merkle.inclusion_proof_b64[]") for p in mk.get("inclusion_proof_b64", [])]
-    return format_tlog_proof(mk["leaf_index"], proof, signed_checkpoint, extra=extra)
+    leaf_index = _require_int(mk, "leaf_index", "merkle.leaf_index")
+    proof_list = _require(mk, "inclusion_proof_b64", "merkle.inclusion_proof_b64")
+    if not isinstance(proof_list, list):
+        raise BundleFormatError("field merkle.inclusion_proof_b64 must be a list")
+    _kappe_der_schritte(len(proof_list))
+    proof = [_feld_b64(p, "merkle.inclusion_proof_b64[]") for p in proof_list]
+    return format_tlog_proof(leaf_index, proof, signed_checkpoint, extra=extra)
 
 
 def _tlog_failclosed(detail: str, expected_origin: "str | None" = None) -> dict:

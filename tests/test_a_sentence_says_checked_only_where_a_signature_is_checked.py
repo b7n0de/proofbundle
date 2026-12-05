@@ -11,8 +11,8 @@ tests/test_a_malformed_dsse_envelope_is_malformed_input.py, a comment in
 tests/test_rust_reads_a_malformed_dsse_envelope_as_python_does.py and a comment of the pilot profile in
 tools/pilot/github_write_profile.py, which read `crypto_ok` False as "a signature was checked and failed".
 
-THE PROPERTY, in two parts. The count, for each case, of the Ed25519 checks the verifier runs, measured by
-wrapping `dsse.verify_ed25519_pinned`, with the verdict beside it, and the `crypto_ok` the decision verifier
+THE PROPERTY, in two parts. The count, for each case, of the calls of `dsse.verify_ed25519_pinned`, the check of a
+`sig` under the key the verifier trusts, measured by wrapping it, with the verdict beside it, and the `crypto_ok` the decision verifier
 reports for the two cases. And the text, at every place above. Each place names both cases. A sentence that names
 one of them says that no signature is checked for it, calls nothing checked, and when it names the `sig` it names
 it as the envelope's one signature, because an envelope with a further signature that verifies still verifies.
@@ -87,7 +87,7 @@ def _with_sigs(*sigs: str) -> dict:
     return dict(ENV, signatures=[{"sig": s} for s in sigs])
 
 
-# (case, envelope, key, Ed25519 checks the verifier runs, verdict). The controls run one check each.
+# (case, envelope, key, calls of verify_ed25519_pinned, verdict). The controls run one check each.
 CASES = {
     "control, the intact envelope": (ENV, PUB, 1, True),
     "control, a flipped bit in the signature": (
@@ -369,3 +369,218 @@ ONE_RULE_EACH = {
 def test_control_each_rule_refuses_on_its_own(rule):
     assert _sentence_codes(ONE_RULE_EACH[rule]) == {rule}
     assert _comment_codes(ONE_RULE_EACH[rule]) == {rule}
+
+
+# ── the sentences a verifier writes at run time (deep gate E for 7.0.0, finding L6-02, P3) ─────────────────────
+# Seven verifiers wrote "DSSE signature verification failed" for every False, also for the two cases above in which no
+# signature is checked; the CLI added "CRYPTO: FAIL" and "(crypto failure)". Measured at 310936a3 with the count of
+# this file: 0 checks and the sentence written. Every verifier takes its sentence from `dsse._unverified_sentence` now.
+@pytest.mark.parametrize("case", sorted(c for c, v in CASES.items() if v[3] is False))
+def test_the_sentence_names_no_check_exactly_where_the_count_is_zero(monkeypatch, case):
+    env, key, expected, _verdict = CASES[case]
+    satz = dsse._unverified_sentence(env, PAYLOAD_TYPE)
+    if expected == 0:
+        assert satz in (dsse.UNVERIFIED_OTHER_TYPE, dsse.UNVERIFIED_NO_READABLE_SIG), (case, satz)
+        assert not CLAIM.search(satz) and "verification failed" not in satz, satz
+    else:
+        assert satz == dsse.UNVERIFIED_CHECKED, (case, satz)
+
+
+def test_no_verifier_writes_the_sentence_of_a_checked_signature_itself():
+    """The sentence of a checked signature stands in `dsse` alone; a verifier that wrote it as a literal would write it
+    for the two cases with no check as well (the shape of all seven sites at 310936a3)."""
+    treffer = []
+    for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+        if pfad.name == "dsse.py":
+            continue
+        for knoten in ast.walk(ast.parse(pfad.read_text(encoding="utf-8"))):
+            if isinstance(knoten, ast.Constant) and isinstance(knoten.value, str) \
+                    and "signature verification failed" in knoten.value:
+                treffer.append(f"{pfad.relative_to(REPO)}:{knoten.lineno}")
+    assert treffer == []
+
+
+def _relation_statement_envelope() -> dict:
+    from proofbundle.relation_statement import emit_relation_statement  # noqa: PLC0415
+    return emit_relation_statement({"schemaVersion": "0.1.0", "statementId": "urn:uuid:l6-02", "relationships": [
+        {"relation": "retracts", "targetReceiptDigest": {"digestAlgorithm": "jcs-sha256-v1", "digest": "d" * 64},
+         "reasonCode": "withdrawal", "reason": "l6-02", "declaredAt": "2026-09-29T00:00:00Z"}]}, SIGNER)
+
+
+@pytest.mark.parametrize("case", ["other payloadType", "unreadable sig", "control: a checked signature that fails"])
+def test_a_relation_statement_says_no_signature_was_checked_for_the_two_cases(case):
+    from proofbundle.relation_statement import verify_relation_statement  # noqa: PLC0415
+    env = _relation_statement_envelope()
+    sig = env["signatures"][0]["sig"]
+    if case == "other payloadType":
+        env = dict(env, payloadType="text/plain")
+    elif case == "unreadable sig":
+        env = dict(env, signatures=[{"sig": sig.rstrip("=") if sig.endswith("=") else sig[:-1] + "-"}])
+    else:
+        env = dict(env, signatures=[{"sig": ("A" if sig[0] != "A" else "B") + sig[1:]}])
+    r = verify_relation_statement(env, PUB)
+    assert r["crypto_ok"] is False and r["ok"] is False
+    if case.startswith("control"):
+        assert dsse.UNVERIFIED_CHECKED in r["errors"], r["errors"]
+    else:
+        assert not any("signature verification failed" in e for e in r["errors"]), r["errors"]
+        assert any("no signature was checked" in e for e in r["errors"]), r["errors"]
+
+
+# Each verifier and each CLI command, with its own envelope (Cowork's acceptance for L6-02: red before, green after,
+# per verifier and per command).
+H64 = lambda c: c * 64  # noqa: E731 - a 64-hex digest of one repeated character
+T0 = "2026-09-26T00:00:00Z"
+
+
+def _agent_review_predicate(v02: bool) -> dict:
+    p = json.loads((REPO / "conformance" / "agent_review" / "agent-review-v02-positive-control-fixcommit-full-sha-is-accepted"
+                    / "predicate.json").read_text(encoding="utf-8"))
+    if not v02:
+        del p["limitationCodes"]
+        p["subjectContext"].pop("disclosureCoreDigest")
+        p["coverage"] = {"status": "COMPLETE", "observedRuns": 1, "expectedRuns": 1, "sources": ["s"], "window": "w",
+                         "collectionMethod": "m"}
+    return p
+
+
+def _verifiers() -> dict:
+    from proofbundle import agent_review, outcome, run_ledger, verification_summary  # noqa: PLC0415
+    from proofbundle.relation_statement import verify_relation_statement  # noqa: PLC0415
+    return {
+        "decision": (_decision, lambda e: verify_decision_receipt(e, PUB)),
+        "outcome": (lambda: outcome.emit_outcome_receipt(
+            {"schemaVersion": "0.1.0", "outcomeId": "o", "decisionRef": {"sha256": H64("1")},
+             "executor": {"id": "e", "keyId": "k"}, "requestedActionDigest": {"sha256": H64("2")}, "status": "executed",
+             "performedAt": T0, "limitations": ["l"], "policyPurpose": "outcome", "sequence": {"runId": "r", "seq": 1}},
+            SIGNER, strict=False), lambda e: outcome.verify_outcome_receipt(e, PUB)),
+        "relation_statement": (_relation_statement_envelope, lambda e: verify_relation_statement(e, PUB)),
+        "verification_summary": (lambda: verification_summary.emit_verification_summary(
+            {"schemaVersion": "0.1.0", "summaryId": "v", "producedAt": T0, "nonClaims": ["n"], "producer": {"id": "p"},
+             "levels": [{"kind": "decision", "receiptRef": {"sha256": H64("8")}, "status": "VERIFIED",
+                         "evidenceClass": "decision_claim", "checks": ["c"]}]}, SIGNER, strict=False),
+            lambda e: verification_summary.verify_verification_summary(e, PUB)),
+        "run_ledger": (lambda: run_ledger.emit_run_ledger(
+            {"schemaVersion": "0.1.0", "studyId": "s", "runBudget": 3, "nonClaims": ["n"], "selectedSeq": 1,
+             "runs": [{"seq": 1, "status": "completed", "resultDigest": {"sha256": H64("1")}, "prevDigest": None}]},
+            SIGNER, strict=False), lambda e: run_ledger.verify_run_ledger(e, PUB)),
+        "agent_review v0.1": (lambda: agent_review.emit_agent_review(_agent_review_predicate(False), SIGNER, strict=False,
+                                                                     legacy_v01=True),
+                              lambda e: agent_review.verify_agent_review(e, PUB)),
+        "agent_review v0.2": (lambda: agent_review.emit_agent_review(_agent_review_predicate(True), SIGNER, strict=False),
+                              lambda e: agent_review.verify_agent_review_v02(e, PUB)),
+    }
+
+
+def _the_three(env: dict) -> dict:
+    sig = env["signatures"][0]["sig"]
+    return {"other payloadType": dict(env, payloadType="text/plain"),
+            "unreadable sig": dict(env, signatures=[dict(env["signatures"][0], sig=sig.rstrip("="))]),
+            "control": dict(env, signatures=[dict(env["signatures"][0], sig=("A" if sig[0] != "A" else "B") + sig[1:])])}
+
+
+@pytest.mark.parametrize("verifier", sorted(_verifiers()))
+def test_each_verifier_says_no_signature_was_checked_only_for_the_two_cases(verifier):
+    build, verify = _verifiers()[verifier]
+    env = build()
+    assert env["signatures"][0]["sig"].endswith("="), "the unreadable case needs a padded sig"
+    for case, mutated in _the_three(env).items():
+        r = verify(mutated)
+        assert r["crypto_ok"] is False, (verifier, case, r["crypto_ok"])
+        if case == "control":
+            assert dsse.UNVERIFIED_CHECKED in r["errors"], (verifier, case, r["errors"])
+        else:
+            assert not any("signature verification failed" in e for e in r["errors"]), (verifier, case, r["errors"])
+            assert any("no signature was checked" in e for e in r["errors"]), (verifier, case, r["errors"])
+
+
+@pytest.mark.parametrize("command", ["decision", "outcome", "relation-statement"])
+def test_each_cli_verify_command_says_no_signature_was_checked_only_for_the_two_cases(command, tmp_path, capsys):
+    from proofbundle import cli  # noqa: PLC0415
+    build = _verifiers()[{"relation-statement": "relation_statement"}.get(command, command)][0]
+    key = tmp_path / "key.pub"
+    key.write_text(base64.b64encode(PUB).decode(), encoding="utf-8")
+    for case, mutated in _the_three(build()).items():
+        datei = tmp_path / f"{case.replace(' ', '_')}.json"
+        datei.write_text(json.dumps(mutated), encoding="utf-8")
+        rc = cli.main([command, "verify", str(datei), "--pub", base64.b64encode(PUB).decode()])
+        text = capsys.readouterr().out
+        assert rc == 1, (command, case, rc, text[-300:])
+        if case == "control":
+            assert "crypto failure" in text, (command, case, text[-300:])
+        else:
+            assert "crypto failure" not in text and "signature verification failed" not in text, (command, case, text[-400:])
+            assert "no signature was checked" in text, (command, case, text[-400:])
+
+
+# ── the named limit (delta reading of deep gate E for 7.0.0, cloud lens L2, finding C700ED-L2-01, P3) ──────────────
+# The count above is the count of calls of `verify_ed25519_pinned`, and the CHANGELOG entry called it the count of
+# "Ed25519 checks" and promised the sentence of no check "exactly where none ran". That check answers False before any
+# Ed25519 arithmetic for a key it refuses (malformed, non-canonical or of small order, SPEC section 4b: such a key
+# verifies nothing) and, in `verify_ed25519`, for a `sig` that does not decode to 64 bytes. For those the verifiers
+# keep the sentence of a checked signature while the verification of RFC 8032 section 5.1.7 never runs; measured at
+# 48bacbfe by the lens with the Ed25519 primitive counted. The entry and the docstring of `_unverified_sentence` name
+# the count and this limit now, and these cases hold the limit as named: one call of the check, no call of the
+# primitive, the verdict False and the sentence of a checked signature. The control holds that the second count counts.
+LIMIT_CASES = {
+    "a trusted key of small order (the identity point)": (ENV, b"\x01" + b"\x00" * 31),
+    "a trusted key of 31 bytes": (ENV, PUB[:31]),
+    "a sig that decodes to 3 bytes": (_with_sigs("AAAA"), PUB),
+    "a sig that is the empty string": (_with_sigs(""), PUB),
+}
+
+
+def _both_counts(monkeypatch) -> "tuple[list, list]":
+    """Count the calls of the check and of the Ed25519 primitive it ends in, the `verify` of the class
+    `proofbundle.signature` imports from `cryptography`."""
+    from proofbundle import signature  # noqa: PLC0415
+    pinned, primitive = [], []
+    real_pinned, real_class = dsse.verify_ed25519_pinned, signature.Ed25519PublicKey
+
+    def counting_pinned(*args, **kwargs):
+        pinned.append(1)
+        return real_pinned(*args, **kwargs)
+
+    class _Counting:
+        @staticmethod
+        def from_public_bytes(data):
+            inner = real_class.from_public_bytes(data)
+
+            class _Key:
+                def verify(self, sig, msg):
+                    primitive.append(1)
+                    return inner.verify(sig, msg)
+            return _Key()
+
+    monkeypatch.setattr(dsse, "verify_ed25519_pinned", counting_pinned)
+    monkeypatch.setattr(signature, "Ed25519PublicKey", _Counting)
+    return pinned, primitive
+
+
+@pytest.mark.parametrize("case", sorted(LIMIT_CASES))
+def test_the_named_limit_reaches_the_check_and_runs_no_ed25519_arithmetic(monkeypatch, case):
+    env, key = LIMIT_CASES[case]
+    pinned, primitive = _both_counts(monkeypatch)
+    assert dsse.verify_envelope(env, key, payload_type=PAYLOAD_TYPE) is False, case
+    assert (len(pinned), len(primitive)) == (1, 0), (case, len(pinned), len(primitive))
+    assert dsse._unverified_sentence(env, PAYLOAD_TYPE) == dsse.UNVERIFIED_CHECKED, case
+
+
+@pytest.mark.parametrize("case", ["control, the intact envelope", "control, another key"])
+def test_control_the_primitive_count_counts_a_verification_that_runs(monkeypatch, case):
+    env, key, expected, verdict = CASES[case]
+    pinned, primitive = _both_counts(monkeypatch)
+    assert dsse.verify_envelope(env, key, payload_type=PAYLOAD_TYPE) is verdict
+    assert (len(pinned), len(primitive)) == (1, 1), (case, len(pinned), len(primitive))
+
+
+def test_the_changelog_entry_and_the_docstring_name_the_count_and_the_limit():
+    """Red at the commit before this one: the entry said "the count of Ed25519 checks" and "exactly where none ran"."""
+    entry = _changelog_entry("- **A verifier says that no signature was checked where none was.**")
+    doc = " ".join((dsse._unverified_sentence.__doc__ or "").split())
+    for place, text in (("CHANGELOG entry", entry), ("docstring of _unverified_sentence", doc)):
+        assert "verify_ed25519_pinned" in text, place
+        assert "count of Ed25519 checks" not in text and "Ed25519 checks counted" not in text, place
+        assert "64 bytes" in text and ("no Ed25519 arithmetic" in text or "before any Ed25519 arithmetic" in text), place
+    for word in ("small order", "64 bytes", "SPEC section 4b", "RFC 8032 section 5.1.7"):
+        assert word in entry, word

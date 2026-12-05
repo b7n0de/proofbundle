@@ -125,6 +125,11 @@ def _agent_review_surfaces() -> dict:
     }
 
 
+def _statement_seed() -> dict:
+    return {"_type": AR.INTOTO_STATEMENT_TYPE, "subject": [{"name": "github-pr:R:P", "digest": {"sha256": H("0")}}],
+            "predicateType": "https://b7n0de.com/proofbundle/predicates/agent-review/v0.1", "predicate": {}}
+
+
 def _other_seeds() -> dict:
     edge = {"relation": "supersedes", "targetReceiptDigest": {"digestAlgorithm": "jcs-sha256-v1", "digest": H("c")},
             "targetSubjectDigest": {"digestAlgorithm": "jcs-sha256-v1", "digest": H("d")}, "reason": "r",
@@ -166,6 +171,11 @@ def _other_seeds() -> dict:
             lambda: {"schemaVersion": "0.1.0", "statementId": "s", "relationships": [copy.deepcopy(edge)]}),
         "verifier_block.validate_verifier_block": (
             verifier_block.validate_verifier_block, lambda: _v03()["producer"]["verifier"]),
+        # deep gate E for 7.0.0, finding L6-01: the statement was only a single case below, so the generator never put a
+        # key into `subject[0].digest`, where `sorted(dig)` wrote the keys raw: 10**5000 raised CPython's ValueError and a
+        # key of another type a TypeError. As a seed every object of the statement gets the extra key.
+        "agent_review.validate_statement_shape": (
+            lambda s: AR.validate_statement_shape(s, None), _statement_seed),
     }
 
 
@@ -322,6 +332,45 @@ def test_a_huge_number_in_a_caller_argument_or_a_policy_field_is_rendered_bounde
         _single_cases()[name]()
     except ProofBundleError:
         pass
+
+
+# ── the digest keys of a statement (deep gate E for 7.0.0, finding L6-01) ───────────────────────
+def _statement_with_digest(digest: dict) -> dict:
+    s = _statement_seed()
+    s["subject"][0]["digest"] = digest
+    return s
+
+
+@pytest.mark.parametrize("digest, code", [
+    ({"sha256": H("0"), 5: "x"}, "SUBJECT_DIGEST_EXTRA_ALGORITHMS"),
+    ({5: "x", "a": "y"}, "SUBJECT_DIGEST_SHA256_ABSENT"),
+    ({RIESE: "x"}, "SUBJECT_DIGEST_SHA256_ABSENT"),
+    ({"sha256": H("0"), RIESE: "x"}, "SUBJECT_DIGEST_EXTRA_ALGORITHMS"),
+])
+def test_a_digest_key_that_is_no_string_is_named_not_raised(digest, code):
+    """The lens's reproduction under the default limit: each answers with its code and names the keys bounded."""
+    errs = AR.validate_statement_shape(_statement_with_digest(digest), None)
+    assert [e.code for e in errs if e.code.startswith("SUBJECT_DIGEST")] == [code], errs
+
+
+def test_a_digest_key_past_a_lowered_limit_is_named_not_raised():
+    """The lens's reproduction as measured: a key of 701 digits under the lowest limit a host may set."""
+    import sys  # noqa: PLC0415
+    alt = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        errs = AR.validate_statement_shape(_statement_with_digest({10**700: "x"}), None)
+    finally:
+        sys.set_int_max_str_digits(alt)
+    assert [e.code for e in errs] == ["SUBJECT_DIGEST_SHA256_ABSENT"], errs
+
+
+def test_string_digest_keys_are_named_as_before():
+    """Anti-parity: for string keys the sentences keep the bytes `sorted(dig)` gave."""
+    extra = AR.validate_statement_shape(_statement_with_digest({"sha512": H("1"), "sha256": H("0")}), None)
+    absent = AR.validate_statement_shape(_statement_with_digest({"sha512": H("1")}), None)
+    assert any("got ['sha256', 'sha512'] (an extra algorithm" in e for e in extra), extra
+    assert any("digest carries ['sha512'] but no sha256" in e for e in absent), absent
 
 
 # ── anti-parity: an ordinary value renders as it always did ───────────────────────────────

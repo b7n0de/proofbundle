@@ -388,6 +388,75 @@ def _verify_body(envelope: dict, body: bytes, public_key: bytes, payload_type: O
     return False
 
 
+#: The sentence of a verifier whose envelope does not verify after at least one `sig` reached
+#: `verify_ed25519_pinned` (unchanged since 6.x). That check answers False before any Ed25519 arithmetic for a key
+#: it refuses (SPEC section 4b) and for a `sig` that does not decode to 64 bytes, and these keep this sentence too.
+UNVERIFIED_CHECKED = "DSSE signature verification failed — payload is unauthenticated"
+#: The two cases in which `_verify_body` answers False without checking any signature (deep gate E for 7.0.0,
+#: finding L6-02): a payloadType other than the pinned one, decided before any signature is read, and a list whose
+#: every string `sig` neither base64 alphabet decodes with its padding, which the loop skips.
+UNVERIFIED_OTHER_TYPE = ("DSSE envelope did not verify: its payloadType is not the one this verifier reads, so no "
+                         "signature was checked — payload is unauthenticated")
+UNVERIFIED_NO_READABLE_SIG = ("DSSE envelope did not verify: no sig of it decodes in either base64 alphabet with its "
+                              "padding, so no signature was checked — payload is unauthenticated")
+
+
+def _unverified_sentence(envelope: Any, payload_type: Optional[str] = None) -> str:
+    """The sentence a verifier writes when `verify_envelope` answers False for ``envelope``.
+
+    SAY CHECKED ONLY WHERE A SIGNATURE WAS CHECKED (deep gate E for 7.0.0, finding L6-02, P3). Seven verifiers wrote
+    "DSSE signature verification failed" for every False, also for the two cases the 7.0.0 changelog names as "no
+    signature is checked in either": measured at 310936a3 with the calls of `verify_ed25519_pinned` counted, 0 calls
+    and the sentence written. This reads the envelope as `verify_envelope` reads it (`_read_once`) and asks the two
+    conditions of `_verify_body` in its order;
+    tests/test_a_sentence_says_checked_only_where_a_signature_is_checked.py holds that the answer names no check
+    exactly where that count is 0. A key that check refuses and a `sig` that does not decode to 64 bytes reach it and
+    keep the sentence of a checked signature, though no Ed25519 arithmetic runs for them; the same file holds that
+    limit. It never raises: an envelope that cannot be read gets the sentence of a checked signature, which is what
+    the verifiers wrote before for every False."""
+    try:
+        umschlag = _read_once(envelope)
+    except Exception:  # noqa: BLE001 - a sentence for a verdict already given must not raise
+        return UNVERIFIED_CHECKED
+    ptype = umschlag.get("payloadType")
+    if payload_type is not None and isinstance(ptype, str) and ptype and ptype != _zeichen_von(payload_type):
+        return UNVERIFIED_OTHER_TYPE
+    sigs = umschlag.get("signatures")
+    if isinstance(sigs, list) and sigs and not any(_sig_lesbar(entry) for entry in sigs):
+        return UNVERIFIED_NO_READABLE_SIG
+    return UNVERIFIED_CHECKED
+
+
+def _sig_lesbar(entry: Any) -> bool:
+    """Whether the loop of `_verify_body` would check this entry: an object with a string `sig` that decodes."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("sig"), str):
+        return False
+    try:
+        _b64decode_any(entry["sig"])
+    except (ValueError, TypeError, binascii.Error):
+        return False
+    return True
+
+
+def _no_check_reason(errors: Any) -> Optional[str]:
+    """Why no signature was checked, when a verifier's errors carry one of the two sentences of no check; else None.
+
+    Read from the verdict's own errors, never from the envelope again: the CLI words its CRYPTO line and its closing
+    sentence after the one reading the verifier made, so the text cannot speak of another envelope than the verdict.
+    Each entry is compared by equality as an exact `str`, never looked up in a hashing container
+    (tests/test_membership_hashable_guard.py)."""
+    if type(errors) is not list:
+        return None
+    for fehler in errors:
+        if type(fehler) is not str:
+            continue
+        if fehler == UNVERIFIED_OTHER_TYPE:
+            return "the payloadType is not the one this verifier reads"
+        if fehler == UNVERIFIED_NO_READABLE_SIG:
+            return "no sig decodes in either base64 alphabet with its padding"
+    return None
+
+
 @_ein_stand
 def load_payload(envelope: dict) -> bytes:
     """Return the raw decoded payload bytes (the in-toto Statement JSON) — for a verified envelope.
