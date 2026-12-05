@@ -23,21 +23,25 @@ oracle for the first and the length of the text and the type of the exception fo
 named bound on both sides. The guard reads every promise of repr() or str() bytes in src/, over comment and docstring
 lines joined, and asks that it names the plain value and the bounds.
 """
+import ast
 import collections
 import datetime
 import decimal
 import enum
 import fractions
+import io
 import pathlib
 import random
 import re
 import sys
+import tokenize
 import unittest
 from pathlib import Path
 
 from proofbundle import agent_review
 from proofbundle.budget import render_key_list, render_safe
 from proofbundle.errors import ProofBundleError
+from proofbundle.hashalg import verify_dual_hash
 
 REPO = Path(__file__).resolve().parent.parent
 SEEDS = (20261205, 7, 700)
@@ -453,6 +457,84 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
                 satz = self._satz(text, m)
                 self.assertIsNotNone(self.GANZZAHL.search(satz))
                 self.assertNotIn("int_bits", satz)
+
+    #: A SENTENCE IN ANY WORDING THAT SAYS AN INT IS DESCRIBED NAMES THE MAGNITUDE BUDGET (ninth delta reading of deep gate
+    #: E for 7.0.0, finding C700ED9-L1-02). The guard above reads the English passive only. A German comment in hashalg.py
+    #: said that `render_safe` BESCHREIBT a huge key, without `int_bits`, and a key within it that the interpreter cannot
+    #: write in decimal under a lowered limit is not described. This guard reads the prose of src/, each run of comment
+    #: lines on consecutive lines as one text and every docstring, but no code; every sentence in it that says, in English
+    #: or German and in either voice, that an int or a key is described names `int_bits`. The int or key is looked for
+    #: outside the written form `<int, N bits>` itself.
+    BESCHREIBT = re.compile(r"\b(?:is|are)\s+described\b|\bdescribes\b|\bbeschreibt\b|\bbeschrieben\b", re.I)
+    GANZZAHL_ODER_SCHLUESSEL = re.compile(r"\bint(?:eger)?s?\b|\bschl(?:ue|\u00fc)ssel\w*|\bganzzahl\w*", re.I)
+    FORM = re.compile(r"<int, [^>]*>")
+
+    @staticmethod
+    def _prosa(quelle):
+        """The prose of a module: each run of comment lines on consecutive lines as one text, and every docstring."""
+        stuecke, block, letzte = [], [], None
+        for tok in tokenize.generate_tokens(io.StringIO(quelle).readline):
+            if tok.type == tokenize.COMMENT:
+                if letzte is not None and tok.start[0] != letzte + 1:
+                    stuecke.append(" ".join(block))
+                    block = []
+                block.append(tok.string.lstrip("#").strip())
+                letzte = tok.start[0]
+        if block:
+            stuecke.append(" ".join(block))
+        for knoten in ast.walk(ast.parse(quelle)):
+            if isinstance(knoten, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                doc = ast.get_docstring(knoten, clean=True)
+                if doc:
+                    stuecke.append(doc)
+        return [" ".join(s.split()) for s in stuecke]
+
+    @classmethod
+    def _beschreibende_saetze(cls, prosa):
+        for satz in re.split(r"(?<=\.)\s+(?=[A-Z`(\"'])", prosa):
+            if cls.BESCHREIBT.search(satz) and cls.GANZZAHL_ODER_SCHLUESSEL.search(cls.FORM.sub("", satz)):
+                yield satz
+
+    def test_RED_a_sentence_in_any_wording_that_says_an_int_is_described_names_the_magnitude_budget(self):
+        gefunden = 0
+        for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+            for stueck in self._prosa(pfad.read_text(encoding="utf-8")):
+                for satz in self._beschreibende_saetze(stueck):
+                    gefunden += 1
+                    with self.subTest(datei=pfad.name, satz=satz[-160:]):
+                        self.assertIn("int_bits", satz)
+        self.assertGreaterEqual(gefunden, 3, "the guard reads the sentences it was written for")
+
+    def test_control_the_german_sentence_of_65049431_is_caught(self):
+        alt = ("    # BEREITS geloest, und zwar besser: `render_safe` BESCHREIBT einen riesigen Schluessel\n"
+               "    # (`<int, 16610 bits>`), statt ihn zu drucken, und die Ablehnung nennt damit den Uebeltaeter.\n")
+        saetze = [s for p in self._prosa(alt) for s in self._beschreibende_saetze(p)]
+        self.assertEqual(len(saetze), 1, saetze)
+        self.assertNotIn("int_bits", saetze[0])
+
+    def test_control_code_is_not_read_as_prose(self):
+        code = ('def f(itemsize: int) -> bool:\n'
+                '    return g(f"{n} - a negative run count describes nothing, an int is described")\n')
+        self.assertEqual([s for p in self._prosa(code) for s in self._beschreibende_saetze(p)], [])
+
+    def test_a_key_is_described_past_int_bits_and_not_within_it(self):
+        """The sentence in hashalg.py, measured on `verify_dual_hash`, whose check name writes the key: past `int_bits` of the
+        default budget a key is described; within it, a key the interpreter cannot write in decimal under a lowered limit is
+        written `<unrenderable int>`. Oracle: `str()` itself raises ValueError for that key, and `int.bit_length` gives the
+        bits."""
+        gross = 2 ** 16609
+        self.assertGreater(gross.bit_length(), 8192)
+        self.assertEqual(verify_dual_hash(b"x", {gross: "ab"}).checks[0].name, f"hashalg:<int, {gross.bit_length()} bits>")
+        alt = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(640)
+        try:
+            k = 10 ** 1000
+            with self.assertRaises(ValueError):
+                str(k)
+            self.assertLessEqual(k.bit_length(), 8192)
+            self.assertEqual(verify_dual_hash(b"x", {k: "ab"}).checks[0].name, "hashalg:<unrenderable int>")
+        finally:
+            sys.set_int_max_str_digits(alt)
 
     def test_the_two_forms_the_sentences_name_are_the_forms_written(self):
         """Past `int_bits` an int is described as `<int, N bits>`, on its own and nested; within it, an int the interpreter
