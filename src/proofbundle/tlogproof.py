@@ -233,7 +233,9 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
     must also be the 32 bytes of one SHA-256 hash, as the format writes one per line; `verify_bundle`
     takes a step of another length, so a bundle it verifies with such a step is refused here (sixth
     delta reading, finding C700ED6-L1-01). A `leaf_index` below 0 or past 2**64 - 1 is refused, as the
-    index line of the format is a uint64 (finding L6E8-01). Every refusal is a
+    index line of the format is a uint64 (finding L6E8-01). These are not all its refusals: an ``extra`` that
+    is not bytes or None, for one, is refused as :func:`format_tlog_proof` refuses it (ninth delta reading of
+    deep gate E for 7.0.0, finding L6E9-02). Every refusal is a
     `ProofBundleError`. The builder does not verify the bundle: its signature, its other fields and
     whether the inclusion proof binds the payload are left to `verify_bundle`."""
     from ._plain_value import plain_json  # noqa: PLC0415

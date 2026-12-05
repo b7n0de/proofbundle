@@ -32,6 +32,7 @@ The oracles are the standard library (`base64` with `validate=True`, and the re-
 import ast
 import base64
 import hashlib
+import inspect
 import unittest
 from pathlib import Path
 
@@ -273,6 +274,27 @@ class TheBuilderReadsTheBundleByTheRulesOfItsVerifier(unittest.TestCase):
             with self.subTest(docstring=name):
                 self.assertIn("below 0 or past 2**64 - 1", " ".join(doc.split()))
                 self.assertIn("32 bytes", " ".join(doc.split()))
+
+    def test_RED_every_public_producer_that_lists_refusals_says_they_are_not_all(self):
+        """K35 (ninth delta reading of deep gate E for 7.0.0, finding L6E9-02): a list of a producer's refusals says whether it
+        names all of them. Read over every public function of the module that is no reader (`parse_`, `verify_`) and whose
+        docstring names a refusal; and over the entry of the CHANGELOG that names the rules of the builder."""
+        gelesen = 0
+        for name, f in inspect.getmembers(tlogproof, inspect.isfunction):
+            if name.startswith(("_", "parse_", "verify_")) or f.__module__ != tlogproof.__name__:
+                continue
+            doc = " ".join((f.__doc__ or "").split())
+            if "refus" not in doc:
+                continue
+            gelesen += 1
+            with self.subTest(funktion=name):
+                self.assertIn("not all its refusals", doc)
+        self.assertGreaterEqual(gelesen, 2, "the guard reads both producers")
+        text = (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+        start = text.index("\n## [7.0.0]")
+        entry = next(z for z in text[start:text.index("\n## [", start + 1)].splitlines()
+                     if z.startswith("- **Every reader of a checkpoint note reads its size line by one rule.**"))
+        self.assertIn("The rules named here are not all the builder's refusals.", entry)
 
     def test_RED_the_changelog_names_what_a_built_proof_does_not_promise(self):
         """L6E8-02: the 7.0.0 entry on the readers of a checkpoint note names the rules of the builder; it names now that the
