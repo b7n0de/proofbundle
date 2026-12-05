@@ -390,6 +390,29 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
             with self.subTest(datei=name, stelle=umgebung[300:360]):
                 self.assertTrue(self._nennt_vertrag(umgebung), umgebung)
 
+    #: A GENERAL SENTENCE THAT TIES A BIT LENGTH TO A CLASS OF INTS (sixth delta reading of deep gate E for 7.0.0, finding
+    #: L6E6-02: `trust_pack._zahl_text` said `render_safe` describes an int past the int->str cap by its bit length). The
+    #: contract of `render_safe` leaves the form of a bounded text open, and an int within 8192 bits that the interpreter
+    #: cannot write in decimal gets another form. A concrete example for one value past the budget, such as `10**5000`
+    #: in agent_review.py, names today's form of that one value and is not of this class.
+    BITLAENGE = re.compile(r"(?:describes|writes|renders)\s+(?:such\s+an?|an?|every|each)\s+(?:\w+\s+)?ints?\b"
+                           r"[^.]{0,80}?by\s+its\s+bit\s+length")
+
+    def test_RED_no_general_sentence_ties_a_bit_length_to_a_class_of_ints(self):
+        for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+            if pfad.name == "budget.py":     # the contract itself, which names the form as open
+                continue
+            text = self.ZEILENUMBRUCH.sub(" ", pfad.read_text(encoding="utf-8"))
+            with self.subTest(datei=pfad.name):
+                self.assertIsNone(self.BITLAENGE.search(text), pfad.name)
+
+    def test_control_the_bit_length_sentence_of_312ba0eb_is_caught(self):
+        alt = ("    raised out of the message that explains the refusal. `render_safe` describes such an int by its bit\n"
+               "    length, and for an exact int it runs no method of the caller's.")
+        self.assertIsNotNone(self.BITLAENGE.search(self.ZEILENUMBRUCH.sub(" ", alt)))
+        beispiel = "    rendered bounded, so `10**5000` reads `<int, 16610 bits>` instead of raising ValueError."
+        self.assertIsNone(self.BITLAENGE.search(beispiel))
+
     def test_control_the_old_comments_are_caught(self):
         for alt in ("# (CVE-2020-10735 cap) is described, not printed, and an ordinary value renders as repr() did.",
                     "        # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes\n"

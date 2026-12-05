@@ -107,8 +107,10 @@ def _zahl_text(v: Any) -> str:
 
     The digits are bounded: `int.__repr__` raised ValueError for an int past the int->str cap
     (CVE-2020-10735), so `verify_trust_pack` with `prev_version` or `prev_root_threshold` = `10**5000`
-    raised out of the message that explains the refusal. `render_safe` describes such an int by its bit
-    length, and for an exact int it runs no method of the caller's."""
+    raised out of the message that explains the refusal. `render_safe` writes such an int as a bounded text
+    whose form its contract leaves open, and for an exact int it runs no method of the caller's (sixth delta
+    reading, finding L6E6-02: this sentence named one form, which an int within 8192 bits that the interpreter
+    cannot write in decimal does not get)."""
     return render_safe(v) if type(v) is int else f"a value of type {type_name(v)}"
 
 
