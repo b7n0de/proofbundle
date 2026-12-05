@@ -8,8 +8,11 @@ at build time. The same three lines held neighbours: a size of 2**64, a root lin
 as text with the bundle's `root_b64`) and an origin the verifier refuses.
 
 THE CLASS: a producer reads a field by another rule than its own verifier does. THE RULE HELD HERE: every proof the
-builder returns carries a checkpoint that `verify_checkpoint` reads without refusing it as malformed, and a root of 32
-bytes. The cases mutate the three lines of a valid note and set the bundle's field to the mutated value, so that a
+builder returns from a note within the verifier's budget on signature lines carries a checkpoint that `verify_checkpoint`
+reads without refusing it as malformed, and a root of 32 bytes. The producers do not apply that budget (sixth delta
+reading, finding L6E6-01, named in the docstring of `tlogproof`): a note with more signature lines is packaged, and
+`verify_checkpoint` refuses it; `test_a_tlog_proof_is_built_from_a_bundle_read_like_its_verifier_c700e5.py` holds that
+limit. The cases mutate the three lines of a valid note and set the bundle's field to the mutated value, so that a
 comparison of texts alone would agree. The oracle is `verify_checkpoint`, the verifier of this library, which the builder
 does not call; a fixed case for a root of 31 bytes stands apart, because the verifier reads that root and only the
 inclusion proof can never bind it.

@@ -10,8 +10,10 @@ and optionally cosigned by witnesses. Because it verifies against a fixed set of
 Byte-exact rules (the ones that bite):
   - Line 1 MUST be exactly ``c2sp.org/tlog-proof@v1``.
   - Line 2 MAY be ``extra <base64>`` (STANDARD RFC 4648 §4 base64). Omitted when absent — never
-    an empty ``extra``. The extra data is **unauthenticated**: it exists to carry data needed to
-    reconstruct the leaf hash; a verifier MUST NOT trust it.
+    an empty ``extra``: the producers here write no extra line for ``None`` or for ``b""``, and the
+    parser refuses an extra line that carries no data, as the reference implementation of the format
+    does (transparency-dev/formats, ``proof/tlog_proof.go``). The extra data is **unauthenticated**: it
+    exists to carry data needed to reconstruct the leaf hash; a verifier MUST NOT trust it.
   - Next line: ``index <decimal>`` — zero-based entry index, ASCII decimal, no leading zeros
     (a lone ``0`` is allowed).
   - Then zero or more non-empty lines: the inclusion-proof hashes, one standard-base64 SHA-256
@@ -19,6 +21,12 @@ Byte-exact rules (the ones that bite):
   - Then ONE empty line, then the signed checkpoint **verbatim** (which itself contains its own
     empty-line separator and signature/cosignature lines) — so the proof-vs-checkpoint split is
     the FIRST empty line, never the last.
+
+The producers frame the note as its verifier frames it, but they do not apply the verifier's budget on
+signature lines (``DEFAULT_BUDGET.signatures``): that budget guards a verifier against foreign files, C2SP
+sets no such limit, and an operator's own note with more cosignatures is still packaged (see
+``checkpoint._split_signed_note``). The parser and the verifier of this library refuse a proof built from
+such a note (sixth delta reading of deep gate E for 7.0.0, finding L6E6-01, named rather than changed).
 
 Verification (spec steps, all offline):
   1. compute the leaf hash — application-specific; for proofbundle the leaf is the exact payload
@@ -81,7 +89,9 @@ def _kappe_der_schritte(n_steps: int) -> None:
 def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_checkpoint: str,
                       extra: Optional[bytes] = None) -> str:
     """Serialize a tlog-proof. ``signed_checkpoint`` is a complete signed note (log signature,
-    optionally cosignatures) included verbatim; it must end with a newline.
+    optionally cosignatures) included verbatim; it must end with a newline. The note is framed as its
+    verifier frames it, without the verifier's budget on signature lines (see the module docstring), and
+    ``extra`` of ``None`` or ``b""`` writes no extra line.
 
     Every argument is read once (lens run 8 at fddc00f4, the sweep of finding B): the index as an exact
     `int` (it was compared through the caller's `__lt__` and written through `__format__`), the note as
@@ -126,7 +136,11 @@ def format_tlog_proof(index: int, inclusion_proof: Sequence[bytes], signed_check
     inclusion_proof = stored if stored is not None else _folge_von(inclusion_proof)
     _kappe_der_schritte(len(inclusion_proof))
     lines = [MAGIC]
-    if extra is not None:
+    # NO EMPTY EXTRA (sixth delta reading of deep gate E for 7.0.0, finding L6E6-05). The module's byte rule says an
+    # extra line is omitted when there is no extra data, and C2SP tlog-proof says the same ("If no extra data is
+    # present, this line is omitted"); `extra=b""` wrote the line `extra ` all the same, which the reference reader
+    # refuses ("tlog proof empty extra data"). Zero bytes are no extra data, so no line is written for them.
+    if extra:
         lines.append(f"extra {_b64(extra)}")
     lines.append(f"index {index}")
     for h in inclusion_proof:
@@ -156,7 +170,12 @@ def parse_tlog_proof(text: str) -> dict:
     pos = 1
     extra: Optional[bytes] = None
     if pos < len(lines) and lines[pos].startswith("extra "):
-        extra = _b64d(lines[pos][len("extra "):], "extra data")
+        daten = lines[pos][len("extra "):]
+        # The same rule as the producers above, read the way the reference reader reads it: an extra line with no
+        # data is refused, not read as `b""` (L6E6-05).
+        if not daten:
+            raise BundleFormatError("tlog-proof extra line carries no data — an empty extra is omitted, never written")
+        extra = _b64d(daten, "extra data")
         pos += 1
     if pos >= len(lines) or not lines[pos].startswith("index "):
         raise BundleFormatError("tlog-proof is missing the index line")
@@ -202,11 +221,16 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
     build time rather than left to fail at verify time. So is a checkpoint whose origin, size or
     root line its verifier would refuse as malformed: each of the three lines is read by the rule
     `verify_checkpoint` reads it with, and a root must be 32 bytes, as the inclusion proof binds a
-    SHA-256 root.
+    SHA-256 root. The verifier's budget on signature lines is not applied here (see the module
+    docstring): a note with more signature lines than that budget builds a proof this library's parser
+    refuses.
 
     The four ``merkle`` fields the proof is built from, ``tree_size``, ``root_b64``, ``leaf_index``
     and ``inclusion_proof_b64``, are read by the rules `verify_bundle` reads them with, and the two
-    roots are compared as the bytes they decode to, not as texts. Every refusal is a
+    roots are compared as the bytes they decode to, not as texts. Each step of the inclusion proof
+    must also be the 32 bytes of one SHA-256 hash, as the format writes one per line; `verify_bundle`
+    takes a step of another length, so a bundle it verifies with such a step is refused here (sixth
+    delta reading, finding C700ED6-L1-01). Every refusal is a
     `ProofBundleError`. The builder does not verify the bundle: its signature, its other fields and
     whether the inclusion proof binds the payload are left to `verify_bundle`."""
     from ._plain_value import plain_json  # noqa: PLC0415

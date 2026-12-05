@@ -35,7 +35,9 @@ THE LIMIT, NARROWED (fifth delta reading of deep gate E for 7.0.0, findings L6E5
 still promised the check for all valid CBOR that `scitt_ccf` refuses before its statement rules. Where a statement rule
 refuses a value as this reader reads it, the rule refuses and no signature is checked: seven forms were measured, a kid
 that is a float, a tag 24 or undefined, a content type that is a float, an x5chain under tag 24, and CWT claims whose key
-is true or 1.0. The sentences now say that the rules of this reader decide, and the cases below hold the three outcomes:
+is true or 1.0 with the issuer value 5. The value decides there, not the key (sixth delta reading, finding C700ED6-L2-01):
+a rule reads a claim under the key true or 1.0 as under 1, as Python finds it, so with a text value no rule refuses and
+the signature is checked (CWT_KEY_BY_VALUE). The sentences now say that the rules of this reader decide, and the cases below hold the three outcomes:
 a rule refuses (RULE_REFUSES, each form valid CBOR by cbor2 and malformed for `scitt_ccf` where the extra is installed),
 no rule refuses (LIMIT), and no verdict (NO_VERDICT).
 
@@ -284,6 +286,34 @@ def test_RULE_REFUSES_each_form_is_valid_cbor_and_scitt_ccf_refuses_it_before_it
     with pytest.raises(scitt_ccf.ScittFormatError) as refusal:
         scitt_ccf._validate_statement(candidate)
     assert not any(rule.name in str(refusal.value) for rule in scitt_ccf._STATEMENT_RULES), str(refusal.value)
+
+
+#: (id, protected): CWT claims under the key true or 1.0 with a text value, which a rule reads under 1 and accepts, so the
+#: signature is checked (sixth delta reading of deep gate E for 7.0.0, finding C700ED6-L2-01)
+CWT_KEY_BY_VALUE = [
+    ("CWT claims with the key true and a text value, protected", b"\xa2" + ALG + b"\x0f\xa1\xf5\x61x"),
+    ("CWT claims with the key 1.0 and a text value, protected", b"\xa2" + ALG + b"\x0f\xa1" + F10 + b"\x61x"),
+]
+
+
+@pytest.mark.parametrize("protected", [r[1] for r in CWT_KEY_BY_VALUE], ids=[r[0] for r in CWT_KEY_BY_VALUE])
+def test_RED_a_cwt_claim_under_the_key_true_or_1_0_is_decided_by_its_value(protected):
+    res = _match(protected, b"\xa0")
+    assert (res["match"], res["signature"]) == ("MATCH", True), res["reasons"]
+    tbs = ORACLE.to_be_signed(protected, b"", PAYLOAD)
+    kipp = bytearray(_KEY.sign(tbs))
+    kipp[0] ^= 1                                   # the check ran: one flipped bit of the signature turns it false
+    candidate = b"\xd2\x84" + _bstr(protected) + b"\xa0" + _bstr(PAYLOAD) + _bstr(bytes(kipp))
+    reference = b"\x83\x2f\x6aToBeSigned\x58\x20" + ORACLE.digest(-16, tbs)
+    assert match_statement(reference, candidate, scheme="ToBeSigned", alg=-16, external_aad=b"",
+                           public_key=PUBLIC)["signature"] is False
+    import proofbundle.scitt_statement_id as mod
+    doc = " ".join(mod.__doc__.split())
+    entry = next(z for z in (REPO / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+                 if z.startswith("- **`scitt match` checks a signature only under a protected header that names Ed25519.**"))
+    assert "CWT claims whose key is true or 1.0)" not in doc and "CWT claims whose key is true;" not in entry
+    for text in (doc, entry):
+        assert "as under 1, as Python finds it, and decides by its value" in text
 
 
 @pytest.mark.parametrize("protected, unprotected", [r[1:3] for r in IV_LIMIT], ids=[r[0] for r in IV_LIMIT])

@@ -90,7 +90,8 @@ selection checks the end-entity certificate of a protected x5chain. This reader 
 accepts every valid CBOR data item (THE READ CHECK above), so valid CBOR that `scitt_ccf` refuses before its statement
 rules, where `scitt_ccf` answers ``malformed``, is judged here by the rules of this reader alone, and that refusal
 decides nothing: a value one of the statement rules refuses as this reader reads it leaves no signature checked (a kid
-that is a float or undefined, CWT claims whose key is true or 1.0), a value no rule refuses does not keep a signature
+that is a float or undefined; a rule reads a CWT claim under the key true or 1.0 as under 1, as Python finds it, and
+decides by its value, sixth delta reading, finding C700ED6-L2-01), a value no rule refuses does not keep a signature
 from being checked, and a form the strict reader does not represent gives no verdict (NO VERDICT above; fifth delta
 reading of deep gate E for 7.0.0, findings L6E5-08 and C700ED5-L2-01: this sentence promised the check for all three).
 The two statements of this limit before named the refused forms one by one and were four short each time (third delta

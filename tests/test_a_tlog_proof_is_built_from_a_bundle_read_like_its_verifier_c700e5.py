@@ -10,15 +10,23 @@ The sweep found a neighbour of the same class: both producers wrote a proof of m
 
 THE CLASS: a producer reads a field by another rule than its own verifier does. THE RULES HELD HERE, each in both
 directions where it has two:
-- the pair (bundle, note) builds exactly when the note's verifier reads the note, the bundle's root is canonical standard
-  base64 and both roots are the same bytes; what is built verifies;
+- for a note within the verifier's budget on signature lines, the pair (bundle, note) builds exactly when the note's
+  verifier reads the note, the bundle's root is canonical standard base64, both roots are the same bytes and each step
+  of the inclusion proof is 32 bytes (sixth delta reading, finding C700ED6-L1-01: `verify_bundle` takes a step of
+  another length, the builder does not); what is built verifies;
 - every refusal is a `ProofBundleError`, and a field the bundle's verifier cannot read is refused;
-- no producer writes a proof of more steps than the parser reads.
+- no producer writes a proof of more steps than the parser reads;
+- the producers do not apply the verifier's budget on signature lines (sixth delta reading, finding L6E6-01): a note
+  with more signature lines than that budget builds a proof the parser of this library refuses, and each docstring that
+  states the rules of the builder names that limit.
 The oracles are the standard library (`base64` with `validate=True`, and the re-encoding that makes a spelling canonical, RFC
 4648 section 3.5) and `verify_checkpoint`, which the builder does not call; none of them is a helper the builder uses.
 """
+import ast
 import base64
+import hashlib
 import unittest
+from pathlib import Path
 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -136,6 +144,71 @@ class TheBuilderReadsTheBundleByTheRulesOfItsVerifier(unittest.TestCase):
                         continue
                     self.assertLessEqual(n, cap, "wrote a proof the parser refuses")
                     self.assertEqual(len(parse_tlog_proof(proof)["proof"]), n)
+
+    def test_RED_the_budget_on_signature_lines_the_producers_do_not_apply_is_named_where_the_rules_are_stated(self):
+        """L6E6-01: the limit as it stands (the producers package an operator's note past the verifier's budget, the parser
+        refuses the proof), and every docstring that states the rules of the builder names it."""
+        key, pub, payload, bundle = _setup()
+        vkey = cp.vkey(ORIGIN, pub)
+        note = cp.sign_checkpoint(ORIGIN, bundle["merkle"]["tree_size"], base64.b64decode(bundle["merkle"]["root_b64"]),
+                                  key, ORIGIN)
+        filler = base64.b64encode(b"\x00" * 68).decode()
+        cap = DEFAULT_BUDGET.signatures
+        hashes = [base64.b64decode(h) for h in bundle["merkle"]["inclusion_proof_b64"]]
+        for lines in (cap, cap + 1):
+            n = note + "".join(f"— w{i} {filler}\n" for i in range(lines - 1))
+            with self.subTest(signature_lines=lines):
+                for build in (lambda: tlog_proof_for_bundle(bundle, n),
+                              lambda: format_tlog_proof(bundle["merkle"]["leaf_index"], hashes, n)):
+                    proof = build()
+                    if lines <= cap:
+                        self.assertTrue(cp.verify_checkpoint(n, vkey)["ok"])
+                        self.assertTrue(verify_tlog_proof(proof, payload, vkey)["ok"])
+                        continue
+                    with self.assertRaises(ProofBundleError):
+                        cp.verify_checkpoint(n, vkey)
+                    with self.assertRaises(ProofBundleError):
+                        parse_tlog_proof(proof)
+        nachbar = Path(__file__).with_name("test_a_tlog_proof_is_built_only_from_a_note_its_verifier_reads_c700e4.py")
+        docs = {"tlogproof": tlogproof.__doc__, "format_tlog_proof": tlogproof.format_tlog_proof.__doc__,
+                "tlog_proof_for_bundle": tlogproof.tlog_proof_for_bundle.__doc__,
+                "c700e4": ast.get_docstring(ast.parse(nachbar.read_text(encoding="utf-8"))),
+                "c700e5": ast.get_docstring(ast.parse(Path(__file__).read_text(encoding="utf-8")))}
+        for name, doc in docs.items():
+            with self.subTest(docstring=name):
+                self.assertIn("budget on signature lines", " ".join(doc.split()))
+        e4 = " ".join(docs["c700e4"].split())
+        e5 = " ".join(docs["c700e5"].split())
+        self.assertNotIn("THE RULE HELD HERE: every proof the builder returns carries a checkpoint", e4)
+        self.assertNotIn("- the pair (bundle, note) builds exactly when", e5)
+
+    def test_RED_a_step_of_another_length_than_32_bytes_is_refused_and_the_rules_say_so(self):
+        """C700ED6-L1-01: `verify_bundle` takes a step of 31 or 33 bytes, the builder refuses it, as the format writes one
+        SHA-256 hash per line, and the docstrings name the difference. The root is computed here with hashlib by RFC 6962
+        section 2.1, not by the package."""
+        from proofbundle import verify_bundle
+        key, pub, payload, _bundle = _setup()
+        vkey = cp.vkey(ORIGIN, pub)
+        for laenge in (31, 32, 33):
+            leaf = hashlib.sha256(b"\x00" + payload).digest()
+            schritt = bytes([7]) * laenge
+            root = hashlib.sha256(b"\x01" + leaf + schritt).digest()
+            b = emit_bundle(payload, key)
+            b["merkle"].update(tree_size=2, leaf_index=0, root_b64=base64.b64encode(root).decode(),
+                               inclusion_proof_b64=[base64.b64encode(schritt).decode()])
+            note = _signed_note(key, pub, 2, base64.b64encode(root).decode())
+            with self.subTest(step_bytes=laenge):
+                self.assertTrue(verify_bundle(b).ok)
+                self.assertTrue(cp.verify_checkpoint(note, vkey)["ok"])
+                if laenge == 32:
+                    self.assertTrue(verify_tlog_proof(tlog_proof_for_bundle(b, note), payload, vkey)["ok"])
+                    continue
+                with self.assertRaises(ProofBundleError):
+                    tlog_proof_for_bundle(b, note)
+        doc = " ".join(tlogproof.tlog_proof_for_bundle.__doc__.split())
+        self.assertIn("Each step of the inclusion proof must also be the 32 bytes of one SHA-256 hash", doc)
+        eigen = " ".join(ast.get_docstring(ast.parse(Path(__file__).read_text(encoding="utf-8"))).split())
+        self.assertIn("each step of the inclusion proof is 32 bytes", eigen)
 
     def test_control_the_bundle_as_emitted_builds_and_verifies(self):
         key, pub, payload, bundle = _setup()
