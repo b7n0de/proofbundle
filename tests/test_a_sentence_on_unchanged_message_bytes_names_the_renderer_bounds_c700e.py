@@ -471,15 +471,16 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
             self.assertLessEqual(v.bit_length(), 8192)
             self.assertEqual(render_safe(v), "<unrenderable int>")
             self.assertEqual(render_safe([[v]]), "<unrenderable list>")
-            # L6E8-03: held in any container, the outermost container is named and its other items are not shown
+            # L6E8-03: held in a container the walk reaches (at most 8 items, 4 levels deep), the outermost container
+            # is named and its other items are not shown; beyond those bounds see L6E9-01 below
             self.assertEqual(render_safe({"a": v, "b": 1}), "<unrenderable dict>")
             self.assertEqual(render_safe((1, v)), "<unrenderable tuple>")
         finally:
             sys.set_int_max_str_digits(alt)
 
     #: A SENTENCE THAT NAMES AN UNWRITABLE INT BY ITS TYPE NAMES THE CONTAINER (eighth delta reading of deep gate E for
-    #: 7.0.0, finding L6E8-03). Two sentences said such an int is named by its type; held in a container, the outermost
-    #: container is named instead and its other items are not shown. Every sentence in src/ that names an int by its type
+    #: 7.0.0, finding L6E8-03). Two sentences said such an int is named by its type; held in a container the walk
+    #: reaches, the outermost container is named instead and its other items are not shown. Every sentence in src/ that names an int by its type
     #: says so, over comment and docstring lines joined. A sentence counts when it names an int that cannot be written in decimal;
     #: the sentence of the contract that leaves the form of every other value open names no such int and is not read.
     NACH_TYP = re.compile(r"\bname[sd]?\s+(?:the\s+value\s+(?:it\s+was\s+passed\s+)?)?by\s+its\s+type")
@@ -497,6 +498,57 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
                 with self.subTest(datei=pfad.name, satz=satz[-120:]):
                     self.assertIn("container", satz)
         self.assertGreaterEqual(gefunden, 3, "the guard reads the sentences it was written for")
+
+    #: A SENTENCE THAT TIES A FORM TO A VALUE HELD IN A CONTAINER NAMES THE BOUNDS OF THE WALK (ninth delta reading of
+    #: deep gate E for 7.0.0, finding L6E9-01). `_BoundedRepr` walks at most 8 items of a container and 4 levels deep;
+    #: an int beyond those bounds is left out, so it is neither described nor named, and the container is shown with
+    #: its other items. Every sentence in src/ that names the outermost container names both bounds.
+    BEHAELTER = re.compile(r"\boutermost\s+container\b")
+
+    def test_RED_a_sentence_that_names_the_outermost_container_names_the_bounds_of_the_walk(self):
+        gefunden = 0
+        for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+            text = self.ZEILENUMBRUCH.sub(" ", pfad.read_text(encoding="utf-8"))
+            for m in self.BEHAELTER.finditer(text):
+                satz = self._satz(text, m)
+                gefunden += 1
+                with self.subTest(datei=pfad.name, satz=satz[-160:]):
+                    self.assertRegex(satz, r"\b8\s+items\b")
+                    self.assertRegex(satz, r"\b4\s+levels\b")
+        self.assertGreaterEqual(gefunden, 3, "the guard reads the sentences it was written for")
+
+    def test_an_int_beyond_the_bounds_of_the_walk_is_left_out_unshown(self):
+        """Oracle: the Python documentation of `reprlib`, `Repr.maxlist`, `Repr.maxdict` and `Repr.maxlevel`: items past
+        the limits are not represented; and the documentation of the integer string conversion length limitation, under which
+        `str()` raises ValueError for the int. Within the bounds the container is named, just past them it is shown with its
+        other items and the int is not, and nothing raises."""
+        alt = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(640)
+        try:
+            v = 10 ** 700
+            with self.assertRaises(ValueError):
+                str(v)
+            self.assertEqual(render_safe([0] * 7 + [v]), "<unrenderable list>")
+            self.assertEqual(render_safe([[[[v]]]]), "<unrenderable list>")
+            for wert in ([0] * 8 + [v], [[[[[v]]]]], {**{c: 0 for c in "abcdefgh"}, "z": v}):
+                with self.subTest(wert=type(wert).__name__):
+                    text = render_safe(wert)
+                    self.assertFalse(text.startswith("<unrenderable"), text)
+                    self.assertIn("...", text)
+                    self.assertNotIn("7" * 3, text)
+        finally:
+            sys.set_int_max_str_digits(alt)
+
+    def test_control_the_container_sentences_of_65049431_are_caught(self):
+        for alt in ("    raises, and :func:`render_safe` names the value it was passed by its type, the outermost container when\n"
+                    "    the int is held in one (seventh delta reading of deep gate E for 7.0.0, finding L6E7-01; eighth, L6E8-03).",
+                    "# passed is named by its type, the outermost container when the int is held in one; a plain value within the"):
+            with self.subTest(alt=alt[-40:]):
+                text = self.ZEILENUMBRUCH.sub(" ", alt)
+                m = self.BEHAELTER.search(text)
+                self.assertIsNotNone(m)
+                satz = self._satz(text, m)
+                self.assertNotRegex(satz, r"\b4\s+levels\b")
 
     def test_control_the_type_sentences_of_0e481d7e_are_caught(self):
         for alt in ("# The one renderer: an integer past the magnitude budget (`int_bits`) is described, not printed, and one\n"

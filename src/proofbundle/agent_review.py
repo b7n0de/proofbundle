@@ -54,7 +54,9 @@ from typing import Any, TypeGuard
 from ._membership import as_dict, as_list, is_member, require_switch
 # The one renderer for a value from outside in a message: an integer past the magnitude budget (`int_bits`)
 # is described, not printed; where one within it cannot be written in decimal (CVE-2020-10735 cap), the value
-# passed is named by its type, the outermost container when the int is held in one; a plain value within the
+# passed is named by its type, the outermost container when the int is held in one; both hold for an int the
+# bounded walk reaches, at most 8 items of a container and 4 levels deep, and one beyond those bounds is left out
+# unshown (ninth delta reading, finding L6E9-01); a plain value within the
 # bounds of the contract in the docstring of
 # budget.render_safe renders as repr() did; any other value is written in a bounded form that contract does
 # not fix (third delta reading of deep gate E for 7.0.0, finding C700ED3-L1-10; seventh, finding L6E7-01; eighth,
