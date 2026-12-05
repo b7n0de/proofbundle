@@ -40,13 +40,14 @@ import base64
 from typing import Optional, Sequence
 
 from . import merkle
-from .budget import DEFAULT_BUDGET, render_text
+from .budget import DEFAULT_BUDGET
 from .canonical import (_bytes_von, _ein_stand, _folge_von, _ganzzahl_von, _plain_for_jcs,
                         _zeichen_von)
-from .checkpoint import (_LARGEST_UINT64, _log_key_material_of, _split_signed_note, _uint64_decimal,
-                         expected_origin_wellformed, verify_checkpoint, witness_quorum)
+from .checkpoint import (_LARGEST_UINT64, _baumgroesse_der_note, _log_key_material_of, _origin_wellformed,
+                         _split_signed_note, _uint64_decimal, expected_origin_wellformed, verify_checkpoint,
+                         witness_quorum)
 from .errors import BundleFormatError, ProofBundleError
-from ._wire_b64 import decode_b64
+from ._wire_b64 import decode_b64, decode_b64_c2sp
 
 __all__ = ["MAGIC", "format_tlog_proof", "parse_tlog_proof", "tlog_proof_for_bundle",
            "verify_tlog_proof"]
@@ -190,7 +191,10 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
     """Build a tlog-proof from a proofbundle's own ``merkle`` object plus a signed checkpoint
     over the SAME root/size. No-Fake guard: the checkpoint's tree size and root MUST match the
     bundle's merkle fields — a proof whose checkpoint disagrees with its bundle is refused at
-    build time rather than left to fail at verify time."""
+    build time rather than left to fail at verify time. So is a checkpoint whose origin, size or
+    root line its verifier would refuse as malformed: each of the three lines is read by the rule
+    `verify_checkpoint` reads it with, and a root must be 32 bytes, as the inclusion proof binds a
+    SHA-256 root."""
     from ._plain_value import plain_json  # noqa: PLC0415
     from .signature import plain_text  # noqa: PLC0415
     if not issubclass(type(bundle), dict):    # iter5 never-raise: non-dict raised raw AttributeError from .get
@@ -214,12 +218,27 @@ def tlog_proof_for_bundle(bundle: dict, signed_checkpoint: str,
                                    apply_budget_cap=False)[0].split("\n")
     if len(note_text) < 3:
         raise BundleFormatError("signed checkpoint note must have at least 3 lines")
-    # The bundle's value is compared as text: `str()` of a `tree_size` of `10**5000` raised ValueError
-    # here (lens run 10 generator on d6d89763). `render_text` writes a plain int of up to 8192 bits in decimal
-    # as `str()` did, within the bounds of the contract of `budget.render_safe`, wherever the interpreter can write
-    # it in decimal; a larger one, or one under a lowered int-to-str limit, is written as a text no note line
-    # equals, so it is a mismatch (third delta reading of deep gate E for 7.0.0, finding C700ED3-L1-07).
-    if note_text[1] != render_text(mk.get("tree_size")):
+    # THE NOTE BY THE RULES OF ITS VERIFIER (fourth delta reading of deep gate E for 7.0.0, finding L6E4-05, and its
+    # neighbours in the same three lines). This builder compared the size line with a rendered text of the bundle's
+    # value, compared the root line with the bundle's text alone, and did not read the origin. So a note that
+    # `verify_checkpoint` refuses as malformed built a proof: a size line that is no uint64 (the bounded text written
+    # for an int past 8192 bits, or 2**64), a root line that is no standard base64, an origin with an edge space or an
+    # invisible character. Each line is read here by the rule the verifier reads it with, and the bundle's tree size is
+    # compared as the integer it is, never as a text, so no rendering of a value outside the contract of
+    # `budget.render_safe` decides. A root of another length than 32 bytes is refused as well: the inclusion proof binds
+    # a SHA-256 root, so such a proof could never verify.
+    if not _origin_wellformed(note_text[0]):
+        raise BundleFormatError("checkpoint origin must be a printable-ASCII identity without edge/double spaces, "
+                                "invisible characters, or '+' (malformed)")
+    size = _baumgroesse_der_note(note_text[1])
+    try:
+        root = decode_b64_c2sp(note_text[2])
+    except (ValueError, TypeError) as exc:
+        raise BundleFormatError("checkpoint root is not valid standard base64") from exc
+    if len(root) != 32:
+        raise BundleFormatError("checkpoint root must be 32 bytes, the SHA-256 root an inclusion proof binds")
+    tree_size = mk.get("tree_size")
+    if type(tree_size) is not int or tree_size != size:
         raise BundleFormatError("checkpoint tree size does not match the bundle's merkle.tree_size")
     if note_text[2] != mk.get("root_b64"):
         raise BundleFormatError("checkpoint root does not match the bundle's merkle.root_b64")
