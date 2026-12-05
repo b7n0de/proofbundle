@@ -263,19 +263,19 @@ def verify_dual_hash(data: bytes, digests: Mapping[str, str]) -> VerificationRes
     # stillschweigend wegfilterte: "es gab keine" und "ich habe keine gesehen" sind verschiedene
     # Aussagen, und nur die erste traegt.
     #
-    # WITHOUT THE MAGNITUDE AXIS `int_bits` (full suite of 2026-09-09, two red cases in
-    # tests/test_ablehnungstext_rendert_beschraenkt.py). This surface already handles the magnitude class, and better:
-    # `render_safe` describes a key past `int_bits` of the default budget (8192 bits), as `<int, 16610 bits>` for one,
-    # instead of printing it, and the refusal thereby names the culprit. A key within `int_bits` that the interpreter
-    # cannot write in decimal under a lowered limit is not described: it is written `<unrenderable int>` (ninth delta
-    # reading of deep gate E for 7.0.0, finding C700ED9-L1-02). The budget guard would have stopped before that and
-    # reported only "int_bits exceeded" in general: the same refusal, but without saying WHICH entry caused it.
+    # THE MAGNITUDE AXIS `int_bits` IS LIFTED HERE TO 2**30 BITS, NOT DROPPED (full suite of 2026-09-09, two red cases in
+    # tests/test_ablehnungstext_rendert_beschraenkt.py; tenth delta reading of deep gate E for 7.0.0, finding L6E10-02).
+    # This surface handles a key past `int_bits` of the default budget (8192 bits) better than the guard would: `render_safe`
+    # describes such a key, as `<int, 16610 bits>` for one, instead of printing it, and the refusal thereby names the
+    # culprit. A key within `int_bits` that the interpreter cannot write in decimal under a lowered limit is not described:
+    # it is written `<unrenderable int>` (ninth delta reading, finding C700ED9-L1-02). A key past 2**30 bits is still
+    # refused by the structural budget below, under the check `hashalg:dual` with the general message that the digests
+    # exceed the structural budget, which does not say WHICH entry caused it.
     #
-    # Der Fund, gegen den dieser Block gebaut ist, war die ANZAHL der Eintraege (eine Million
-    # Digest-Eintraege = 3,68 s und +399 MB), nicht die Groesse eines einzelnen. Die Achsen
-    # `json_nodes`, `json_depth` und `string_len` bleiben deshalb scharf; nur `int_bits` tritt hier
-    # zurueck, weil sie an dieser Flaeche schon typisiert behandelt wird — und der rote Test ist der
-    # Beleg dafuer, dass sie es tut.
+    # The finding this block was built against was the NUMBER of entries (a million digest entries took 3.68 s and
+    # 399 MB more), not the size of one. The axes `json_nodes`, `json_depth` and `string_len` therefore stay as they are;
+    # only `int_bits` is lifted here to 2**30 bits, because this surface already handles a large key by its type, and the
+    # red test is the evidence that it does.
     _budget_ohne_intachse = replace(DEFAULT_BUDGET, int_bits=1 << 30)
     try:
         _enforce_structural_budget(digests, budget=_budget_ohne_intachse)

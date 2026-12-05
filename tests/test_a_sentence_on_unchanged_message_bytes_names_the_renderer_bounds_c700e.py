@@ -505,6 +505,38 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
                         self.assertIn("int_bits", satz)
         self.assertGreaterEqual(gefunden, 3, "the guard reads the sentences it was written for")
 
+    #: A COMMENT THAT LIFTS AN AXIS NAMES THE VALUE IT IS LIFTED TO (tenth delta reading of deep gate E for 7.0.0, finding
+    #: L6E10-02). hashalg.py replaced the budget with `int_bits=1 << 30` under a comment that said the axis was dropped, so a
+    #: key past 2**30 bits got the general refusal the comment said it would not. Every call in src that replaces `int_bits`
+    #: with a power of two has the value as 2**k in the run of comment lines right above it.
+    def test_RED_a_comment_over_a_lifted_int_bits_names_its_value(self):
+        gefunden = 0
+        for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+            quelle = pfad.read_text(encoding="utf-8")
+            zeilen = quelle.splitlines()
+            for knoten in ast.walk(ast.parse(quelle)):
+                if not isinstance(knoten, ast.Call):
+                    continue
+                for kw in knoten.keywords:
+                    if kw.arg != "int_bits":
+                        continue
+                    try:
+                        wert = eval(compile(ast.Expression(body=kw.value), "<int_bits>", "eval"),  # noqa: S307
+                                    {"__builtins__": {}})
+                    except Exception:  # noqa: BLE001, a name or call is no literal value
+                        continue
+                    if not (isinstance(wert, int) and wert > 0 and wert & (wert - 1) == 0):
+                        continue
+                    gefunden += 1
+                    i = knoten.lineno - 2
+                    block = []
+                    while i >= 0 and zeilen[i].strip().startswith("#"):
+                        block.append(zeilen[i])
+                        i -= 1
+                    with self.subTest(datei=pfad.name, zeile=knoten.lineno):
+                        self.assertIn("2**%d" % (wert.bit_length() - 1), " ".join(block))
+        self.assertGreaterEqual(gefunden, 1, "the guard reads the call it was written for")
+
     def test_control_the_german_sentence_of_65049431_is_caught(self):
         alt = ("    # BEREITS geloest, und zwar besser: `render_safe` BESCHREIBT einen riesigen Schluessel\n"
                "    # (`<int, 16610 bits>`), statt ihn zu drucken, und die Ablehnung nennt damit den Uebeltaeter.\n")
