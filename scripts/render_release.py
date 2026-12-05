@@ -84,41 +84,62 @@ INTERNE_MARKEN = (
     (re.compile(r"\bZ\d{3}\b"), "an order line of the maintainer's process"),
     (re.compile(r"\bOA-[0-9a-f]{10}\b"), "an owner card"),
     (re.compile(r"\bCodex\b", re.IGNORECASE), "a named review tool"),
-    # ZT, SI and CX followed by one or two digits alone is the form of a control of NIST SP 800-53 (SI-7, SI-7(1)), and
-    # no release text of this repository carries an id of these prefixes at all; so that form is a technical term, not an
-    # id (second delta reading of deep gate E for 7.0.0, cloud lens L3, finding C700ED2-L3-03).
-    (re.compile(r"\b(?:R\d+[a-z]?|T\d|L\d-\d{3})-[0-9A-Za-z]+|\b(?:ZT|SI|CX)-(?!\d{1,2}(?![0-9A-Za-z]))[0-9A-Za-z]+"),
-     "a review finding id"),
-    # The finding ids of the gates of 7.0.0 have other forms, and none of them was caught (delta reading of deep gate E for 7.0.0,
-    # finding L6D-03: 24 ids such as C700E-L1-01 stood in the section): a release and lens with two digits (C700E-L1-01,
-    # C700R3-L6-05, C700-L2-04), a lens and a number or letter (L6-01, L2-B1), a cloud witness (CLOUD-Z01-B1), and the word
-    # finding before such an id (finding B53-6). The lens may be two letters as well (C700E-FX-01, the form of a fix of the
-    # release itself), and the id after the word finding may carry a letter after its number (finding C700E-FX-01): the gate
-    # meta test of the second delta reading found both uncaught.
-    # After the word finding an id starts with ONE capital letter and its number, a capital and a number may follow (B53-6,
-    # L2-B1, C700E-FX-01, C700R3-L6-01), and every part after a dash is capitals and digits. The form before took any word
-    # with a digit before a dash, so an algorithm after the word was an id: "No finding SHA3-256 collision is known." was
-    # refused as naming a review finding id, and so were "finding Ed25519-only" and "findings ES256-signed" (second delta
-    # reading, finding L6E2-09). Every id that stood after the word in the CHANGELOG has the narrower form.
-    # A lens and a letter with a number (L2-B1, L5-G6) is an id, but L and a number after the dash is a range of SLSA
-    # build levels (SLSA Build L1-L3), which the branch took for one (cloud lens L3, finding C700ED2-L3-03).
-    (re.compile(r"\b[A-Z]\d{3}[A-Z]?\d?-[A-Z][A-Z0-9]-\d{2}\b|\bL\d-(?:\d{2}|(?!L\d)[A-Z]\d)\b"
-                r"|\b(?:CLOUD|LOCAL)-[A-Z]\d{2}-[A-Z]\d\b"
-                r"|\bfindings? [A-Z]\d+(?:[A-Z]\d*)?(?:-[A-Z0-9]+)+"), "a review finding id"),
-    # The id forms of earlier releases (second delta reading of deep gate E for 7.0.0, L6E2-08 and C700ED2-L3-02, held by
-    # three of three jurors): a finding of the hardening of July (PB-2026-0718-11), of a gate of 6.2.0 (L3-620v6-...), an
-    # order (QITEM-...), a register row in capitals that ends in a number with a leading zero (DAS-...-01, RT-BDOS-01; an
-    # algorithm such as ML-DSA-65 has none), and the short ids
-    # D8-3, P0-DX, A-P0-1, G-CC-13, V10-F1. tests/test_render_release.py reads every id that stands beside a word marking it
-    # as a finding in the CHANGELOG and the notes, and asks this rule to catch it.
-    (re.compile(r"\bPB-\d{4}-\d{4}-[0-9A-Za-z]+(?:-[0-9A-Za-z]+)*|\bL\d-\d{3}v\d+-[0-9A-Za-z-]+|\bQITEM-[0-9A-Z-]+"
-                r"|\b[A-Z]{2,}(?:-[A-Z0-9]+)+-0\d\b|\bD\d+-\d{1,2}\b|\bP\d-[A-Z]{2}\b|\b[A-Z]-(?:P\d-\d+|[A-Z]{2}-\d+)\b"
-                r"|\bV\d+-F\d+\b"), "a review finding id of an earlier release"),
     (re.compile(r"\bjurors?\b|\bjury\b|\bdeep gate\b", re.IGNORECASE), "a juror or the review gate"),
     (re.compile(r"\breview rounds?\b|\brounds? of (?:the )?(?:external )?review\b"
                 r"|\bclass search(?:es)?\b|\bcounter-reading\b", re.IGNORECASE),
      "a review round or class search"),
 )
+
+#: THE SHAPE OF AN ID, READ THE OTHER WAY ROUND (third delta reading of deep gate E for 7.0.0, findings L6E3-01,
+#: C700ED3-L3-01, -02 and -03). Until this reading three branches of INTERNE_MARKEN told a review finding id from a
+#: technical term by its form, and three readings fixed them one form at a time: each found ids that passed (RT-04,
+#: R-B4, F-6, S120, L4 in earlier sections of the CHANGELOG) and terms that refused a page (the advisory
+#: ICSA-24-030-01, the ciphersuite P256-SHA256 and the SLSA range L1-L3 after the word finding). A pattern cannot tell
+#: an id from a term; there is no oracle for that. So the rule does not try any more: every word in the shape of an
+#: id refuses the page unless FACHWOERTER names it, with the source that defines it. An id is never on that list, so
+#: every id is caught; a technical term that is not on it refuses the page until it is named there. That strictness
+#: is the point, and it is said here.
+#: The shape: a capital and capitals or digits, then one or more parts after a dash that each begin with a capital or
+#: a digit (C700E-L1-01, RT-04, F-9, SHA-1, ML-DSA-65, L3-620v6-T15); or one to four capitals and digits, with one
+#: letter after them at most (S120, L4, R6b, ES256, OP17). A word such as URL-safe, Ed25519 or SHA256SUMS has
+#: neither shape.
+KENNUNGSFORM = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9][A-Za-z0-9]*)+\b|\b[A-Z]{1,4}\d+[A-Za-z]?\b")
+
+#: The technical terms a page may name although they have the shape of an id, each with the source that defines it.
+#: An entry stands here because the page of the source names the term, never only so that a test passes; a test holds
+#: that each entry is on the rendered page and has a source.
+FACHWOERTER = {
+    "AVX-512": "Intel 64 and IA-32 Architectures Software Developer's Manual: the AVX-512 instruction set extensions",
+    "AVX2": "Intel 64 and IA-32 Architectures Software Developer's Manual: Intel Advanced Vector Extensions 2",
+    "ES256": "RFC 7518, section 3.1: ECDSA using P-256 and SHA-256",
+    "ES384": "RFC 7518, section 3.1: ECDSA using P-384 and SHA-384",
+    "F95": "draft-gruszka-audit-decision-receipts-07, its test package: vector F95",
+    "G5": "tools/scitt_ccf_external/SECTION4_WGLC.md of this repository: rule G5",
+    "I-JSON": "RFC 7493, The I-JSON Message Format",
+    "ML-DSA": "FIPS 204, Module-Lattice-Based Digital Signature Standard",
+    "ML-DSA-65": "FIPS 204, section 4: the parameter set ML-DSA-65",
+    "OP17": "draft-gruszka-audit-decision-receipts-07, its test package: vector OP17",
+    "OP20": "draft-gruszka-audit-decision-receipts-07, its test package: vector OP20",
+    "RUSTSEC-2023-0071": "RustSec Advisory Database: RUSTSEC-2023-0071 (rsa)",
+    "RUSTSEC-2026-0620": "RustSec Advisory Database: RUSTSEC-2026-0620 (curve25519-dalek)",
+    "SHA-1": "FIPS 180-4, Secure Hash Standard",
+}
+
+
+def interne_marken(text: str) -> List[tuple]:
+    """(what, word) for every internal marker in `text`, in this order: each match of INTERNE_MARKEN, then each word in
+    the shape of an id (KENNUNGSFORM) that FACHWOERTER does not name and that does not stand where a match of
+    INTERNE_MARKEN stands already, so an owner card or an order line is named once, by what it is."""
+    funde, belegt = [], []
+    for muster, was in INTERNE_MARKEN:
+        for m in muster.finditer(text):
+            funde.append((was, m.group(0)))
+            belegt.append(m.span())
+    for m in KENNUNGSFORM.finditer(text):
+        if m.group(0) in FACHWOERTER or any(a < m.end() and m.start() < e for a, e in belegt):
+            continue
+        funde.append(("a word in the shape of an id that is not a named technical term", m.group(0)))
+    return funde
 
 
 class QuellenFehler(ValueError):
@@ -423,9 +444,8 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
         # THE RULE IS MEASURED ON THE RENDERED PAGE, not on the fields one by one, so a marker in any
         # text of the source is found wherever it sits.
         seite = _rendere_zwei_ebenen({**daten, "release_commit": daten.get("release_commit") or ""})
-        for muster, was in INTERNE_MARKEN:
-            for m in muster.finditer(seite):
-                befunde.append(f"the page names {was}: {m.group(0)!r}")
+        for was, wort in interne_marken(seite):
+            befunde.append(f"the page names {was}: {wort!r}")
     return befunde
 
 

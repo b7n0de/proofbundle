@@ -1087,13 +1087,14 @@ class DieRisikoberichteLiegenUnterDocsResidualRisk(unittest.TestCase):
 
 
 def _marken_in_abschnitt(changelog: str, kopf: str) -> list:
-    """Every internal marker of the page rule (`render_release.INTERNE_MARKEN`) in the CHANGELOG section whose
-    heading starts with `kopf`, as (what, text) in rule order; an absent section gives none."""
+    """Every internal marker of the page rule (`render_release.interne_marken`: INTERNE_MARKEN and every word in the
+    shape of an id that FACHWOERTER does not name) in the CHANGELOG section whose heading starts with `kopf`, as (what,
+    text) in rule order; an absent section gives none."""
     import re
     m = re.search(rf"^{re.escape(kopf)}[^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
     if m is None:
         return []
-    return [(was, t.group(0)) for muster, was in _rr.INTERNE_MARKEN for t in muster.finditer(m.group(1))]
+    return list(_rr.interne_marken(m.group(1)))
 
 
 class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
@@ -1132,9 +1133,9 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
         """Delta reading of deep gate E for 7.0.0, finding L6D-03: the 7.0.0 section carried 24 ids such as C700E-L1-01 and
         sentences such as "P1 for one of three jurors", and the rule found none of them; its only control was a tool name
         and a card. Each form that stood in the section is planted here once; a word that only looks like one is not.
-        C700E-J2-01 is caught by the first branch of the rule alone, so losing that branch turns this case red; the gate meta
-        test of the second delta reading removed it and every other form here was still caught by another branch.
-        C700E-FX-01, a lens of two letters, and the same id after the word finding were caught by no branch."""
+        C700E-FX-01, a lens of two letters, and the same id after the word finding were caught by no branch then. Since the
+        third delta reading every word in the shape of an id is caught unless it is a named technical term, so each id here
+        is caught by its shape; a word that only looks like one, or a named term, is not."""
         sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
                   "- **A first input is refused.** `first` refuses it.\n")
         self.assertEqual(_marken_in_abschnitt(sauber, "## [9.9.9]"), [])
@@ -1146,7 +1147,7 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                 funde = _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it " + gepflanzt + "."), "## [9.9.9]")
                 self.assertTrue(funde, gepflanzt)
         for frei in ("ML-DSA-65", "RUSTSEC-2026-0620", "a witness-quorum threshold", "draft -04", "RFC 9052 section 3.1",
-                     "SHA-256", "Ed25519"):
+                     "SHA-1", "Ed25519"):
             with self.subTest(frei=frei):
                 self.assertEqual(_marken_in_abschnitt(sauber.replace("refuses it.", "refuses it, " + frei + "."), "## [9.9.9]"),
                                  [], frei)
@@ -1174,21 +1175,25 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
         self.assertGreaterEqual(len(kennungen), 50, "the reading found fewer ids than stand in the texts; it would hold vacuously")
         jury = ("L4-620v6-T15-LIVE-RELATED-01", "L3-620v6-T16-RELATIONS-RULE-NOT-APPLIED-01", "V10-F1", "V8-F2",
                 "PB-2026-0718-11", "L3-620v6-INSTANTIATE-UNBOUNDED-READ-01", "QITEM-PROOFBUNDLE-610-SCHNITT-LANDEN-KETTE-01",
-                "DAS-LIVE-LEDGER-IST-SEIT-DEM-09-09-NICHT-MONOTON-01", "D8-3", "RT-BDOS-01", "A-P0-1", "G-CC-13")
+                "DAS-LIVE-LEDGER-IST-SEIT-DEM-09-09-NICHT-MONOTON-01", "D8-3", "RT-BDOS-01", "A-P0-1", "G-CC-13",
+                # third delta reading, L6E3-01 and C700ED3-L3-01: ids beside words the fixed list of KONTEXT did not know
+                "RT-04", "R-B4", "F-6", "RT-10", "S120", "L4", "F1", "F-9", "F-7", "WP-D1", "R7", "L-2", "TG-6")
         sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
                   "- **A first input is refused.** `first` refuses it.\n")
-        frei = [k for k in kennungen + list(jury)
-                if not _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + k + ")."), "## [9.9.9]")]
+        frei = [k for k in kennungen + list(jury) if k not in _rr.FACHWOERTER
+                and not _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + k + ")."), "## [9.9.9]")]
         self.assertEqual(frei, [])
 
-    def test_fang_no_term_after_the_word_finding_is_taken_for_a_finding_id(self):
-        """Second delta reading of deep gate E for 7.0.0, finding L6E2-09: the branch for an id after the word finding took
-        any word with a digit before a dash, so the sentence "No finding SHA3-256 collision is known." refused a page as
-        naming a review finding id. The cloud lens L3 found the same class in two other branches (C700ED2-L3-03): the
-        control SI-7 of NIST SP 800-53 and the range of SLSA levels L1-L3 refused a page as well. The case does not plant
-        one word but every combination below: each algorithm, advisory, RFC section, draft number, NIST control and SLSA
-        level, bare and with a suffix, after each form of the word and in a sentence without it, on the whole rule. The
-        ids that stood in the release texts of this tree are planted as well and still caught."""
+    def test_fang_a_term_passes_only_where_it_is_named_and_every_id_is_caught(self):
+        """Second delta reading of deep gate E for 7.0.0, finding L6E2-09 and C700ED2-L3-03: a branch took an algorithm, a
+        NIST control or an SLSA range after the word finding for a review finding id. The third delta reading found that
+        no fix of a branch ends this (C700ED3-L3-02 and -03: an advisory, a ciphersuite, the SLSA range after "No finding"),
+        and the rule is read the other way round now: a word in the shape of an id refuses the page unless FACHWOERTER
+        names it. The case plants every combination below, each algorithm, advisory, RFC section, draft number, NIST
+        control and SLSA level, bare and with a suffix, after each form of the word and in a sentence without it. Each
+        refuses the page exactly when a word of it in the shape of an id is not named, and with that word; a named term
+        and a word of another shape pass. The ids that stood in the release texts of this tree are planted as well and
+        still caught."""
         sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
                   "- **A first input is refused.** `first` refuses it.\n")
         begriffe = ("SHA-256", "SHA3-256", "SHA-512", "SHAKE256", "BLAKE2b-256", "BLAKE3", "Ed25519", "Ed448", "X25519", "X448",
@@ -1196,19 +1201,64 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                     "P-384", "secp256k1", "ChaCha20-Poly1305", "AES-256-GCM", "A256GCM", "HMAC-SHA256", "CVE-2020-10735",
                     "RUSTSEC-2026-0620", "RFC 9052 section 3.1", "RFC 8032 section 5.1.7", "draft -04", "COSE_Sign1",
                     "SI-7", "SI-7(1)", "AC-2", "CM-8", "SA-11", "SR-3", "IA-5", "SLSA Build L1-L3", "Build L2-L3",
-                    "SLSA L3", "draft-ietf-scitt-architecture-22")
-        gefunden = []
+                    "SLSA L3", "draft-ietf-scitt-architecture-22", "ICSA-24-030-01", "ICSMA-24-200-01", "SEVD-2023-131-01",
+                    "P256-SHA256", "P384-SHA384", "L0-L2", "SHA-1", "I-JSON", "AVX2", "UTF-8", "SHA256SUMS")
+        falsch, gefallen = [], set()
         for vor in ("finding ", "findings ", "no finding ", "the finding ", "the check maps to "):
             for begriff in begriffe:
                 for nach in ("", "-only", "-signed", "-based"):
-                    satz = sauber.replace("refuses it.", "refuses it; " + vor + begriff + nach + " is known.")
-                    funde = _marken_in_abschnitt(satz, "## [9.9.9]")
-                    if funde:
-                        gefunden.append((vor + begriff + nach, funde))
-        self.assertEqual(gefunden, [])
+                    satz = vor + begriff + nach
+                    erwartet = sorted(w.group(0) for w in _rr.KENNUNGSFORM.finditer(satz) if w.group(0) not in _rr.FACHWOERTER)
+                    funde = _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it; " + satz + " is known."), "## [9.9.9]")
+                    if sorted(wort for _was, wort in funde) != erwartet:
+                        falsch.append((satz, funde, erwartet))
+                    gefallen.update(erwartet)
+        self.assertEqual(falsch, [])
+        for named in ("SHA-1", "I-JSON", "AVX2", "ML-DSA-65", "RUSTSEC-2026-0620"):
+            self.assertNotIn(named, gefallen, "a named term passes")
+        for unnamed in ("SHA-256", "ICSA-24-030-01", "P256-SHA256", "SI-7", "L1-L3", "UTF-8"):
+            self.assertIn(unnamed, gefallen, "a term that is not named refuses the page, by design")
         for kennung in ("finding B53-6", "findings L3-600-05", "finding L2-Z195-OTS-WORK-AMPLIFICATION-01",
                         "findings C700R3-L6-01", "finding C700E-FX-01", "finding L2-B1", "finding L6-Z195-01",
                         "L5-G6", "R620-R6", "T7-RELEASE", "L6-01", "SI-REV1"):
             with self.subTest(kennung=kennung):
                 self.assertTrue(_marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + kennung + ")."),
                                                      "## [9.9.9]"), kennung)
+
+
+class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
+    """THE LIST OF NAMED TECHNICAL TERMS (third delta reading of deep gate E for 7.0.0). Every entry of
+    `render_release.FACHWOERTER` has the shape of an id (else it would not be needed), carries a source, and stands on
+    the page rendered from the source of this tree: no entry stands there only so that a case passes. And a term that is
+    not named refuses that page, so a new term on a later page is named before the page renders."""
+
+    def _seite(self):
+        d = _rr.lade(QUELLE, _version())
+        return _rr._rendere_zwei_ebenen({**d, "release_commit": d.get("release_commit") or ""})
+
+    def test_each_entry_has_the_shape_a_source_and_stands_on_the_page(self):
+        seite = self._seite()
+        self.assertGreaterEqual(len(_rr.FACHWOERTER), 1)
+        for wort, quelle in _rr.FACHWOERTER.items():
+            with self.subTest(wort=wort):
+                self.assertTrue(_rr.KENNUNGSFORM.fullmatch(wort), "an entry without the shape of an id is not needed")
+                self.assertTrue(isinstance(quelle, str) and len(quelle.strip()) >= 10, "an entry names its source")
+                self.assertTrue(any(m.group(0) == wort for m in _rr.KENNUNGSFORM.finditer(seite)),
+                                "an entry stands on the page of the source")
+
+    def test_the_page_of_the_source_names_no_internal_marker(self):
+        self.assertEqual(_rr.interne_marken(self._seite()), [])
+
+    def test_fang_an_unnamed_term_on_the_page_refuses_it_and_naming_it_lets_it_pass(self):
+        """WITHOUT THIS a list that named every word would pass the case above."""
+        d = _zwei_ebenen()
+        d["highlights"][1]["text"] = "The digest is SHA-256, as before."
+        befunde = pruefe(d)
+        self.assertTrue(any("not a named technical term: 'SHA-256'" in b for b in befunde), befunde)
+        alt = dict(_rr.FACHWOERTER)
+        try:
+            _rr.FACHWOERTER["SHA-256"] = "FIPS 180-4, Secure Hash Standard"
+            self.assertEqual(pruefe(d), [])
+        finally:
+            _rr.FACHWOERTER.clear()
+            _rr.FACHWOERTER.update(alt)
