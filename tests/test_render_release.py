@@ -1097,6 +1097,27 @@ def _marken_in_abschnitt(changelog: str, kopf: str) -> list:
     return list(_rr.interne_marken(m.group(1)))
 
 
+#: For each term of the generator below, written by hand: the words in it that have the shape of an id as the docstring
+#: of render_release.KENNUNGSFORM describes it. Not computed by the rule, so the rule cannot set its own expectation.
+FORMWOERTER = {
+    "SHA-256": ["SHA-256"], "SHA3-256": ["SHA3-256"], "SHA-512": ["SHA-512"], "SHAKE256": [], "BLAKE2b-256": ["BLAKE2b-256"],
+    "BLAKE3": [], "Ed25519": [], "Ed448": [], "X25519": ["X25519"], "X448": ["X448"], "ES256": ["ES256"], "ES384": ["ES384"],
+    "PS256": ["PS256"], "RS256": ["RS256"], "EdDSA": [], "ML-DSA-65": ["ML-DSA-65"], "ML-KEM-768": ["ML-KEM-768"],
+    "SLH-DSA-SHA2-128s": ["SLH-DSA-SHA2-128s"], "P-256": ["P-256"], "P-384": ["P-384"], "secp256k1": [],
+    "ChaCha20-Poly1305": ["ChaCha20-Poly1305"], "AES-256-GCM": ["AES-256-GCM"], "A256GCM": [], "HMAC-SHA256": ["HMAC-SHA256"],
+    "CVE-2020-10735": ["CVE-2020-10735"], "RUSTSEC-2026-0620": ["RUSTSEC-2026-0620"], "RFC 9052 section 3.1": [],
+    "RFC 8032 section 5.1.7": [], "draft -04": [], "COSE_Sign1": [], "SI-7": ["SI-7"], "SI-7(1)": ["SI-7"], "AC-2": ["AC-2"],
+    "CM-8": ["CM-8"], "SA-11": ["SA-11"], "SR-3": ["SR-3"], "IA-5": ["IA-5"], "SLSA Build L1-L3": ["L1-L3"],
+    "Build L2-L3": ["L2-L3"], "SLSA L3": ["L3"], "draft-ietf-scitt-architecture-22": [], "ICSA-24-030-01": ["ICSA-24-030-01"],
+    "ICSMA-24-200-01": ["ICSMA-24-200-01"], "SEVD-2023-131-01": ["SEVD-2023-131-01"], "P256-SHA256": ["P256-SHA256"],
+    "P384-SHA384": ["P384-SHA384"], "L0-L2": ["L0-L2"], "SHA-1": ["SHA-1"], "I-JSON": ["I-JSON"], "AVX2": ["AVX2"],
+    "UTF-8": ["UTF-8"], "SHA256SUMS": [],
+}
+#: The terms the list names, written here once more by hand; a case holds them equal to the list.
+GENANNT = {"AVX-512", "AVX2", "ES256", "ES384", "F95", "G5", "I-JSON", "ML-DSA", "ML-DSA-65", "OP17", "OP20",
+           "RUSTSEC-2023-0071", "RUSTSEC-2026-0620", "SHA-1"}
+
+
 class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
     """THE PAGE RULE RAN ONLY WHEN THE SOURCE WAS CUT (deep gate E for 7.0.0, found while fixing finding L6-03).
 
@@ -1153,7 +1174,7 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                                  [], frei)
 
     #: A word that marks the id beside it as a finding of the maintainer's process, and where the id stands.
-    ID = r"[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+"
+    ID = r"(?:[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+|[A-Z]{1,4}\d+[A-Za-z]?\b)"
     KONTEXT = (
         r"\b(?:findings?|lens(?:'s)?|lenses|register row|juror|probe|item|row|card|order)\s+`?(" + ID + ")",
         r"\b(" + ID + r")`?,?\s*\((?:P[0-3]|[^)]{0,40}\bP[0-3])\b",
@@ -1180,8 +1201,11 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                 "RT-04", "R-B4", "F-6", "RT-10", "S120", "L4", "F1", "F-9", "F-7", "WP-D1", "R7", "L-2", "TG-6")
         sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
                   "- **A first input is refused.** `first` refuses it.\n")
-        frei = [k for k in kennungen + list(jury) if k not in _rr.FACHWOERTER
-                and not _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + k + ")."), "## [9.9.9]")]
+        # each id is planted beside a word that marks it as a finding, as it stood, and must be named in full; a listed
+        # term is no exception there (counter-reading of the rule, PB584-SEITENREGEL-R1, findings 2 to 4)
+        frei = [k for k in kennungen + list(jury)
+                if k not in [w for _was, w in _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (finding " + k + ")."),
+                                                                    "## [9.9.9]")]]
         self.assertEqual(frei, [])
 
     def test_fang_a_term_passes_only_where_it_is_named_and_every_id_is_caught(self):
@@ -1190,10 +1214,11 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
         no fix of a branch ends this (C700ED3-L3-02 and -03: an advisory, a ciphersuite, the SLSA range after "No finding"),
         and the rule is read the other way round now: a word in the shape of an id refuses the page unless FACHWOERTER
         names it. The case plants every combination below, each algorithm, advisory, RFC section, draft number, NIST
-        control and SLSA level, bare and with a suffix, after each form of the word and in a sentence without it. Each
-        refuses the page exactly when a word of it in the shape of an id is not named, and with that word; a named term
-        and a word of another shape pass. The ids that stood in the release texts of this tree are planted as well and
-        still caught."""
+        control and SLSA level, bare and with a suffix, after each form of the word and in a sentence without it. The
+        expectation is written by hand (FORMWOERTER, GENANNT), not computed by the rule: a word in the shape of an id is
+        refused when FACHWOERTER does not name it, and the first one right after a word that marks a finding is refused
+        whether named or not (counter-reading PB584-SEITENREGEL-R1, findings 2 and 5). The ids that stood in the release
+        texts of this tree are planted as well and still caught."""
         sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
                   "- **A first input is refused.** `first` refuses it.\n")
         begriffe = ("SHA-256", "SHA3-256", "SHA-512", "SHAKE256", "BLAKE2b-256", "BLAKE3", "Ed25519", "Ed448", "X25519", "X448",
@@ -1205,18 +1230,25 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                     "P256-SHA256", "P384-SHA384", "L0-L2", "SHA-1", "I-JSON", "AVX2", "UTF-8", "SHA256SUMS")
         falsch, gefallen = [], set()
         for vor in ("finding ", "findings ", "no finding ", "the finding ", "the check maps to "):
+            fund = vor != "the check maps to "
             for begriff in begriffe:
+                woerter = FORMWOERTER[begriff]
                 for nach in ("", "-only", "-signed", "-based"):
                     satz = vor + begriff + nach
-                    erwartet = sorted(w.group(0) for w in _rr.KENNUNGSFORM.finditer(satz) if w.group(0) not in _rr.FACHWOERTER)
+                    # by hand: the first word of the term stands right after the word finding and is refused whether named
+                    # or not; every other word in the shape of an id is refused when FACHWOERTER does not name it
+                    erwartet = sorted(w for i, w in enumerate(woerter)
+                                      if (fund and i == 0 and begriff.startswith(w)) or w not in GENANNT)
                     funde = _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it; " + satz + " is known."), "## [9.9.9]")
                     if sorted(wort for _was, wort in funde) != erwartet:
                         falsch.append((satz, funde, erwartet))
                     gefallen.update(erwartet)
         self.assertEqual(falsch, [])
+        self.assertEqual(GENANNT, set(_rr.FACHWOERTER), "the named terms written here are those of the list")
         for named in ("SHA-1", "I-JSON", "AVX2", "ML-DSA-65", "RUSTSEC-2026-0620"):
-            self.assertNotIn(named, gefallen, "a named term passes")
-        for unnamed in ("SHA-256", "ICSA-24-030-01", "P256-SHA256", "SI-7", "L1-L3", "UTF-8"):
+            self.assertFalse(_marken_in_abschnitt(sauber.replace("refuses it.", "refuses it; the check maps to " + named + "."),
+                                                  "## [9.9.9]"), "a named term passes outside a finding context")
+        for unnamed in ("SHA-256", "ICSA-24-030-01", "P256-SHA256", "SI-7", "L1-L3", "UTF-8", "BLAKE2b-256"):
             self.assertIn(unnamed, gefallen, "a term that is not named refuses the page, by design")
         for kennung in ("finding B53-6", "findings L3-600-05", "finding L2-Z195-OTS-WORK-AMPLIFICATION-01",
                         "findings C700R3-L6-01", "finding C700E-FX-01", "finding L2-B1", "finding L6-Z195-01",
@@ -1224,6 +1256,13 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
             with self.subTest(kennung=kennung):
                 self.assertTrue(_marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + kennung + ")."),
                                                      "## [9.9.9]"), kennung)
+
+
+#: What a source of FACHWOERTER may be: a standard (RFC, FIPS), an advisory database, a processor manual, an internet draft
+#: with its revision, or a file of this repository with the rule in it.
+AUTORITAET = (r"^(?:RFC \d{4},|FIPS \d{3}|RustSec Advisory Database: RUSTSEC-\d{4}-\d{4}"
+              r"|Intel 64 and IA-32 Architectures Software Developer's Manual:|draft-[a-z0-9-]+-\d{2},"
+              r"|tools/[\w./-]+\.md of this repository: rule )")
 
 
 class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
@@ -1243,6 +1282,13 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
             with self.subTest(wort=wort):
                 self.assertTrue(_rr.KENNUNGSFORM.fullmatch(wort), "an entry without the shape of an id is not needed")
                 self.assertTrue(isinstance(quelle, str) and len(quelle.strip()) >= 10, "an entry names its source")
+                self.assertRegex(quelle, AUTORITAET, "the source is a standard, an advisory, a manual, a draft or a file here")
+                if quelle.startswith("RustSec"):
+                    self.assertIn(wort, quelle, "an advisory names itself")
+                if " of this repository" in quelle:
+                    datei, _, regel = quelle.partition(" of this repository: rule ")
+                    zeilen = (REPO / datei).read_text(encoding="utf-8").splitlines()
+                    self.assertTrue(any(z.startswith(regel + ".") for z in zeilen), "the rule stands in its file")
                 self.assertTrue(any(m.group(0) == wort for m in _rr.KENNUNGSFORM.finditer(seite)),
                                 "an entry stands on the page of the source")
 
@@ -1262,3 +1308,22 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
         finally:
             _rr.FACHWOERTER.clear()
             _rr.FACHWOERTER.update(alt)
+
+    def test_fang_a_longer_id_that_holds_an_owner_card_or_an_order_line_is_named_in_full(self):
+        """Counter-reading PB584-SEITENREGEL-R1, finding 3: a word in the shape of an id that a match of INTERNE_MARKEN only
+        partly covers is named as well; one that spans exactly the same text is named once."""
+        for text, erwartet in (("order Z123-ABC", ["Z123", "Z123-ABC"]), ("card OA-0123456789-ABC", ["OA-0123456789", "OA-0123456789-ABC"]),
+                               ("card OA-0123456789", ["OA-0123456789"]), ("order Z309", ["Z309"])):
+            with self.subTest(text=text):
+                self.assertEqual(sorted(w for _was, w in _rr.interne_marken(text)), sorted(erwartet))
+
+    def test_fang_a_named_term_right_after_a_finding_word_is_refused(self):
+        """Counter-reading PB584-SEITENREGEL-R1, finding 2: the letters of a named term can name a finding, and the word
+        before them says which. As the 7.0.0 page names them, the terms pass."""
+        for text in ("finding G5", "the finding F95", "lens OP17", "register row SHA-1", "juror AVX2", "re-gate ES256"):
+            with self.subTest(text=text):
+                self.assertTrue(any("after a word that marks a finding" in was for was, _w in _rr.interne_marken(text)), text)
+        for text in ("(proofbundle's own rule, SECTION4_WGLC.md G5)", "vector F95 of the test package", "(OP17, OP20, F95 and",
+                     "the AVX2 symbols", "No SHA-1 collision is known."):
+            with self.subTest(text=text):
+                self.assertEqual(_rr.interne_marken(text), [], text)
