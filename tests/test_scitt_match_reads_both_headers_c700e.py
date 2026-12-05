@@ -24,13 +24,21 @@ says ``malformed`` for the same bytes. The first form of these cases asked the o
 interpreter without the extra, where `scitt_ccf` answers ``no_lib``.
 
 THE LIMIT (second delta reading of deep gate E for 7.0.0, findings L6E2-04, C700ED2-L2-01 and C700ED2-L3-01).
-`scitt_ccf` refuses headers before its statement rules run: its CBOR reader reads only the CBOR of its profile (no head
-that is not the shortest, no indefinite length, no float, no undefined, no simple value but false, true and null, a tag
-only where the profile names one), and its key selection refuses a protected x5chain that holds no DER certificate.
-The entry said every header value `scitt_ccf` refuses gives ``signature`` false, and for each of these forms
-`scitt match` checked the signature and reported true. The entry and the docstring name the
-limit now, and the cases below hold it from both sides: `scitt match` checks the signature, and `scitt_ccf` answers
-``malformed``. A change that closes the limit turns them red and has to change the two sentences with them.
+`scitt_ccf` refuses headers before its statement rules run: its CBOR reader reads only the CBOR of its own profile, and
+its key selection checks the certificate of a protected x5chain. The entry said every header value `scitt_ccf` refuses
+gives ``signature`` false, and for such forms `scitt match` checked the signature and reported true. The entry and the
+docstring name the limit now, and the cases below hold it from both sides: `scitt match` checks the signature, and
+`scitt_ccf` answers ``malformed``. A change that closes the limit turns them red and has to change the two sentences
+with them.
+
+THE LIMIT AS A CLASS (third delta reading, findings L6E3-05 and C700ED3-L2-01). The two sentences of the limit had
+listed the refused forms, and each reading found forms the list left out. The sentences no longer list forms, and
+`test_LIMIT_every_refusal_of_the_profile_reader_is_named` reads every refusal of `_cbor_prescan` from its source: each is
+either a limit form with a case below, measured against `scitt_ccf`, or a refusal that the strict reader of this module
+makes as well (input that is no valid CBOR, a duplicate key, invalid UTF-8, bytes after the item). A refusal added there
+is in neither list, and the test turns red. The wording test holds that the two sentences carry no list, that the IV
+rule is quoted as RFC 9052 section 3.1 words it (the same security layer, finding C700ED3-L2-02), and that no sentence
+says RFC 9052 section 3 forbids a label in both headers (finding C700ED3-L2-03).
 
 IV AND PARTIAL IV (second delta reading, findings L6E2-05 and C700ED2-L3-04, held by three of three jurors). RFC 9052
 section 3.1 types IV (label 5) and Partial IV (label 6) as byte strings. Neither reader checks that, and an IV of 7
@@ -124,7 +132,40 @@ LIMIT = [
     ("undefined under label 99, protected", b"\xa2" + ALG + b"\x18\x63\xf7", b"\xa0"),
     ("simple value 16 under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\xf0"),
     ("an indefinite array under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\x9f\x01\xff"),
+    # the four forms the third delta reading found outside the listed limit (L6E3-05, C700ED3-L2-01)
+    ("a map with a byte-string key under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63\xa1\x41k\x01"),
+    ("a nesting of 20 arrays under label 99, unprotected", b"\xa1" + ALG, b"\xa1\x18\x63" + b"\x81" * 20 + b"\x01"),
+    ("a byte string of 70000 bytes under label 99, unprotected", b"\xa1" + ALG,
+     b"\xa1\x18\x63\x5a" + (70000).to_bytes(4, "big") + b"x" * 70000),
+    ("tag 1 around a text on the CWT claim exp, protected", b"\xa2" + ALG + b"\x0f\xa1\x04\xc1\x61x", b"\xa0"),
 ]
+
+#: Each refusal of `_cbor_prescan`, by the start of its message, and how this test holds it. A LIMIT form is valid CBOR
+#: that `scitt match` reads and `scitt_ccf` refuses; the id names its case in LIMIT. BOTH means the strict reader of
+#: `scitt match` refuses the same input too, so it is no limit of this reader.
+PROFILE_REFUSALS = {
+    "float or extended simple value": ("LIMIT", "a float under label 99, unprotected"),
+    "head not in its shortest form": ("LIMIT", "alg -19 in a head that is not the shortest, protected"),
+    "indefinite length": ("LIMIT", "an indefinite array under label 99, unprotected"),
+    "nesting deeper than": ("LIMIT", "a nesting of 20 arrays under label 99, unprotected"),
+    "map key is neither an integer nor a text string": ("LIMIT", "a map with a byte-string key under label 99, unprotected"),
+    "tag ": ("LIMIT", "tag 1 under label 99, unprotected"),
+    "tag 1 must wrap an integer": ("LIMIT", "tag 1 around a text on the CWT claim exp, protected"),
+    "simple value": ("LIMIT", "simple value 16 under label 99, unprotected"),
+    "input of ": ("LIMIT", "a byte string of 70000 bytes under label 99, unprotected"),
+    "input ends where a data item was expected": ("BOTH", "no valid CBOR: RFC 8949 section 5.3.1"),
+    "input ends inside a head": ("BOTH", "no valid CBOR: RFC 8949 section 5.3.1"),
+    "reserved additional information": ("BOTH", "no valid CBOR: RFC 8949 section 3, additional information 28 to 30"),
+    "string runs past the end of the input": ("BOTH", "no valid CBOR: RFC 8949 section 5.3.1"),
+    "text string is not valid UTF-8": ("BOTH", "loads_strict_cbor refuses invalid UTF-8 (THE READ CHECK)"),
+    "array declares more elements than bytes remain": ("BOTH", "no valid CBOR: RFC 8949 section 5.3.1"),
+    "map declares more pairs than bytes remain": ("BOTH", "no valid CBOR: RFC 8949 section 5.3.1"),
+    "duplicate map key": ("BOTH", "loads_strict_cbor refuses duplicate keys (THE READ CHECK)"),
+    "tag 18 must wrap an array": ("BOTH", "THE READ CHECK asks for an array of four elements"),
+    "input is ": ("BOTH", "not bytes: no candidate at all"),
+    " is not a non-negative integer": ("BOTH", "a limit argument of the caller, not of the input"),
+    " trailing byte(s) after the data item": ("BOTH", "THE READ CHECK asks for one data item"),
+}
 
 #: (id, protected, unprotected, label, value): IV or Partial IV that is no byte string (L6E2-05, C700ED2-L3-04)
 IV_LIMIT = [
@@ -213,6 +254,41 @@ def test_the_independent_reader_types_iv_and_partial_iv_as_byte_strings():
         assert reader._header_type_ok(label, value) is False, name
 
 
+def _prescan_refusals() -> list:
+    import re
+
+    import proofbundle._cbor_prescan as prescan
+    text = Path(prescan.__file__).read_text(encoding="utf-8")
+    return [m.group(1) for m in re.finditer(r'raise CborRefused\(f?"([^"]+)"', text)]
+
+
+def test_LIMIT_every_refusal_of_the_profile_reader_is_named():
+    """Each refusal of `_cbor_prescan` is a LIMIT form with its case here, or one the strict reader makes too."""
+    refusals = _prescan_refusals()
+    assert len(refusals) >= 15, refusals
+    ids = {r[0] for r in LIMIT}
+    for message in refusals:
+        named = [k for k in PROFILE_REFUSALS if message.startswith(k) or k in message]
+        assert named, f"a refusal of _cbor_prescan that this test does not name: {message!r}"
+        for k in named:
+            kind, what = PROFILE_REFUSALS[k]
+            assert kind in ("LIMIT", "BOTH"), k
+            if kind == "LIMIT":
+                assert what in ids, (k, what)
+
+
+@needs_cbor2
+@pytest.mark.parametrize("start", [k for k, v in PROFILE_REFUSALS.items() if v[0] == "LIMIT"])
+def test_LIMIT_each_named_refusal_is_the_reason_scitt_ccf_gives_for_its_form(start):
+    from proofbundle import scitt_ccf
+    form = next(r for r in LIMIT if r[0] == PROFILE_REFUSALS[start][1])
+    candidate = _candidate(form[1], form[2])
+    assert scitt_ccf.verify_statement_signature(candidate)[0] == "malformed"
+    with pytest.raises(scitt_ccf.ScittFormatError) as refusal:     # the reason stands in the refusal, not the verdict
+        scitt_ccf._validate_statement(candidate)
+    assert start.strip() in str(refusal.value), (start, str(refusal.value))
+
+
 def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
     import proofbundle.scitt_statement_id as mod
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -222,19 +298,30 @@ def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
     assert "every other header value `scitt_ccf` refuses for a Signed Statement" not in entry
     assert "`scitt_ccf` refuses three kinds" not in entry
     assert "Both headers are read as RFC 9052 sections 3 and 3.1 ask," not in entry
-    for words in ("Both headers are read for their keys, for crit and for a label in both of them",
-                  "types as byte strings and forbids in the same header", "neither for their type nor as a pair"):
-        assert words in entry, words
-    for words in ("a head that is not the shortest, an indefinite length, a float, undefined or any simple value but "
-                  "false, true and null", "a tag the profile does not name", "not DER X.509", "form by form"):
-        assert words in entry, words
     doc = " ".join(mod.__doc__.split())
     assert "values that the statement rules of `scitt_ccf` accept" in doc
-    for words in ("a head that is not the shortest, an indefinite length, a float, undefined and every simple value "
-                  "but false, true and null", "is not DER X.509, as a byte string or as the first element of an array",
-                  "C700ED2-L3-01", "headers whose keys and buckets RFC 9052 section 3 allows",
-                  "types IV (label 5) and Partial IV (label 6) as byte strings", "C700ED2-L3-04"):
+    for text in (entry, doc):
+        # THE LIMIT names no list of forms any more (L6E3-05, C700ED3-L2-01) and still names the limit itself
+        for gone in ("a head that is not the shortest", "an indefinite length, a float", "form by form"):
+            assert gone not in text, gone
+        for words in ("accepts every valid CBOR data item", "with limits on size and nesting",
+                      "MUST NOT both be present in the same security layer", "in one header or across both"):
+            assert words in text, words
+        # the IV rule as RFC 9052 section 3.1 words it (C700ED3-L2-02); no ban ascribed to section 3 (C700ED3-L2-03)
+        assert "forbids the two in the same header" not in text and "forbids in the same header" not in text
+    assert "SHOULD verify" in doc and "section 3 allows" not in doc
+    for words in ("Both headers are read for their keys, for crit and for a label in both of them",
+                  "neither for their type nor as a pair"):
+        assert words in entry, words
+    for words in ("C700ED2-L3-01", "types IV (label 5) and Partial IV (label 6) as byte strings", "C700ED2-L3-04",
+                  "C700ED3-L2-01", "C700ED3-L2-02", "C700ED3-L2-03"):
         assert words in doc, words
+
+
+def test_the_reason_for_a_label_in_both_headers_says_what_rfc9052_says():
+    res = _match(b"\xa1" + ALG, b"\xa1" + ALG)
+    why = next(r for r in res["reasons"] if "stands in both headers" in r)
+    assert "SHOULD verify" in why and "forbids" not in why, why
 
 
 @pytest.mark.parametrize("protected, unprotected", [c[1:] for c in CONTROLS], ids=[c[0] for c in CONTROLS])
