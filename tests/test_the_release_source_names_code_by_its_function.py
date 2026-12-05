@@ -19,22 +19,28 @@ words, "i.e. line 901" and a reference more than 120 characters after the path. 
 number is one form short each time. So the rule no longer lists forms. It finds every path (under src/, tools/,
 docs/, tests/, scripts/, release_notes/, conformance/ or examples/, CHANGELOG.md, and any name with one of the suffixes
 .py, .rs, .md, .json, .toml, .yaml, .yml, .txt, .sh, .rst, .cfg, .ini, .xml, .html or .csv) and reads the rest of its
-sentence, other paths in it skipped. A sentence ends at a full stop, a question or an exclamation mark that stands
-before a capital, a parenthesis, a backtick, a bracket or the end; a dot inside a name does not end it, nor the dot
-that closes i.e., e.g. or cf. written so, in lower case and without a space. Three marks of a line in that rest refuse
-the field, and only these: the words line, lines or ll. in any case; an L directly followed by a number; and a colon
-or # with a number right after the path or right after the backtick that closes it (fourth delta reading, finding
-C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed).
+sentence, other paths in it skipped. A sentence ends at a full stop, a question or an exclamation mark that is followed
+by white space and then an ASCII capital letter (A to Z), an opening parenthesis, a backtick or an opening bracket, or
+by nothing but white space up to the end of the text, and nowhere else: a dot inside a name does not end it, nor a stop
+directly before a parenthesis or a capital, nor one before a capital outside ASCII such as Ü, nor a full stop, question
+or exclamation mark right after i.e, e.g or cf written so, in lower case and without a space. Three marks of a line in
+that rest refuse the field: the word line, lines or ll as a word of its own, in any case as the re module folds case
+(so the dotless ı and the dotted capital İ count as i, and the long ſ as s), with or without a dot after it, and an
+apostrophe bounds a word, so the ll of "we'll" counts; an L
+directly followed by a number; and a colon or # with a number right after the path or right after the backtick that
+closes it (fourth delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed).
 
 THE FOURTH DELTA READING of deep gate E for 7.0.0 found the rule short of its own sentences (findings L6E4-07 and
 L6E4-08): the sentence ended at "i.e." before a capital, so "i.e. Line 901" passed, and the suffix list had no .txt or
 .sh, so an Internet-Draft in text form and a shell script of this tree passed with "line 40" after them.
 
-LIMITS, said here. THE RULE READS THE FORMS NAMED ABOVE AND NO OTHER. Every other form is not read, and the field
-passes. The fifth delta reading of deep gate E for 7.0.0 (findings L6E5-05 to -07 and C700ED5-L3-05 to -07) found
-again a spelling past a sentence that promised more than its expression read, as each reading before it had; so the
-promise is narrowed to what the expressions read, and the examples below are named, not the bound. Another
-abbreviation or spelling of a line is not read ("l. 901", "ln. 901", "lineno 901", "L 901" with a space); a colon or #
+LIMITS, said here. The rule reads the marks named above in the rest of a path's sentence, and this docstring promises
+nothing about a form it does not name, in either direction. The fifth delta reading of deep gate E for 7.0.0 (findings
+L6E5-05 to -07 and C700ED5-L3-05 to -07) found a spelling past a sentence that promised more than its expression read,
+as each reading before it had, and the sixth (findings L6E6-03 and -04) found the narrowed promise closed by a sentence
+that said every other form passes, while "we'll" and "ll 901" were refused, and a sentence end described wider than
+its expression; so the promise is what the expressions read and refuse, and the examples below are named, not the
+bound. These forms are not read, each measured below: "l. 901", "ln. 901", "lineno 901", "L 901" with a space; a colon or #
 after another character that closes the path is not read ('"src/proofbundle/renewal.py":901',
 "**src/proofbundle/renewal.py**:901", "(src/proofbundle/renewal.py):901"); the dot of i.e., e.g. or cf. written
 another way ends the sentence before a capital, so the mark after it is not read ("Cf. Line 901", "I.e. Line 901",
@@ -59,12 +65,13 @@ SOURCE = REPO / "release_notes" / "release-source.json"
 #: docstring lists. A path never ends on a dot, so the full stop after it still ends the sentence.
 PATH = re.compile(r"\b(?:src|tools|docs|tests|scripts|release_notes|conformance|examples)/(?:[\w./-]*[\w/-])?"
                   r"|\bCHANGELOG\.md\b|\b[\w-]+\.(?:py|rs|md|json|toml|ya?ml|txt|sh|rst|cfg|ini|xml|html|csv)\b")
-#: The end of a sentence: a full stop, a question or an exclamation mark before a capital, a parenthesis, a backtick, a
-#: bracket or the end. A dot inside a name (`renewal.verify_sequence`, `x.py`) is no end, nor the dot that closes i.e.,
-#: e.g. or cf. (L6E4-07).
+#: The end of a sentence: a full stop, a question or an exclamation mark followed by white space and then an ASCII capital,
+#: `(`, a backtick or `[`, or by white space alone up to the end. A dot inside a name (`renewal.verify_sequence`, `x.py`)
+#: is no end, nor a stop right after i.e, e.g or cf in lower case (L6E4-07, C700ED6-L3-05), nor a stop directly before `(`
+#: or a capital (L6E6-04).
 SENTENCE_END = re.compile(r"(?<!\bi\.e)(?<!\be\.g)(?<!\bcf)[.!?](?=\s+[A-Z(`\[]|\s*$)")
-#: A mark of a line in the rest of the sentence after a path: line, lines or ll. in any case, L with a number, or a
-#: colon or # with a number right after the path.
+#: A mark of a line in the rest of the sentence after a path: the word line, lines or ll in any case, with or without a
+#: dot, also after an apostrophe (L6E6-03), L with a number, or a colon or # with a number right after the path.
 LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^`?[:#]L?\d", re.IGNORECASE)
 
 
@@ -193,7 +200,66 @@ def test_RED_a_form_the_rule_does_not_read_passes_and_the_docstring_names_it(pla
     assert not _problems(source), "the example passes: the rule does not read this form"
     doc = " ".join(__doc__.split())
     assert words in doc
-    assert "THE RULE READS THE FORMS NAMED ABOVE AND NO OTHER. Every other form is not read" in doc
+    assert "this docstring promises nothing about a form it does not name, in either direction" in doc
+    assert "AND NO OTHER" not in doc and "Every other form is not read" not in doc, "L6E6-03: the closure does not hold"
+
+
+#: Sixth delta reading of deep gate E for 7.0.0, finding L6E6-03: forms the expression reads that the narrowed docstring of
+#: the fifth said pass, each refused, with the words the docstring names it by now.
+READ_PAST_THE_OLD_LIST = (
+    ("It was read in src/proofbundle/renewal.py, and we'll keep it so.", "the ll of \"we'll\" counts"),
+    ("It was read in src/proofbundle/renewal.py, and we’ll keep it so.", "an apostrophe bounds a word"),
+    ("It was read in src/proofbundle/renewal.py, ll 901.", "with or without a dot after it"),
+    ("It was read in src/proofbundle/renewal.py, lıne 901.", "the dotless ı and the dotted capital İ count as i"),
+    ("It was read in src/proofbundle/renewal.py, LİNE 901.", "the dotted capital İ count as i"),
+    ("It was read in src/proofbundle/renewal.py, lineſ 901.", "and the long ſ as s"),
+    # C700ED6-L3-05: the exception of i.e, e.g and cf holds for all three stops, so the sentence runs on to the mark
+    ("It was read in CHANGELOG.md, cf? Line 43 is another matter.",
+     "nor a full stop, question or exclamation mark right after i.e, e.g or cf written so"),
+    ("It was read in CHANGELOG.md, i.e! Line 43 is another matter.",
+     "nor a full stop, question or exclamation mark right after i.e, e.g or cf written so"),
+)
+
+
+@pytest.mark.parametrize("planted, words", READ_PAST_THE_OLD_LIST)
+def test_RED_a_form_the_expression_reads_is_refused_and_the_docstring_names_it(planted, words):
+    source = _source()
+    source["warum_diese_datei"] += " " + planted
+    assert _problems(source), "the expression reads this form"
+    assert words in " ".join(__doc__.split())
+
+
+ASCII_CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def _sentence_ends(gap: str, nxt: str) -> bool:
+    """The docstring's sentence end, written out without the expression: white space and then an ASCII capital, `(`, a
+    backtick or `[`; or nothing but white space up to the end."""
+    if nxt == "":
+        return gap.strip() == ""
+    return gap != "" and gap.strip() == "" and (nxt in ASCII_CAPITALS or nxt in "(`[")
+
+
+def test_RED_a_sentence_ends_where_the_docstring_says_and_nowhere_else():
+    """L6E6-04, by a generator over the three stops, four gaps and the characters that follow: the path's sentence ends
+    exactly where the docstring says, so a line mark past the end passes and one before it refuses the field."""
+    checked = 0
+    for stop in ".?!":
+        for gap in ("", " ", "\n", "  "):
+            for nxt in ("A", "Z", "Ü", "É", "a", "(", "`", "[", "1", ""):
+                text = f"It was read in src/proofbundle/renewal.py{stop}{gap}{nxt}"
+                ends = SENTENCE_END.search(text, len("It was read in src/proofbundle/renewal.py")) is not None
+                assert ends == _sentence_ends(gap, nxt), (stop, gap, nxt)
+                if nxt:
+                    source = _source()
+                    source["warum_diese_datei"] += " " + text + "x line 901 is in another file."
+                    assert bool(_problems(source)) is (not _sentence_ends(gap, nxt)), (stop, gap, nxt)
+                checked += 1
+    assert checked == 3 * 4 * 10
+    doc = " ".join(__doc__.split())
+    assert "is followed by white space and then an ASCII capital letter (A to Z)" in doc
+    assert "nor one before a capital outside ASCII such as Ü" in doc
+    assert "nor a stop directly before a parenthesis or a capital" in doc
 
 
 def _cases(word):
