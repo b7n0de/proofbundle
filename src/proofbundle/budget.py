@@ -152,7 +152,9 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
         return _clip_render(_BoundedRepr(budget).repr(value))
     except BaseException:  # noqa: BLE001 — a renderer on a never-raise path must not raise, ever
         try:
-            return f"<unrenderable {type(value).__name__}>"
+            # clipped like every other text: a class name has no bound of its own, and one of 5000 characters
+            # gave a text of 5020 (fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L1-01)
+            return _clip_render(f"<unrenderable {type(value).__name__}>")
         except BaseException:  # noqa: BLE001 — even type(...).__name__ can be booby-trapped
             return "<unrenderable>"
 
@@ -182,16 +184,18 @@ def render_keys_safe(keys) -> "list[str]":
 
 @_ein_stand
 def render_key_list(keys) -> str:
-    """The keys of an untrusted mapping as ONE list literal for a message, bounded, its body never raising.
+    """The keys of an untrusted mapping as ONE list literal for a message, each key bounded, its body never raising.
 
     THE CONTRACT, narrow like that of :func:`render_safe` (third delta reading of deep gate E for 7.0.0,
     findings L6E3-03 and C700ED3-L1-11). When every key is a plain text, a ``str`` of exactly that type,
     and ``repr()`` writes each in at most 256 characters, quotes included, the result is the text
     ``str(sorted(keys))`` gives (``['sha512']``), so a message that named its keys that way keeps its
-    bytes; a key of a subclass of ``str`` is no plain text. For any other keys the result is a bounded
-    list literal, the keys written by :func:`render_safe` and sorted as written, so keys of incomparable
+    bytes; a key of a subclass of ``str`` is no plain text. For any other keys the result is a list
+    literal, each key written by :func:`render_safe` and so bounded, sorted as written, so keys of incomparable
     types or a key that cannot be written in decimal do not raise; the order and the form of that list
-    are not part of the contract. A mapping the reading at the call cannot take as one state refuses the
+    are not part of the contract. The length of the list is not bounded: it grows with the number of keys,
+    for plain texts as for any other keys (fourth delta reading of deep gate E for 7.0.0, finding
+    C700ED4-L1-03). A mapping the reading at the call cannot take as one state refuses the
     call before this body runs, with ``_StandUnkopierbar``, a ``ProofBundleError``
     (``canonical._ein_stand``): a key that reading does not keep (``canonical._schluessel_von``), and two
     keys that meet as one in its copy (second delta reading of deep gate E for 7.0.0, finding L6E2-07;

@@ -355,7 +355,9 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
     VERSPRECHEN = re.compile(r"(?:renders|is written|writes it) as `*repr\(\)`* did"
                              r"|gives? the (?:bytes|text) `*str\(sorted|is the text `*str\(sorted"
                              r"|renders as `*str\(\)|byte-identical to `*repr\(\)|quote=False keeps [^.]{0,60}?byte-identical"
-                             r"|(?:bytes|text) `*(?:repr|str)\(.{0,30}?\)`* gave|as `*str\(\)`* did")
+                             r"|(?:bytes|text) `*(?:repr|str)\(.{0,30}?\)`* gave|as `*str\(\)`* did"
+                             # fourth delta reading of deep gate E for 7.0.0, finding L6E4-06: two more wordings
+                             r"|renders the bytes it rendered before|an exact int as its digits")
     ZEILENUMBRUCH = re.compile(r"\n[ \t]*#?[ \t]*")
 
     def _stellen_in(self, text):
@@ -375,8 +377,8 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
     def test_each_promise_names_the_plain_value_and_the_bounds(self):
         stellen = list(self._stellen())
         namen = {name for name, _ in stellen}
-        self.assertTrue({"budget.py", "agent_review.py", "_strict_cbor.py", "tlogproof.py", "hashalg.py",
-                         "attested_inference.py"} <= namen, namen)
+        self.assertTrue({"budget.py", "agent_review.py", "_strict_cbor.py", "hashalg.py", "attested_inference.py",
+                         "trust_pack.py"} <= namen, namen)
         for name, umgebung in stellen:
             with self.subTest(datei=name, stelle=umgebung[300:360]):
                 self.assertTrue(self._nennt_vertrag(umgebung), umgebung)
@@ -387,7 +389,9 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
                     "        # `str(sorted(dig))` gave for text keys and raises for none.",
                     "    message that names it (the public-surface generator, 2026-10-18). An ordinary int renders as `str()`.",
                     "    # here. `render_text` writes an int of up to 8192 bits in decimal\n    # as `str()` did, and a larger one",
-                    "            # (quote=False keeps 'hashalg:sha256' byte-identical\n            # for every real id)"):
+                    "            # (quote=False keeps 'hashalg:sha256' byte-identical\n            # for every real id)",
+                    "    # either. A valid predicate renders the bytes it rendered before (`_RENDER_PINS`).",
+                    "    \"\"\"A relying party's number for a message: an exact int as its digits, any other value by its type only,"):
             with self.subTest(alt=alt[-40:]):
                 stellen = list(self._stellen_in(alt))
                 self.assertEqual(len(stellen), 1, alt)

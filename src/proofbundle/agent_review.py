@@ -1391,7 +1391,9 @@ def render_disclosure_block(predicate: dict, *, receipt_digest: str | None = Non
     # one renderer for a value from outside in a message. With the validator taken away, `assertedBy`
     # and `coverage.status` raised the same way; a value that is no string is unreadable there and read
     # as absent, as an `assurance` that is no string already is. `findingsTotal` of `true` is no count
-    # either. A valid predicate renders the bytes it rendered before (`_RENDER_PINS`).
+    # either. A valid predicate renders the bytes it rendered before (`_RENDER_PINS`) where each count is a plain int
+    # within the bounds of the contract of `budget.render_safe` (up to 8192 bits); a larger count, valid as well, is
+    # written as a bounded text (fourth delta reading of deep gate E for 7.0.0, finding L6E4-06).
     authoring = ", ".join(sorted({str(a.get("assertedBy")) for a in as_list(dec.get("authoring"))
                                   if isinstance(a, dict) and isinstance(a.get("assertedBy"), str)})
                           ) or "not stated"
@@ -2082,8 +2084,8 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         # wrote them raw into the sentence, and a key 10**5000 raised CPython's ValueError, two keys of different types
         # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes
         # `str(sorted(dig))` gave when every key is a plain text within the bounds of its contract (a `str` of
-        # exactly that type that `repr()` writes in at most 256 characters); for other keys its list is bounded and
-        # its form not promised. A digest the reading at the call cannot take as one state is refused before this
+        # exactly that type that `repr()` writes in at most 256 characters); for other keys each key is written
+        # bounded, the list grows with their number, and its form is not promised. A digest the reading at the call cannot take as one state is refused before this
         # body (`canonical._ein_stand`, second delta reading, findings L6E2-02 and L6E2-07; third, C700ED3-L1-03).
         if not dig:
             errs.append(_shape_err(
