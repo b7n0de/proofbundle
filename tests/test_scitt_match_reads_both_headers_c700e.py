@@ -3,9 +3,9 @@
 THE FINDING. Deep gate E for 7.0.0, cloud lens L3, finding C700E-L3-04, confirmed by two of three jurors (J2 rated it
 P1, J3 P0). At 310936a3 the reader checked the signature, and reported ``signature`` true, for a candidate whose
 unprotected header carried crit [99], for one whose two headers both carried alg, and for one whose protected header
-carried the key 2.0 with the value [99]. RFC 9052 section 3 makes a header label an integer or a text string and lets no
-label stand in both headers; section 3.1 places crit in the protected header. `scitt_ccf` refuses all three: a label in
-both buckets is malformed there, crit in the unprotected header is outside the profile
+carried the key 2.0 with the value [99]. RFC 9052 section 3 makes a header label an integer or a text string and says
+an application SHOULD verify that no label stands in both headers; section 3.1 places crit in the protected header.
+`scitt_ccf` refuses all three: a label in both buckets is malformed there, crit in the unprotected header is outside the profile
 (tests/test_both_statement_surfaces_read_crit_and_alg_by_one_rule_d700r2.py), and its reader does not pass a key of
 another type. So two SCITT surfaces of the package read the same header differently.
 
@@ -138,6 +138,17 @@ LIMIT = [
     ("a byte string of 70000 bytes under label 99, unprotected", b"\xa1" + ALG,
      b"\xa1\x18\x63\x5a" + (70000).to_bytes(4, "big") + b"x" * 70000),
     ("tag 1 around a text on the CWT claim exp, protected", b"\xa2" + ALG + b"\x0f\xa1\x04\xc1\x61x", b"\xa0"),
+    # fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L2-01: valid CBOR the pre-scan reads and cbor2,
+    # the second half of the reader of scitt_ccf, refuses (an epoch time of 2**40 seconds, past the year 9999)
+    ("tag 1 around 2**40 on the CWT claim exp, protected", b"\xa2" + ALG + b"\x0f\xa1\x04\xc1\x1b" + (2 ** 40).to_bytes(8, "big"),
+     b"\xa0"),
+]
+
+#: (id, unprotected): valid CBOR under label 99 that neither reader reads, so scitt match gives no verdict (finding
+#: C700ED4-L2-02); the protected header is {1: -19}
+NO_VERDICT = [
+    ("an array as a map key", b"\xa1\x18\x63\xa1\x81\x01\x01"),
+    ("a nesting of 70 arrays", b"\xa1\x18\x63" + b"\x81" * 69 + b"\x80"),
 ]
 
 #: Each refusal of `_cbor_prescan`, by the start of its message, and how this test holds it. A LIMIT form is valid CBOR
@@ -186,7 +197,7 @@ CONTROLS = [
 
 
 @pytest.mark.parametrize("protected, unprotected, why", [r[1:] for r in REFUSED], ids=[r[0] for r in REFUSED])
-def test_a_header_rfc9052_forbids_gives_signature_false(protected, unprotected, why):
+def test_a_header_this_reader_refuses_gives_signature_false(protected, unprotected, why):
     res = _match(protected, unprotected)
     assert res["match"] == "MATCH"                    # the digest is not the question here
     assert res["signature"] is False
@@ -289,6 +300,13 @@ def test_LIMIT_each_named_refusal_is_the_reason_scitt_ccf_gives_for_its_form(sta
     assert start.strip() in str(refusal.value), (start, str(refusal.value))
 
 
+@pytest.mark.parametrize("unprotected", [r[1] for r in NO_VERDICT], ids=[r[0] for r in NO_VERDICT])
+def test_NO_VERDICT_valid_cbor_neither_reader_reads_gives_no_verdict(unprotected):
+    from proofbundle import scitt_statement_id
+    with pytest.raises(scitt_statement_id.NoVerdict):
+        _match(b"\xa1" + ALG, unprotected)
+
+
 def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
     import proofbundle.scitt_statement_id as mod
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -310,8 +328,24 @@ def test_the_entry_and_the_docstring_name_the_rules_and_the_limit():
         # the IV rule as RFC 9052 section 3.1 words it (C700ED3-L2-02); no ban ascribed to section 3 (C700ED3-L2-03)
         assert "forbids the two in the same header" not in text and "forbids in the same header" not in text
     assert "SHOULD verify" in doc and "section 3 allows" not in doc
+    # the same rule for this file (fourth delta reading of deep gate E for 7.0.0, finding L6E4-09): its own docstring said
+    # section 3 lets no label stand in both headers, and a test name said rfc9052_forbids
+    eigen = Path(__file__).read_text(encoding="utf-8")
+    eigen_doc = " ".join((eigen.split('"""', 2)[1]).split())
+    assert "lets no label stand in both headers" not in eigen_doc
+    assert "says an application SHOULD verify that no label stands in both headers" in eigen_doc
+    import ast
+    namen = [f.name for f in ast.parse(eigen).body if isinstance(f, ast.FunctionDef)]
+    assert not [n for n in namen if "forbid" in n], namen
     for words in ("Both headers are read for their keys, for crit and for a label in both of them",
                   "neither for their type nor as a pair"):
+        assert words in entry, words
+    # fourth delta reading, findings C700ED4-L2-01 and -02: the entry promised the signature check and a test for every
+    # refusal of the whole reader; it promises what the cases above hold
+    assert "the same test holds the limit for every refusal of that CBOR reader" not in entry
+    assert "`signature` is still checked here and" not in entry
+    for words in ("`scitt match` gives no verdict and ends with exit 2", "its pre-scan, that valid CBOR can meet",
+                  "its second half, cbor2, refuses more"):
         assert words in entry, words
     for words in ("C700ED2-L3-01", "types IV (label 5) and Partial IV (label 6) as byte strings", "C700ED2-L3-04",
                   "C700ED3-L2-01", "C700ED3-L2-02", "C700ED3-L2-03"):
