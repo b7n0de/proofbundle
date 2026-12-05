@@ -1192,7 +1192,8 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
         import re
         texte = [(REPO / "CHANGELOG.md").read_text(encoding="utf-8")]
         texte += [s.read_text(encoding="utf-8") for s in sorted((REPO / "release_notes").glob("*.md"))]
-        kennungen = sorted({m.group(1) for text in texte for k in self.KONTEXT for m in re.finditer(k, text)})
+        fundstellen = sorted({(m.group(1), m.group(0)) for text in texte for k in self.KONTEXT for m in re.finditer(k, text)})
+        kennungen = sorted({k for k, _stelle in fundstellen})
         self.assertGreaterEqual(len(kennungen), 50, "the reading found fewer ids than stand in the texts; it would hold vacuously")
         jury = ("L4-620v6-T15-LIVE-RELATED-01", "L3-620v6-T16-RELATIONS-RULE-NOT-APPLIED-01", "V10-F1", "V8-F2",
                 "PB-2026-0718-11", "L3-620v6-INSTANTIATE-UNBOUNDED-READ-01", "QITEM-PROOFBUNDLE-610-SCHNITT-LANDEN-KETTE-01",
@@ -1201,10 +1202,12 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                 "RT-04", "R-B4", "F-6", "RT-10", "S120", "L4", "F1", "F-9", "F-7", "WP-D1", "R7", "L-2", "TG-6")
         sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
                   "- **A first input is refused.** `first` refuses it.\n")
-        # each id is planted beside a word that marks it as a finding, as it stood, and must be named in full; a listed
-        # term is no exception there (counter-reading of the rule, PB584-SEITENREGEL-R1, findings 2 to 4)
-        frei = [k for k in kennungen + list(jury)
-                if k not in [w for _was, w in _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (finding " + k + ")."),
+        # each id is planted in the words it stood in, and must be named in full; a listed term is no exception there
+        # (counter-reading of the rule, PB584-SEITENREGEL-R1 findings 2 to 4, R2 finding 4); an id of the jurors beside
+        # the word finding
+        gepflanzt = fundstellen + [(k, "finding " + k) for k in jury]
+        frei = [(k, stelle) for k, stelle in gepflanzt
+                if k not in [w for _was, w in _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + stelle + ")."),
                                                                     "## [9.9.9]")]]
         self.assertEqual(frei, [])
 
@@ -1280,7 +1283,8 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
         self.assertGreaterEqual(len(_rr.FACHWOERTER), 1)
         for wort, quelle in _rr.FACHWOERTER.items():
             with self.subTest(wort=wort):
-                self.assertTrue(_rr.KENNUNGSFORM.fullmatch(wort), "an entry without the shape of an id is not needed")
+                self.assertTrue(_rr.KENNUNGSFORM.fullmatch(wort) and _rr.ist_kennungsform(wort),
+                                "an entry without the shape of an id is not needed")
                 self.assertTrue(isinstance(quelle, str) and len(quelle.strip()) >= 10, "an entry names its source")
                 self.assertRegex(quelle, AUTORITAET, "the source is a standard, an advisory, a manual, a draft or a file here")
                 if quelle.startswith("RustSec"):
@@ -1320,10 +1324,24 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
     def test_fang_a_named_term_right_after_a_finding_word_is_refused(self):
         """Counter-reading PB584-SEITENREGEL-R1, finding 2: the letters of a named term can name a finding, and the word
         before them says which. As the 7.0.0 page names them, the terms pass."""
-        for text in ("finding G5", "the finding F95", "lens OP17", "register row SHA-1", "juror AVX2", "re-gate ES256"):
+        for text in ("finding G5", "the finding F95", "lens OP17", "register row SHA-1", "juror AVX2", "re-gate ES256",
+                     "finding" + " " * 50 + "G5", "finding\nG5", "finding: G5", "G5 (P1)", "F95, (as P2)",
+                     "(review of the release, G5)"):
             with self.subTest(text=text):
-                self.assertTrue(any("after a word that marks a finding" in was for was, _w in _rr.interne_marken(text)), text)
+                self.assertTrue(any("in the context of a finding" in was for was, _w in _rr.interne_marken(text)), text)
         for text in ("(proofbundle's own rule, SECTION4_WGLC.md G5)", "vector F95 of the test package", "(OP17, OP20, F95 and",
                      "the AVX2 symbols", "No SHA-1 collision is known."):
             with self.subTest(text=text):
                 self.assertEqual(_rr.interne_marken(text), [], text)
+
+    def test_fang_small_letters_in_the_first_part_count_where_the_word_carries_a_digit(self):
+        """Counter-reading PB584-SEITENREGEL-R2, findings 1, 2 and 5: an id with small letters in its first part is named in
+        full where the word carries a digit, a single one included; a compound word without one is no id, also where a
+        digit follows later in the sentence. Fixed expectations, not computed by the rule."""
+        for wort in ("Abc-01", "Abc-1", "Abc-Def-1", "R6b-1"):
+            with self.subTest(wort=wort):
+                self.assertEqual([w for _was, w in _rr.interne_marken("finding " + wort)], [wort])
+        for text in ("Public-Key-based", "Public-Key-based-20", "Arabic-Indic digits", "a Public-Model key", "URL-safe",
+                     "Ed25519-only"):
+            with self.subTest(text=text):
+                self.assertEqual(_rr.interne_marken(text), [])
