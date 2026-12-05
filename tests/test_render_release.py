@@ -1348,11 +1348,12 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
 
 
 class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
-    """THE PROMISE OF THE PAGE RULE, CUT TO WHAT IT DOES (counter-reading PB584-SEITENREGEL-R3 and the order to narrow the
-    promise rather than add one more pattern). Each form of THE CONTEXT OF A FINDING is held on both sides of its bound,
-    and each example of a limit is held as `render_release.py` writes it in WHAT THE RULE PROMISES, AND NO MORE: a limit
-    that the comment does not name, or a change of the rule that the comment does not follow, turns these cases red. The
-    expectations are written by hand, not computed by the rule."""
+    """THE PROMISE OF THE PAGE RULE, CUT TO WHAT IT DOES (counter-readings PB584-SEITENREGEL-R3 and R4, and the order to
+    narrow the promise rather than add one more pattern). The first case checks each listed example of a limit against a
+    fixed result and that the example stands in WHAT THE RULE PROMISES, AND NO MORE in these words. The second checks
+    selected cases on both sides of each stated bound of THE CONTEXT OF A FINDING. They do not prove that the comments
+    describe every edge or explain each example rightly; the regular expressions decide. The expectations are written by
+    hand, not computed by the rule."""
 
     #: (text, the words the rule names in it), each a limit the comment names, in its words.
     GRENZEN = (
@@ -1363,6 +1364,8 @@ class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
         ("findings G5 and F95", ["G5"]),
         ("Ed25519-Key-based authentication", ["Ed25519-Key"]),
         ("(reviewer prefers SHA-1)", ["SHA-1"]),
+        ("finding G5_extra", []),
+        ("finding éG5", []),
     )
 
     def _woerter(self, text):
@@ -1379,11 +1382,14 @@ class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
 
     def test_each_form_of_a_finding_holds_on_both_sides_of_its_bound(self):
         # the bounds as the comment gives them: a finding word, then white space of any length, at most one colon or
-        # opening parenthesis and at most one backtick; a severity within 40 characters; a review word, then at most 80
-        innen = ("finding" + " " * 200 + "G5", "finding:\n`G5", "finding (G5", "G5 (" + "x" * 39 + " P1)", "G5`, (P3)",
-                 "(review " + "x" * 78 + " G5)", "(Deep gate: G5)", "(RUN 3, G5)")
-        aussen = ("finding:: G5", "finding:(G5", "finding `` G5", "G5 (" + "x" * 40 + " P1)", "G5 (p1)", "G5 (see (a) P1)",
-                  "(review " + "x" * 79 + " G5)", "(review of the release, (details) G5)", "(the review of G5)")
+        # opening parenthesis, white space and at most one backtick right before the id; right after the id at most one
+        # backtick, at most one comma, white space and a parenthesis with a severity within 40 characters; a review word,
+        # then at most 80 (counter-reading PB584-SEITENREGEL-R4, finding 1: the order of these characters)
+        innen = ("finding" + " " * 200 + "G5", "finding:\n`G5", "finding (G5", "finding `G5", "G5 (" + "x" * 39 + " P1)",
+                 "G5`, (P3)", "G5, (P1)", "(review " + "x" * 78 + " G5)", "(Deep gate: G5)", "(RUN 3, G5)")
+        aussen = ("finding:: G5", "finding:(G5", "finding `` G5", "finding ` G5", "G5 (" + "x" * 40 + " P1)", "G5 (p1)",
+                  "G5 (see (a) P1)", "G5 , (P1)", "(review " + "x" * 79 + " G5)", "(review of the release, (details) G5)",
+                  "(the review of G5)")
         for text in innen:
             with self.subTest(innen=text):
                 self.assertIn("G5", self._woerter(text))

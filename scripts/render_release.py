@@ -99,24 +99,30 @@ INTERNE_MARKEN = (
 #: id refuses the page unless FACHWOERTER names it, with the source that defines it. A technical term that is not on
 #: the list refuses the page until it is named there. That strictness is the point, and it is said here.
 #:
-#: WHAT THE RULE PROMISES, AND NO MORE. Three counter-readings of this rule (PB584-SEITENREGEL-R1 to R3) each found new
+#: WHAT THE RULE PROMISES, AND NO MORE. Four counter-readings of this rule (PB584-SEITENREGEL-R1 to R4) each found new
 #: edges of a recognition by form, and an edge of a pattern is not closed by one more pattern. So the promise is cut to
-#: what the code does. The rule refuses a page for
+#: what the code does, and the regular expressions below decide: the sentences here and in THE CONTEXT OF A FINDING
+#: describe them with examples and do not replace them. The rule refuses a page for
 #:   1. each match of INTERNE_MARKEN;
 #:   2. each match of KENNUNGSFORM for which ist_kennungsform() holds and which FACHWOERTER does not name;
 #:   3. each such match that FACHWOERTER names, where im_fundkontext() holds, in the three forms and within the bounds
 #:      THE CONTEXT OF A FINDING below gives.
 #: It promises nothing beyond these, in either direction:
 #: - NOT EVERY ID IS CAUGHT. An id outside the shape passes, such as one of small letters only ("finding abc-1") or one
-#:   with five capitals or more before its digits ("finding ABCDE1"). An id with the letters of a listed term passes
+#:   with five capitals or more before its digits ("finding ABCDE1"). Both forms of KENNUNGSFORM need a word boundary
+#:   of Python's re at their ends, so a word character right beside an id, such as an underscore or a letter outside
+#:   ASCII, keeps it from matching ("finding G5_extra", "finding éG5"). An id with the letters of a listed term passes
 #:   outside the three forms and their bounds, such as "finding 'G5'", "finding #G5" and the second id of
 #:   "findings G5 and F95".
 #: - NOT EVERY ORDINARY WORD PASSES. A match can be the head of a longer word joined by dashes, so
 #:   "Ed25519-Key-based authentication" refuses the page for Ed25519-Key; and the letters of a review word can begin a
-#:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side: the
-#:   author words the sentence another way, or names the term in FACHWOERTER with its source.
-#: The cases of tests/test_render_release.py hold each form and each bound on both sides, and each example of a limit
-#: above as it is written here.
+#:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side. The
+#:   author words the sentence another way, out of the context of a finding. A technical term that FACHWOERTER does not
+#:   list and that stands outside that context can instead be named there, where a source defines it; listing a term
+#:   does not exempt it in the context of a finding.
+#: The cases of tests/test_render_release.py check each example of a limit above against a fixed result and that it is
+#: written here, and selected cases on both sides of each bound of THE CONTEXT OF A FINDING. They do not prove that
+#: these sentences describe every edge.
 #: The shape: a capital, then capitals, small letters or digits, then one or more parts after a dash that each begin
 #: with a capital or a digit (C700E-L1-01, RT-04, F-9, SHA-1, ML-DSA-65, L3-620v6-T15, R6b-1, Abc-1); or one to four
 #: capitals and digits, with one letter after them at most (S120, L4, R6b, ES256, OP17). A match with a dash counts
@@ -139,12 +145,14 @@ def ist_kennungsform(wort: str) -> bool:
 #: technical term and a finding, and the text around them says which. Where a word in the shape of an id stands in one
 #: of these forms, it refuses the page whether FACHWOERTER names it or not:
 #: - FUNDWORT_DAVOR: one of the words finding, findings, lens, lens's, lenses, register row, juror, re-gate, probe,
-#:   item, row, card or order, in any case, ends right before it, with nothing between but white space and line
-#:   breaks, at most one colon or opening parenthesis, and at most one backtick ("finding G5", "finding: G5",
-#:   "lens\nF95"). The whole text before the word is read, so the white space between may be of any length.
-#: - SCHWERE_DANACH: right after it, with nothing between but at most one backtick, at most one comma and white space,
-#:   a parenthesis opens in which a severity P0, P1, P2 or P3, in capitals, follows within 40 characters that hold no
-#:   closing parenthesis ("G5 (P1)", "G5, (as P2)").
+#:   item, row, card or order, in any case and as a whole word, stands before it. After the word come, in this order:
+#:   optional white space, line breaks included, of any length; at most one colon or opening parenthesis; optional
+#:   white space; and at most one backtick right before the id ("finding G5", "finding: G5", "finding `G5",
+#:   "lens\nF95"). "finding ` G5" is not this form. The whole text before the word is read, not a window.
+#: - SCHWERE_DANACH: right after it come, in this order: at most one backtick, at most one comma, optional white space,
+#:   and an opening parenthesis in which a severity P0, P1, P2 or P3, in capitals and as a word, follows within 40
+#:   characters that hold no closing parenthesis ("G5 (P1)", "G5, (as P2)", "G5`, (P3)"). "G5 , (P1)" is not this
+#:   form.
 #: - PRUEFKLAMMER_DAVOR: it stands after an opening parenthesis that begins with the letters deep gate, review, lens,
 #:   delta reading or run, in any case, with at most 80 characters between those letters and the word and no
 #:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word.
