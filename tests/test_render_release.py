@@ -1114,7 +1114,7 @@ FORMWOERTER = {
     "UTF-8": ["UTF-8"], "SHA256SUMS": [],
 }
 #: The terms the list names, written here once more by hand; a case holds them equal to the list.
-GENANNT = {"AVX-512", "AVX2", "ES256", "ES384", "F95", "G5", "I-JSON", "ML-DSA", "ML-DSA-65", "OP17", "OP20",
+GENANNT = {"AVX-512", "AVX2", "ES256", "ES384", "F95", "G5", "I-JSON", "ML-DSA", "ML-DSA-65",
            "RUSTSEC-2023-0071", "RUSTSEC-2026-0620", "SHA-1"}
 
 
@@ -1268,6 +1268,19 @@ AUTORITAET = (r"^(?:RFC \d{4},|FIPS \d{3}|RustSec Advisory Database: RUSTSEC-\d{
               r"|tools/[\w./-]+\.md of this repository: rule )")
 
 
+def _quelle_traegt_den_vektor(quelle):
+    """None if the source names no vector of a test package; else whether the package of that draft in interop/ holds a
+    case with that id. A draft without its package here cannot be read and counts as False."""
+    import re
+    m = re.fullmatch(r"draft-[a-z0-9]+-([a-z0-9-]+-\d{2}), its test package: vector (\S+)", quelle)
+    if m is None:
+        return None
+    ordner = REPO / "interop" / m.group(1) / "cases"
+    if not ordner.is_dir():
+        return False
+    return m.group(2) in {json.loads(p.read_text(encoding="utf-8")).get("id") for p in ordner.glob("*.json")}
+
+
 class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
     """THE LIST OF NAMED TECHNICAL TERMS (third delta reading of deep gate E for 7.0.0). Every entry of
     `render_release.FACHWOERTER` has the shape of an id (else it would not be needed), carries a source, and stands on
@@ -1295,6 +1308,27 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
                     self.assertTrue(any(z.startswith(regel + ".") for z in zeilen), "the rule stands in its file")
                 self.assertTrue(any(m.group(0) == wort for m in _rr.KENNUNGSFORM.finditer(seite)),
                                 "an entry stands on the page of the source")
+
+    def test_RED_a_source_naming_a_vector_of_a_test_package_names_one_of_its_cases(self):
+        """Fourth delta reading of deep gate E for 7.0.0, finding L6E4-01: the list gave the test package of
+        draft-gruszka-audit-decision-receipts-07 as the source of OP17 and OP20, the package holds neither, and the case
+        above checked the form of a source alone. A source that names a vector of a test package is now read against the
+        cases of that package in interop/, by their ids; the vector is the term itself."""
+        gelesen = 0
+        for wort, quelle in _rr.FACHWOERTER.items():
+            urteil = _quelle_traegt_den_vektor(quelle)
+            if urteil is None:
+                continue
+            gelesen += 1
+            with self.subTest(wort=wort):
+                self.assertTrue(urteil, "the package in interop/ holds a case with this id")
+                self.assertTrue(quelle.endswith("vector " + wort), "the vector named is the term itself")
+        self.assertGreaterEqual(gelesen, 1, "no source of the list names a vector; the case would hold vacuously")
+        # control: the two entries as they stood are refused, and a vector the package holds is read
+        for falsch in ("OP17", "OP20"):
+            self.assertIs(_quelle_traegt_den_vektor("draft-gruszka-audit-decision-receipts-07, its test package: vector "
+                                                    + falsch), False)
+        self.assertIs(_quelle_traegt_den_vektor("draft-gruszka-audit-decision-receipts-07, its test package: vector F95"), True)
 
     def test_the_page_of_the_source_names_no_internal_marker(self):
         self.assertEqual(_rr.interne_marken(self._seite()), [])
@@ -1329,7 +1363,7 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
                      "(review of the release, G5)"):
             with self.subTest(text=text):
                 self.assertTrue(any("in the context of a finding" in was for was, _w in _rr.interne_marken(text)), text)
-        for text in ("(proofbundle's own rule, SECTION4_WGLC.md G5)", "vector F95 of the test package", "(OP17, OP20, F95 and",
+        for text in ("(proofbundle's own rule, SECTION4_WGLC.md G5)", "vector F95 of the test package", "(F95, ES256 and",
                      "the AVX2 symbols", "No SHA-1 collision is known."):
             with self.subTest(text=text):
                 self.assertEqual(_rr.interne_marken(text), [], text)
@@ -1365,6 +1399,11 @@ class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
         ("(reviewer prefers SHA-1)", ["SHA-1"]),
         ("finding G5_extra", []),
         ("finding éG5", []),
+        # fourth delta reading of deep gate E for 7.0.0, findings L6E4-02 and L6E4-03
+        ("finding C700E-L1-01_x", ["C700E-L1"]),
+        # fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L3-01
+        ("finding L6E3", []),
+        ("finding RT‐04", []),
     )
 
     def _woerter(self, text):
@@ -1379,6 +1418,15 @@ class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
                 self.assertIn('"' + text + '"', kommentar, "the comment names this limit in these words")
                 self.assertEqual(self._woerter(text), erwartet)
 
+    def test_RED_the_comment_says_the_case_over_the_release_texts_reads_with_patterns_of_its_own(self):
+        """Fourth delta reading of deep gate E for 7.0.0, finding L6E4-04: the comment said the three forms of a finding
+        context are the ones the case over the release texts reads ids from, and that case reads with KONTEXT, four
+        patterns of its own."""
+        quelle = " ".join(z.strip().lstrip("#: ").strip() for z in Path(_rr.__file__).read_text(encoding="utf-8").splitlines())
+        self.assertNotIn("These are the three forms the case over the release texts reads ids from", quelle)
+        self.assertIn("reads ids with patterns of its own (KONTEXT)", quelle)
+        self.assertEqual(len(DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf.KONTEXT), 4)
+
     def test_selected_context_cases_on_both_sides_of_a_stated_bound(self):
         # the bounds as the comment gives them: a finding word, then white space of any length, at most one colon or
         # opening parenthesis, white space and at most one backtick right before the id; right after the id at most one
@@ -1386,7 +1434,9 @@ class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
         # review word, then at most 80 (counter-reading PB584-SEITENREGEL-R4, finding 1: the order of these characters;
         # R5, finding 2: two commas or two backticks after the id)
         innen = ("finding" + " " * 200 + "G5", "finding:\n`G5", "finding (G5", "finding `G5", "G5 (" + "x" * 39 + " P1)",
-                 "G5`, (P3)", "G5, (P1)", "(review " + "x" * 78 + " G5)", "(Deep gate: G5)", "(RUN 3, G5)")
+                 "G5`, (P3)", "G5, (P1)", "(review " + "x" * 78 + " G5)", "(Deep gate: G5)", "(RUN 3, G5)",
+                 # L6E4-02: `$` also matches before a final line break
+                 "finding `\nG5", "(review " + "x" * 79 + "\nG5)")
         aussen = ("finding:: G5", "finding:(G5", "finding `` G5", "finding ` G5", "G5 (" + "x" * 40 + " P1)", "G5 (p1)",
                   "G5 (see (a) P1)", "G5 , (P1)", "G5,, (P1)", "G5``, (P1)", "(review " + "x" * 79 + " G5)", "(review of the release, (details) G5)",
                   "(the review of G5)")

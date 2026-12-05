@@ -109,11 +109,15 @@ INTERNE_MARKEN = (
 #:      THE CONTEXT OF A FINDING below gives.
 #: It promises nothing beyond these, in either direction:
 #: - NOT EVERY ID IS CAUGHT. An id outside the shape passes, such as one of small letters only ("finding abc-1") or one
-#:   with five capitals or more before its digits ("finding ABCDE1"). Both forms of KENNUNGSFORM need a word boundary
+#:   with five capitals or more before its digits ("finding ABCDE1"), and one without a dash whose capitals and digits
+#:   alternate ("finding L6E3"). Both forms of KENNUNGSFORM need a word boundary
 #:   of Python's re at their ends, so a word character right beside an id, such as an underscore or a letter outside
-#:   ASCII, keeps it from matching ("finding G5_extra", "finding éG5"). An id with the letters of a listed term passes
-#:   outside the three forms and their bounds, such as "finding 'G5'", "finding #G5" and the second id of
-#:   "findings G5 and F95".
+#:   ASCII, keeps it from matching ("finding G5_extra", "finding éG5"); beside an id of several parts it can instead
+#:   leave a shorter run of its parts in the shape, which is then caught ("finding C700E-L1-01_x" refuses the page for
+#:   C700E-L1). The parts are joined by the ASCII hyphen-minus alone, so an id written with another dash, such as
+#:   U+2010 HYPHEN, U+2011 NON-BREAKING HYPHEN or U+2013 EN DASH, is not in the shape and passes ("finding RT‐04").
+#:   An id with the letters of a listed term passes outside the three forms and their bounds, such as "finding 'G5'",
+#:   "finding #G5" and the second id of "findings G5 and F95".
 #: - NOT EVERY ORDINARY WORD PASSES. A match can be the head of a longer word joined by dashes, so
 #:   "Ed25519-Key-based authentication" refuses the page for Ed25519-Key; and the letters of a review word can begin a
 #:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side. The
@@ -125,7 +129,10 @@ INTERNE_MARKEN = (
 #: the comments describe every edge correctly.
 #: The shape: a capital, then capitals, small letters or digits, then one or more parts after a dash that each begin
 #: with a capital or a digit (C700E-L1-01, RT-04, F-9, SHA-1, ML-DSA-65, L3-620v6-T15, R6b-1, Abc-1); or one to four
-#: capitals and digits, with one letter after them at most (S120, L4, R6b, ES256, OP17). A match with a dash counts
+#: capitals, then one or more digits, then one letter at most (S120, L4, R6b, ES256, OP17), in this order: a word
+#: without a dash that has a capital after its digits and digits after that capital is no match (NOT EVERY ID IS
+#: CAUGHT above, "finding L6E3"; fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L3-01). A match with a
+#: dash counts
 #: only as ist_kennungsform() says: its first part is capitals and digits, or the word itself carries a digit. So
 #: URL-safe, Arabic-Indic, Public-Key and Ed25519-only are ordinary words, and SHA256SUMS has no shape at all. The
 #: digit is looked for in the matched word alone; the counter-reading of this rule found a look-ahead that missed Abc-1
@@ -148,16 +155,20 @@ def ist_kennungsform(wort: str) -> bool:
 #:   item, row, card or order, in any case and as a whole word, stands before it. After the word come, in this order:
 #:   optional white space, line breaks included, of any length; at most one colon or opening parenthesis; optional
 #:   white space; and at most one backtick right before the id ("finding G5", "finding: G5", "finding `G5",
-#:   "lens\nF95"). "finding ` G5" is not this form. The whole text before the word is read, not a window.
+#:   "lens\nF95"). "finding ` G5" is not this form. The whole text before the word is read, not a window. Its end is
+#:   read with `$`, which also matches right before a final line break, so one line break may also stand between the
+#:   last of these characters and the id.
 #: - SCHWERE_DANACH: right after it come, in this order: at most one backtick, at most one comma, optional white space,
 #:   and an opening parenthesis followed by a severity P0, P1, P2 or P3, in capitals and bounded as a word. At most
 #:   40 characters may precede the severity after the opening parenthesis, and none of those characters may be a
 #:   closing parenthesis ("G5 (P1)", "G5, (as P2)", "G5`, (P3)"). "G5 , (P1)" is not this form.
 #: - PRUEFKLAMMER_DAVOR: it stands after an opening parenthesis that begins with the letters deep gate, review, lens,
 #:   delta reading or run, in any case, with at most 80 characters between those letters and the word and no
-#:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word.
-#: These are the three forms the case over the release texts reads ids from. Strict on purpose: "No finding SHA-1
-#: collision is known." refuses the page; "No SHA-1 collision is known." does not.
+#:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word. As above, `$` lets
+#:   one line break stand right before the word, outside the count of 80.
+#: The case over the release texts in tests/test_render_release.py reads ids with patterns of its own (KONTEXT); they
+#: overlap with these three forms and are not the same. Strict on purpose: "No finding SHA-1 collision is known."
+#: refuses the page; "No SHA-1 collision is known." does not.
 FUNDWORT_DAVOR = re.compile(r"\b(?:findings?|lens(?:'s)?|lenses|register row|juror|re-gate|probe|item|row|card|order)"
                             r"\s*[:(]?\s*`?$", re.IGNORECASE)
 PRUEFKLAMMER_DAVOR = re.compile(r"\((?:deep gate|review|lens|delta reading|run)[^()]{0,80}$", re.IGNORECASE)
@@ -173,7 +184,9 @@ def im_fundkontext(text: str, treffer: "re.Match") -> bool:
 
 #: The technical terms a page may name although they have the shape of an id, each with the source that defines it.
 #: An entry stands here because the page of the source names the term, never only so that a test passes; a test holds
-#: that each entry is on the rendered page and has a source.
+#: that each entry is on the rendered page and has a source, and reads a source that names a vector of a test package
+#: against the cases of that package in interop/ (fourth delta reading of deep gate E for 7.0.0, finding L6E4-01: OP17
+#: and OP20 stood here with the test package of a draft that holds neither).
 FACHWOERTER = {
     "AVX-512": "Intel 64 and IA-32 Architectures Software Developer's Manual: the AVX-512 instruction set extensions",
     "AVX2": "Intel 64 and IA-32 Architectures Software Developer's Manual: Intel Advanced Vector Extensions 2",
@@ -184,8 +197,6 @@ FACHWOERTER = {
     "I-JSON": "RFC 7493, The I-JSON Message Format",
     "ML-DSA": "FIPS 204, Module-Lattice-Based Digital Signature Standard",
     "ML-DSA-65": "FIPS 204, section 4: the parameter set ML-DSA-65",
-    "OP17": "draft-gruszka-audit-decision-receipts-07, its test package: vector OP17",
-    "OP20": "draft-gruszka-audit-decision-receipts-07, its test package: vector OP20",
     "RUSTSEC-2023-0071": "RustSec Advisory Database: RUSTSEC-2023-0071 (rsa)",
     "RUSTSEC-2026-0620": "RustSec Advisory Database: RUSTSEC-2026-0620 (curve25519-dalek)",
     "SHA-1": "FIPS 180-4, Secure Hash Standard",
