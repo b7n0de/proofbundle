@@ -105,6 +105,15 @@ INTERNE_MARKEN = (
     (re.compile(r"\b[A-Z]\d{3}[A-Z]?\d?-[A-Z][A-Z0-9]-\d{2}\b|\bL\d-(?:\d{2}|(?!L\d)[A-Z]\d)\b"
                 r"|\b(?:CLOUD|LOCAL)-[A-Z]\d{2}-[A-Z]\d\b"
                 r"|\bfindings? [A-Z]\d+(?:[A-Z]\d*)?(?:-[A-Z0-9]+)+"), "a review finding id"),
+    # The id forms of earlier releases (second delta reading of deep gate E for 7.0.0, L6E2-08 and C700ED2-L3-02, held by
+    # three of three jurors): a finding of the hardening of July (PB-2026-0718-11), of a gate of 6.2.0 (L3-620v6-...), an
+    # order (QITEM-...), a register row in capitals that ends in a number with a leading zero (DAS-...-01, RT-BDOS-01; an
+    # algorithm such as ML-DSA-65 has none), and the short ids
+    # D8-3, P0-DX, A-P0-1, G-CC-13, V10-F1. tests/test_render_release.py reads every id that stands beside a word marking it
+    # as a finding in the CHANGELOG and the notes, and asks this rule to catch it.
+    (re.compile(r"\bPB-\d{4}-\d{4}-[0-9A-Za-z]+(?:-[0-9A-Za-z]+)*|\bL\d-\d{3}v\d+-[0-9A-Za-z-]+|\bQITEM-[0-9A-Z-]+"
+                r"|\b[A-Z]{2,}(?:-[A-Z0-9]+)+-0\d\b|\bD\d+-\d{1,2}\b|\bP\d-[A-Z]{2}\b|\b[A-Z]-(?:P\d-\d+|[A-Z]{2}-\d+)\b"
+                r"|\bV\d+-F\d+\b"), "a review finding id of an earlier release"),
     (re.compile(r"\bjurors?\b|\bjury\b|\bdeep gate\b", re.IGNORECASE), "a juror or the review gate"),
     (re.compile(r"\breview rounds?\b|\brounds? of (?:the )?(?:external )?review\b"
                 r"|\bclass search(?:es)?\b|\bcounter-reading\b", re.IGNORECASE),

@@ -1151,6 +1151,36 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                 self.assertEqual(_marken_in_abschnitt(sauber.replace("refuses it.", "refuses it, " + frei + "."), "## [9.9.9]"),
                                  [], frei)
 
+    #: A word that marks the id beside it as a finding of the maintainer's process, and where the id stands.
+    ID = r"[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+"
+    KONTEXT = (
+        r"\b(?:findings?|lens(?:'s)?|lenses|register row|juror|probe|item|row|card|order)\s+`?(" + ID + ")",
+        r"\b(" + ID + r")`?,?\s*\((?:P[0-3]|[^)]{0,40}\bP[0-3])\b",
+        r"\((?:deep gate|review|lens|delta reading|run)[^()]{0,80}?\b(" + ID + r")\b",
+        r"\b(QITEM-[A-Z0-9-]+)",
+    )
+
+    def test_fang_every_id_that_stands_as_a_finding_in_a_release_text_of_this_repository(self):
+        """Second delta reading of deep gate E for 7.0.0, findings L6E2-08 and C700ED2-L3-02, held by three of three jurors:
+        the rule caught the id forms of 7.0.0 and none of the earlier ones (PB-2026-0718-11, L3-620v6-..., QITEM-..., a
+        register row DAS-...-01, D8-3, V10-F1 and more). The case reads every id that stands beside a word marking it as a
+        finding, in the CHANGELOG and in every page under release_notes/, and asks the rule to catch each one; a later
+        release text with a new form turns it red. The forms the jurors named are planted as well, since not all of them
+        stand beside such a word."""
+        import re
+        texte = [(REPO / "CHANGELOG.md").read_text(encoding="utf-8")]
+        texte += [s.read_text(encoding="utf-8") for s in sorted((REPO / "release_notes").glob("*.md"))]
+        kennungen = sorted({m.group(1) for text in texte for k in self.KONTEXT for m in re.finditer(k, text)})
+        self.assertGreaterEqual(len(kennungen), 50, "the reading found fewer ids than stand in the texts; it would hold vacuously")
+        jury = ("L4-620v6-T15-LIVE-RELATED-01", "L3-620v6-T16-RELATIONS-RULE-NOT-APPLIED-01", "V10-F1", "V8-F2",
+                "PB-2026-0718-11", "L3-620v6-INSTANTIATE-UNBOUNDED-READ-01", "QITEM-PROOFBUNDLE-610-SCHNITT-LANDEN-KETTE-01",
+                "DAS-LIVE-LEDGER-IST-SEIT-DEM-09-09-NICHT-MONOTON-01", "D8-3", "RT-BDOS-01", "A-P0-1", "G-CC-13")
+        sauber = ("# Changelog\n\n## [Unreleased]\n\n## [9.9.9] - 2026-10-09\n\n### Fixed\n\n"
+                  "- **A first input is refused.** `first` refuses it.\n")
+        frei = [k for k in kennungen + list(jury)
+                if not _marken_in_abschnitt(sauber.replace("refuses it.", "refuses it (" + k + ")."), "## [9.9.9]")]
+        self.assertEqual(frei, [])
+
     def test_fang_no_term_after_the_word_finding_is_taken_for_a_finding_id(self):
         """Second delta reading of deep gate E for 7.0.0, finding L6E2-09: the branch for an id after the word finding took
         any word with a digit before a dash, so the sentence "No finding SHA3-256 collision is known." refused a page as
