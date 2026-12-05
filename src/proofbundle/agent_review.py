@@ -52,10 +52,11 @@ from pathlib import Path
 from typing import Any, TypeGuard
 
 from ._membership import as_dict, as_list, is_member, require_switch
-# The one renderer for a value from outside in a message: an integer too long to write in decimal
-# (CVE-2020-10735 cap) is described, not printed, and a plain value within the bounds of the contract in
-# the docstring of budget.render_safe renders as repr() did; any other value is written in a bounded form
-# that contract does not fix (third delta reading of deep gate E for 7.0.0, finding C700ED3-L1-10).
+# The one renderer for a value from outside in a message: an integer past the magnitude budget (`int_bits`)
+# is described, not printed, and one within it that the interpreter cannot write in decimal (CVE-2020-10735
+# cap) is named by its type; a plain value within the bounds of the contract in the docstring of
+# budget.render_safe renders as repr() did; any other value is written in a bounded form that contract does
+# not fix (third delta reading of deep gate E for 7.0.0, finding C700ED3-L1-10; seventh, finding L6E7-01).
 from .budget import render_key_list, render_safe
 from .canonical import (_ein_stand, _eine_kopie, _feld_von, _folge_von, _pruefkopie,
                         _richtlinie_von, _zeichen_von)

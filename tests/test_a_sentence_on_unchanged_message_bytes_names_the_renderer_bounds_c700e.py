@@ -413,6 +413,67 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
         beispiel = "    rendered bounded, so `10**5000` reads `<int, 16610 bits>` instead of raising ValueError."
         self.assertIsNone(self.BITLAENGE.search(beispiel))
 
+    #: A SENTENCE THAT SAYS AN INT IS DESCRIBED NAMES THE MAGNITUDE BUDGET (seventh delta reading of deep gate E for 7.0.0,
+    #: finding L6E7-01). Three sentences said an int is described (`<int, N bits>`) without the class of ints that form holds
+    #: for: it holds past `int_bits`, and an int within it that the interpreter cannot write in decimal under a lowered limit
+    #: is named by its type. The guard of L6E6-02 above read the active wording only and left budget.py out; this one reads
+    #: the passive wording in every file, budget.py included, over comment and docstring lines joined.
+    BESCHRIEBEN = re.compile(r"\b(?:is|are)\s+described\b")
+    GANZZAHL = re.compile(r"\bint(?:eger)?s?\b")
+
+    @staticmethod
+    def _satz(text, m):
+        a = text.rfind(". ", 0, m.start())
+        e = text.find(". ", m.end())
+        return text[a + 1 if a >= 0 else 0:e if e >= 0 else len(text)]
+
+    def test_RED_a_sentence_that_says_an_int_is_described_names_the_magnitude_budget(self):
+        gefunden = 0
+        for pfad in sorted((REPO / "src" / "proofbundle").rglob("*.py")):
+            text = self.ZEILENUMBRUCH.sub(" ", pfad.read_text(encoding="utf-8"))
+            for m in self.BESCHRIEBEN.finditer(text):
+                satz = self._satz(text, m)
+                if self.GANZZAHL.search(satz) is None:
+                    continue
+                gefunden += 1
+                with self.subTest(datei=pfad.name, satz=satz[-120:]):
+                    self.assertIn("int_bits", satz)
+        self.assertGreaterEqual(gefunden, 3, "the guard reads the sentences it was written for")
+
+    def test_control_the_described_sentences_of_84ca4349_are_caught(self):
+        for alt in ("# The one renderer for a value from outside in a message: an integer too long to write in decimal\n"
+                    "# (CVE-2020-10735 cap) is described, not printed, and a plain value within the bounds",
+                    "    the one place every integer passes, so a huge int nested three levels deep is described exactly\n"
+                    "    like a top-level one.",
+                    "    Beyond the ceiling the value is described rather than printed: ``<int, 16610 bits>``. That is"):
+            with self.subTest(alt=alt[-40:]):
+                text = self.ZEILENUMBRUCH.sub(" ", alt)
+                m = self.BESCHRIEBEN.search(text)
+                self.assertIsNotNone(m)
+                satz = self._satz(text, m)
+                self.assertIsNotNone(self.GANZZAHL.search(satz))
+                self.assertNotIn("int_bits", satz)
+
+    def test_the_two_forms_the_sentences_name_are_the_forms_written(self):
+        """Past `int_bits` an int is described as `<int, N bits>`, on its own and nested; within it, an int the interpreter
+        cannot write in decimal under a lowered limit is named by its type. Oracle: `str()` itself raises ValueError for that
+        int (Python documentation, integer string conversion length limitation), and `int.bit_length` gives the bits."""
+        gross = 10 ** 5000
+        self.assertGreater(gross.bit_length(), 8192)
+        self.assertEqual(render_safe(gross), f"<int, {gross.bit_length()} bits>")
+        self.assertEqual(render_safe([[[gross]]]), f"[[[<int, {gross.bit_length()} bits>]]]")
+        alt = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(640)
+        try:
+            v = 10 ** 700
+            with self.assertRaises(ValueError):
+                str(v)
+            self.assertLessEqual(v.bit_length(), 8192)
+            self.assertEqual(render_safe(v), "<unrenderable int>")
+            self.assertEqual(render_safe([[v]]), "<unrenderable list>")
+        finally:
+            sys.set_int_max_str_digits(alt)
+
     def test_control_the_old_comments_are_caught(self):
         for alt in ("# (CVE-2020-10735 cap) is described, not printed, and an ordinary value renders as repr() did.",
                     "        # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes\n"
