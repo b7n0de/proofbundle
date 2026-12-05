@@ -96,17 +96,35 @@ INTERNE_MARKEN = (
 #: R-B4, F-6, S120, L4 in earlier sections of the CHANGELOG) and terms that refused a page (the advisory
 #: ICSA-24-030-01, the ciphersuite P256-SHA256 and the SLSA range L1-L3 after the word finding). A pattern cannot tell
 #: an id from a term; there is no oracle for that. So the rule does not try any more: every word in the shape of an
-#: id refuses the page unless FACHWOERTER names it, with the source that defines it. An id is caught by its shape, and
-#: one with the letters of a listed term where it stands in the context of a finding (THE CONTEXT OF A FINDING below); a
-#: technical term that is not on the list refuses the page until it is named there. That strictness
-#: is the point, and it is said here.
+#: id refuses the page unless FACHWOERTER names it, with the source that defines it. A technical term that is not on
+#: the list refuses the page until it is named there. That strictness is the point, and it is said here.
+#:
+#: WHAT THE RULE PROMISES, AND NO MORE. Three counter-readings of this rule (PB584-SEITENREGEL-R1 to R3) each found new
+#: edges of a recognition by form, and an edge of a pattern is not closed by one more pattern. So the promise is cut to
+#: what the code does. The rule refuses a page for
+#:   1. each match of INTERNE_MARKEN;
+#:   2. each match of KENNUNGSFORM for which ist_kennungsform() holds and which FACHWOERTER does not name;
+#:   3. each such match that FACHWOERTER names, where im_fundkontext() holds, in the three forms and within the bounds
+#:      THE CONTEXT OF A FINDING below gives.
+#: It promises nothing beyond these, in either direction:
+#: - NOT EVERY ID IS CAUGHT. An id outside the shape passes, such as one of small letters only ("finding abc-1") or one
+#:   with five capitals or more before its digits ("finding ABCDE1"). An id with the letters of a listed term passes
+#:   outside the three forms and their bounds, such as "finding 'G5'", "finding #G5" and the second id of
+#:   "findings G5 and F95".
+#: - NOT EVERY ORDINARY WORD PASSES. A match can be the head of a longer word joined by dashes, so
+#:   "Ed25519-Key-based authentication" refuses the page for Ed25519-Key; and the letters of a review word can begin a
+#:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side: the
+#:   author words the sentence another way, or names the term in FACHWOERTER with its source.
+#: The cases of tests/test_render_release.py hold each form and each bound on both sides, and each example of a limit
+#: above as it is written here.
 #: The shape: a capital, then capitals, small letters or digits, then one or more parts after a dash that each begin
 #: with a capital or a digit (C700E-L1-01, RT-04, F-9, SHA-1, ML-DSA-65, L3-620v6-T15, R6b-1, Abc-1); or one to four
 #: capitals and digits, with one letter after them at most (S120, L4, R6b, ES256, OP17). A match with a dash counts
 #: only as ist_kennungsform() says: its first part is capitals and digits, or the word itself carries a digit. So
 #: URL-safe, Arabic-Indic, Public-Key and Ed25519-only are ordinary words, and SHA256SUMS has no shape at all. The
 #: digit is looked for in the matched word alone; the counter-reading of this rule found a look-ahead that missed Abc-1
-#: and saw a digit after Public-Key in "Public-Key-based-20".
+#: and saw a digit after Public-Key in "Public-Key-based-20". A match ends where the pattern ends, which can be inside a
+#: longer word joined by dashes (NOT EVERY ORDINARY WORD PASSES above).
 KENNUNGSFORM = re.compile(r"\b[A-Z][A-Za-z0-9]*(?:-[A-Z0-9][A-Za-z0-9]*)+\b|\b[A-Z]{1,4}\d+[A-Za-z]?\b")
 
 
@@ -117,16 +135,21 @@ def ist_kennungsform(wort: str) -> bool:
             or any(z.isdigit() for z in wort))
 
 
-#: THE CONTEXT OF A FINDING. The same letters can name a technical term and a finding, and the text around them says
-#: which. A word in the shape of an id stands in the context of a finding when one of these holds, and then it refuses
-#: the page whether FACHWOERTER names it or not:
-#: - a word that marks a finding stands right before it, with any white space, a line break, a colon or an opening
-#:   parenthesis between ("finding G5", "finding: G5", "lens\nF95");
-#: - a severity P0 to P3 in parentheses follows it ("G5 (P1)", "G5, (as P2)");
-#: - it stands in a parenthesis that opens with a review word ("(review of the release, G5)").
-#: These are the three contexts the case over the release texts reads ids from. Strict on purpose: "No finding SHA-1
-#: collision is known." refuses the page; "No SHA-1 collision is known." does not. LIMIT, said here: an id with the
-#: letters of a listed term that stands in none of these contexts is not told from the term.
+#: THE CONTEXT OF A FINDING, in these three forms and within these bounds, and in no other. The same letters can name a
+#: technical term and a finding, and the text around them says which. Where a word in the shape of an id stands in one
+#: of these forms, it refuses the page whether FACHWOERTER names it or not:
+#: - FUNDWORT_DAVOR: one of the words finding, findings, lens, lens's, lenses, register row, juror, re-gate, probe,
+#:   item, row, card or order, in any case, ends right before it, with nothing between but white space and line
+#:   breaks, at most one colon or opening parenthesis, and at most one backtick ("finding G5", "finding: G5",
+#:   "lens\nF95"). The whole text before the word is read, so the white space between may be of any length.
+#: - SCHWERE_DANACH: right after it, with nothing between but at most one backtick, at most one comma and white space,
+#:   a parenthesis opens in which a severity P0, P1, P2 or P3, in capitals, follows within 40 characters that hold no
+#:   closing parenthesis ("G5 (P1)", "G5, (as P2)").
+#: - PRUEFKLAMMER_DAVOR: it stands after an opening parenthesis that begins with the letters deep gate, review, lens,
+#:   delta reading or run, in any case, with at most 80 characters between those letters and the word and no
+#:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word.
+#: These are the three forms the case over the release texts reads ids from. Strict on purpose: "No finding SHA-1
+#: collision is known." refuses the page; "No SHA-1 collision is known." does not.
 FUNDWORT_DAVOR = re.compile(r"\b(?:findings?|lens(?:'s)?|lenses|register row|juror|re-gate|probe|item|row|card|order)"
                             r"\s*[:(]?\s*`?$", re.IGNORECASE)
 PRUEFKLAMMER_DAVOR = re.compile(r"\((?:deep gate|review|lens|delta reading|run)[^()]{0,80}$", re.IGNORECASE)
@@ -134,10 +157,11 @@ SCHWERE_DANACH = re.compile(r"`?,?\s*\((?:P[0-3]|[^)]{0,40}\bP[0-3])\b")
 
 
 def im_fundkontext(text: str, treffer: "re.Match") -> bool:
-    """Whether the word of `treffer` stands in the context of a finding in `text` (THE CONTEXT OF A FINDING above). The
-    whole text before the word is read, not a window."""
+    """Whether the word of `treffer` stands in the context of a finding in `text`: in one of the three forms of THE
+    CONTEXT OF A FINDING above, within its bounds. The whole text before the word is read, not a window."""
     davor = text[:treffer.start()]
     return bool(FUNDWORT_DAVOR.search(davor) or PRUEFKLAMMER_DAVOR.search(davor) or SCHWERE_DANACH.match(text, treffer.end()))
+
 
 #: The technical terms a page may name although they have the shape of an id, each with the source that defines it.
 #: An entry stands here because the page of the source names the term, never only so that a test passes; a test holds
@@ -162,9 +186,9 @@ FACHWOERTER = {
 
 def interne_marken(text: str) -> List[tuple]:
     """(what, word) for every internal marker in `text`, in this order: each match of INTERNE_MARKEN, then each word in
-    the shape of an id (KENNUNGSFORM) that does not span exactly a match of INTERNE_MARKEN: one right after a word that
-    stands in the context of a finding (im_fundkontext), whether or not FACHWOERTER names it, and any other that FACHWOERTER
-    does not name.
+    the shape of an id (KENNUNGSFORM and ist_kennungsform) that does not span exactly a match of INTERNE_MARKEN: one that
+    stands in the context of a finding (im_fundkontext), whether or not FACHWOERTER names it, and any other that
+    FACHWOERTER does not name. This is all it finds; WHAT THE RULE PROMISES, AND NO MORE above names what it does not.
     An owner card or an order line is so named once, by what it is; a longer id that holds one is named as well (the
     counter-reading found Z123-ABC named as Z123 alone)."""
     funde, belegt = [], set()

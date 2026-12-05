@@ -1211,7 +1211,7 @@ class DieZeilenDerNaechstenSeiteNennenKeinenInternenAblauf(unittest.TestCase):
                                                                     "## [9.9.9]")]]
         self.assertEqual(frei, [])
 
-    def test_fang_a_term_passes_only_where_it_is_named_and_every_id_is_caught(self):
+    def test_fang_a_term_passes_only_where_it_is_named_and_each_id_of_the_shape_is_caught(self):
         """Second delta reading of deep gate E for 7.0.0, finding L6E2-09 and C700ED2-L3-03: a branch took an algorithm, a
         NIST control or an SLSA range after the word finding for a review finding id. The third delta reading found that
         no fix of a branch ends this (C700ED3-L3-02 and -03: an advisory, a ciphersuite, the SLSA range after "No finding"),
@@ -1345,3 +1345,48 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
                      "Ed25519-only"):
             with self.subTest(text=text):
                 self.assertEqual(_rr.interne_marken(text), [])
+
+
+class DieSeitenregelVersprichtNurWasSieHaelt(unittest.TestCase):
+    """THE PROMISE OF THE PAGE RULE, CUT TO WHAT IT DOES (counter-reading PB584-SEITENREGEL-R3 and the order to narrow the
+    promise rather than add one more pattern). Each form of THE CONTEXT OF A FINDING is held on both sides of its bound,
+    and each example of a limit is held as `render_release.py` writes it in WHAT THE RULE PROMISES, AND NO MORE: a limit
+    that the comment does not name, or a change of the rule that the comment does not follow, turns these cases red. The
+    expectations are written by hand, not computed by the rule."""
+
+    #: (text, the words the rule names in it), each a limit the comment names, in its words.
+    GRENZEN = (
+        ("finding abc-1", []),
+        ("finding ABCDE1", []),
+        ("finding 'G5'", []),
+        ("finding #G5", []),
+        ("findings G5 and F95", ["G5"]),
+        ("Ed25519-Key-based authentication", ["Ed25519-Key"]),
+        ("(reviewer prefers SHA-1)", ["SHA-1"]),
+    )
+
+    def _woerter(self, text):
+        return [w for _was, w in _rr.interne_marken(text)]
+
+    def test_RED_each_limit_is_named_in_the_comment_as_the_rule_has_it(self):
+        quelle = Path(_rr.__file__).read_text(encoding="utf-8")
+        versprechen = quelle[quelle.index("#: WHAT THE RULE PROMISES, AND NO MORE."):quelle.index("KENNUNGSFORM = re.compile(")]
+        kommentar = " ".join(z.lstrip("#: ").strip() for z in versprechen.splitlines())
+        for text, erwartet in self.GRENZEN:
+            with self.subTest(text=text):
+                self.assertIn('"' + text + '"', kommentar, "the comment names this limit in these words")
+                self.assertEqual(self._woerter(text), erwartet)
+
+    def test_each_form_of_a_finding_holds_on_both_sides_of_its_bound(self):
+        # the bounds as the comment gives them: a finding word, then white space of any length, at most one colon or
+        # opening parenthesis and at most one backtick; a severity within 40 characters; a review word, then at most 80
+        innen = ("finding" + " " * 200 + "G5", "finding:\n`G5", "finding (G5", "G5 (" + "x" * 39 + " P1)", "G5`, (P3)",
+                 "(review " + "x" * 78 + " G5)", "(Deep gate: G5)", "(RUN 3, G5)")
+        aussen = ("finding:: G5", "finding:(G5", "finding `` G5", "G5 (" + "x" * 40 + " P1)", "G5 (p1)", "G5 (see (a) P1)",
+                  "(review " + "x" * 79 + " G5)", "(review of the release, (details) G5)", "(the review of G5)")
+        for text in innen:
+            with self.subTest(innen=text):
+                self.assertIn("G5", self._woerter(text))
+        for text in aussen:
+            with self.subTest(aussen=text):
+                self.assertNotIn("G5", self._woerter(text))
