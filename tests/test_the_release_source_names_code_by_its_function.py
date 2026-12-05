@@ -49,15 +49,20 @@ C700ED4-L3-04 and -05). It reads release-source.json alone, every field but `abs
 line is not read as one, so "holds 39 cases" and "than for 6.6.1" after a path pass; a line named before the path in
 its sentence, or with no path in the sentence, is not read either; and a name with another suffix than those above,
 outside the directories above, is not read as a path (MANIFEST.in, formal/z381_pruefentscheidung/Cargo.lock). A path
-under one of the directories above runs on over letters, digits, underscores, dots, hyphens and slashes, so a mark
-written onto it with no white space between is read as part of the path, not as a mark: "src/proofbundle/renewal.py.Line
-901" and "src/proofbundle/renewal.py-L901" pass, while the same marks written onto a name outside those directories are
-refused ("renewal.py.Line 901", "renewal.py-L901", "CHANGELOG.md.Line 43"; seventh delta reading, finding L6E7-02).
+under one of the directories above runs on over the word characters of Python's re (letters, digits and the underscore,
+beyond ASCII too, such as ½), dots, hyphens and slashes, so a mark written onto it with no white space between is read as
+part of the path, not as a mark: "src/proofbundle/renewal.py.Line 901" and "src/proofbundle/renewal.py-L901" pass; any
+other character ends the path, and a mark after it refuses the field. Onto a name outside those directories, and onto
+CHANGELOG.md, a mark glued with a character that is no word character is read as a mark and refuses the field
+("renewal.py.Line 901", "renewal.py-L901", "CHANGELOG.md.Line 43"; seventh delta reading, finding L6E7-02), and one glued
+with a word character makes one word with the name, which is then no path, so it passes ("renewal.py_Line 901",
+"CHANGELOG.md_Line 43"; eighth delta reading, finding L6E8-04).
 """
 from __future__ import annotations
 
 import json
 import re
+import string
 from pathlib import Path
 
 import pytest
@@ -334,7 +339,34 @@ def test_RED_a_mark_written_onto_a_path_under_a_directory_is_part_of_the_path_an
     assert checked == 3 * 4 * 2 + 1 * 4
     doc = " ".join(__doc__.split())
     for words in ('"src/proofbundle/renewal.py.Line 901"', '"src/proofbundle/renewal.py-L901"', '"renewal.py.Line 901"',
-                  '"renewal.py-L901"', '"CHANGELOG.md.Line 43"', "runs on over letters, digits, underscores, dots, hyphens"):
+                  '"renewal.py-L901"', '"CHANGELOG.md.Line 43"', "runs on over the word characters of Python's re"):
+        assert words in doc, words
+
+
+#: Eighth delta reading of deep gate E for 7.0.0, finding L6E8-04: the character between a name and a glued mark decides.
+KLEBER = string.ascii_letters + string.digits + "_" + ".-/" + "\u00bd\u00e9" + ",;:()"
+
+
+def test_RED_the_character_between_a_name_and_a_glued_mark_decides_as_the_docstring_says():
+    """L6E8-04, by a generator over the glue characters above and the three kinds of name. Under a directory the path runs on
+    over a word character of re, a dot, a hyphen or a slash, so the mark is part of the path and passes, and any other
+    character ends the path and the mark refuses; after a bare name or CHANGELOG.md a word character makes one word with the
+    name, which is no path, so the mark passes, and any other character refuses. The oracle asks re for one character at a
+    time whether it is a word character (the re documentation), not the expressions of this rule."""
+    def wort(g):
+        return re.fullmatch(r"\w", g) is not None
+    checked = 0
+    for name, unter in (("src/proofbundle/renewal.py", True), ("renewal.py", False), ("CHANGELOG.md", False)):
+        for g in KLEBER:
+            source = _source()
+            source["warum_diese_datei"] += f" It was read in {name}{g}Line 901 holds it."
+            passes = (wort(g) or g in ".-/") if unter else wort(g)
+            assert (not _problems(source)) is passes, (name, g)
+            checked += 1
+    assert checked == 3 * len(KLEBER) == 3 * 73
+    doc = " ".join(__doc__.split())
+    for words in ('"renewal.py_Line 901"', '"CHANGELOG.md_Line 43"', "such as \u00bd", "the word characters of Python's re",
+                  "any other character ends the path"):
         assert words in doc, words
 
 
