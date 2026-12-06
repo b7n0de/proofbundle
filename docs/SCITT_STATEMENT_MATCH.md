@@ -41,7 +41,7 @@ SHA-384, -44 SHA-512, -17 SHA-512/256, -15 SHA-256/64, -18 SHAKE128, -45 SHAKE25
 | `match` | MATCH or NO_MATCH when the comparison is made, INDETERMINATE when the reference is not usable or a needed input is not supplied |
 | `is_scitt` | the candidate passes the read check below and carries tag 18; a structural check, not conformance to the SCITT envelope profile |
 | `sig_valid` | always `null`, with `sig_valid_reason`: see Signature below |
-| `signature` | Ed25519 over the ToBeSigned under `--pub`, as proofbundle checks it, decided in this order once the candidate passes the read check: `null` without `--pub`; `false` with the reason, with or without a ToBeSigned, when the protected header names no algorithm or one that is not Ed25519, when it carries crit (label 2) that is not a non-empty array of labels this reader processes, when the two headers break a rule of RFC 9052 (a key that is no label, a label in both headers, crit in the unprotected header), or when a header value is one the statement rules of `scitt_ccf` refuse, in that order (see Signature below); `false` for a signature that is not 64 bytes, with or without a ToBeSigned; `null` for a 64-byte signature when there is no ToBeSigned; otherwise the result of the Ed25519 check, which also refuses a malformed, non-canonical or small-order key |
+| `signature` | Ed25519 over the ToBeSigned under `--pub`, as proofbundle checks it, decided in this order once the candidate passes the read check: `null` without `--pub`; `false` with the reason, with or without a ToBeSigned, when the protected header names no algorithm or one that is not Ed25519, when it carries crit (label 2) that is not a non-empty array of labels this reader processes, when the two headers break a rule of RFC 9052 (a key that is no label, crit in the unprotected header, a label in both headers, asked in this order), or when a header value is one the statement rules of `scitt_ccf` refuse, in that order (see Signature below); `false` for a signature that is not 64 bytes, with or without a ToBeSigned; `null` for a 64-byte signature when there is no ToBeSigned; otherwise the result of the Ed25519 check, which also refuses a malformed, non-canonical or small-order key |
 | `digest` | the digest of the scheme's bytes, hex, or `null` |
 | `reasons` | why an axis is what it is |
 
@@ -93,9 +93,9 @@ reason when it refuses, in this order after the algorithm:
 - **crit.** A protected header that carries crit (label 2) passes only when crit is a non-empty array whose every label
   is a label of the protected header that this reader processes, and it processes alg (label 1) alone (RFC 9052 section
   3.1, as `scitt_ccf` reads it).
-- **The two headers.** Every key of both headers is a label, an integer or a text string; no label stands in both
-  headers, which RFC 9052 section 3 says an application SHOULD verify and this reader refuses; and crit stands in the
-  protected header alone.
+- **The two headers.** Asked in this order: every key of both headers is a label, an integer or a text string; crit
+  stands in the protected header alone; and no label stands in both headers, which RFC 9052 section 3 says an
+  application SHOULD verify and this reader refuses. The reason is that of the first rule broken.
 - **The header values.** Every header value of either header passes the statement rules of `scitt_ccf`, read from
   `scitt_ccf` itself: a kid is a byte string, a content type an unsigned integer or a text string, and the other values
   those rules type. IV (label 5) and Partial IV (label 6) are checked by neither reader yet.

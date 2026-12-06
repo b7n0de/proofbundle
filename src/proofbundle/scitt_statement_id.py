@@ -60,16 +60,18 @@ processes, and it processes alg (label 1) alone: RFC 9052 section 3.1 asks a rec
 label it does not understand, as `scitt_ccf` does (ADR 0009, Decision 7).
 
 THE TWO HEADERS (7.0.0, deep gate E, finding C700E-L3-04). A signature is also checked only under headers that pass
-three rules this reader takes from RFC 9052: every key of the protected and of the unprotected header is a label, an
-integer or a text string (section 3); no label stands in both, which section 3 says an application SHOULD verify, and
-where it does not reject such a message it takes the protected value, while this reader refuses it; and crit stands in
-the protected header alone (section 3.1). Otherwise ``signature`` is False with the reason (third delta reading of deep
-gate E for 7.0.0, finding C700ED3-L2-03: this sentence and the reason ascribed a prohibition to RFC 9052 section 3,
-which says SHOULD). `scitt_ccf` reads both headers so: a label in both buckets is malformed there,
+three rules this reader takes from RFC 9052, asked in this order: every key of the protected and of the unprotected
+header is a label, an integer or a text string (section 3); crit stands in the protected header alone (section 3.1); and
+no label stands in both, which section 3 says an application SHOULD verify, and where it does not reject such a message
+it takes the protected value, while this reader refuses it. Otherwise ``signature`` is False with the reason of the first
+rule broken (third delta reading of deep gate E for 7.0.0, finding C700ED3-L2-03: this sentence and the reason ascribed
+a prohibition to RFC 9052 section 3, which says SHOULD; thirteenth, finding L6E13-04: it named the rules in another order
+than they are asked). `scitt_ccf` reads both headers so: a label in both buckets is malformed there,
 crit in the unprotected header is outside the profile, and a key of another type does not pass its reader. This reader
 reported ``signature`` true for crit [99] in the unprotected header, for alg in both headers, and for a protected key
-2.0 with the value [99]. The unprotected header still names no algorithm; it is read for these three rules alone. The
-other axes are unchanged.
+2.0 with the value [99]. The unprotected header still names no algorithm; it is read for these three rules and for the
+header values below. Until the thirteenth delta reading (finding C700ED13-L2-01) this sentence named the three rules as the
+only ones. The other axes are unchanged.
 
 THE HEADER VALUES (delta reading of deep gate E for 7.0.0, finding L3D-01). A signature is checked only under header
 values that the statement rules of `scitt_ccf` accept, and they are read by those rules, `scitt_ccf._STATEMENT_RULES`,
