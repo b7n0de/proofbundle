@@ -686,7 +686,8 @@ class L9ThePairFormRefusesADuplicateKeyInEitherOrder(unittest.TestCase):
 class L8TheTimestampParserHoldsTheSameDialect(unittest.TestCase):
     """PROPERTY (L8, the second pattern the lens named, trust_pack.py:98): `_parse_rfc3339_z` parses
     only what `_RFC3339_Z` accepts, in the schema's ECMA-262 meaning. At fa555f13 its own `^...$`
-    and `\\d` parsed a timestamp with a trailing newline and one with Arabic-Indic digits."""
+    and `\\d` parsed a timestamp with a trailing newline and one with Arabic-Indic digits, which `\\d`
+    reads by the Unicode database of the interpreter."""
 
     def test_the_parser_refuses_what_the_schema_refuses(self) -> None:
         from proofbundle.trust_pack import _parse_rfc3339_z  # noqa: PLC0415

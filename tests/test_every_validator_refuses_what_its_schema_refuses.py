@@ -252,8 +252,9 @@ class EveryValidatorRefusesWhatItsSchemaRefuses(unittest.TestCase):
 #: (module, pattern) pairs this sweep leaves out, each with its reason. agent_review's two patterns were
 #: entries here until the owner decision of 2026-09-26, and they read ASCII digits now.
 _REGEX_EXCEPTIONS: set[tuple[str, str]] = {
-    # The TypeURI shape of eval-result v0.2 uses `\s` only inside a NEGATED class, so Python's Unicode
-    # reading refuses more whitespace than an ASCII one (a no-break space or U+0085 in an evaluator.id is
+    # The TypeURI shape of eval-result v0.2 uses `\s` only inside a NEGATED class, so Python's reading, with
+    # the white space the Unicode database of the interpreter knows, refuses more than an ASCII one (a no-break space
+    # or U+0085 in an evaluator.id is
     # refused, measured 2026-10-17); RFC 3986 has no whitespace at all, and the draft gives no pattern.
     # An ASCII-only reading would accept those; whether non-ASCII is refused as a whole is not decided here.
     ("proofbundle.intoto", r"\A[A-Za-z][A-Za-z0-9+.\-]*:[^\s\x00-\x1f\x7f]+\Z"),

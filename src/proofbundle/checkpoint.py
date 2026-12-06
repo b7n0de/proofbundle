@@ -559,8 +559,9 @@ def _split_signed_note(signed_note: str, what: str = "signed note", *,
     #     errMalformedNote. Kryptografie laeuft hier NICHT: geprueft wird die FORM, nicht die Gueltigkeit.
     for line in lines:
         name, sep, payload_b64 = line[len(EM_DASH) + 1:].partition(" ")
-        # ``any(ch.isspace())`` ist die Entsprechung zu ``strings.IndexFunc(name, unicode.IsSpace)``
-        # (note.go:238). Der Schnitt am ASCII-Leerzeichen allein reicht NICHT: ein Name mit U+00A0,
+        # ``any(ch.isspace())`` ist, mit der Unicode-Datenbank des laufenden Interpreters, die Entsprechung zu
+        # ``strings.IndexFunc(name, unicode.IsSpace)`` (note.go:238), bis auf die vier Zeichen, die der letzte
+        # Satz dieses Kommentars nennt. Der Schnitt am ASCII-Leerzeichen allein reicht NICHT: ein Name mit U+00A0,
         # U+2003, U+3000 oder U+2028 traegt kein ASCII-Leerzeichen, kam hier durch, wurde als Zeile
         # eines unbekannten Schluessels still uebersprungen — und die Note verifizierte mit ok=True,
         # waehrend die Referenz die GANZE Note ablehnt. Gemessen mit lauffaehigem Gegenbeispiel;

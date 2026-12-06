@@ -78,17 +78,39 @@ def test_RED_each_form_reads_the_digits_and_capitals_the_comment_names():
 #: of the three folders is read; one that does not parse fails the guard rather than being passed over. A digit alone is
 #: no class: a hex digit, the `<digit>` of a list marker and the digits a test feeds in are decided by no class of re or
 #: str, and the first run of this guard read four such sentences (the negative control below).
-KLASSENWORT = re.compile(r"\\[dw]|\b(?:isdigit|isalnum|isalpha|isdecimal|isnumeric)\b|word characters?|decimal digits?"
-                         r"|\bUnicode (?:decimal )?digits?|\bdigits? of (?:other|any|every|all) scripts?", re.I)
+#:
+#: THIRTEENTH DELTA READING (findings L6E13-02, C700ED13-L3-04 and -05): three sentences passed the guard of the twelfth.
+#: One tied `isdigit` to "the Arabic-Indic digits" and to the example '²', a set named by a script and a character, not by
+#: the words above; two tied `\\s` to Unicode, a class the guard did not know. So the classes also take `\\s`, `isspace`
+#: and `isprintable`, and a set beyond ASCII is also named by a script (Arabic-Indic, Devanagari, Bengali, Thai, fullwidth,
+#: superscript) or by an example: one letter or digit outside ASCII in single quotes or backticks. And a sentence that
+#: names `\\d` and `isdigit` together names which set each reads, decimal digits (category Nd) for `\\d`: the third
+#: sentence, in policy.py, said the two "read every digit", while `isdigit` reads '²' and `\\d` does not. The method names are
+#: read as Python writes them, in small letters and not after `unicode.`, since Go's `unicode.IsSpace` reads Go's tables and not
+#: the interpreter's (the first run of this extension read five sentences on it); this file, which describes the forms, is not
+#: read; and every sentence that fails is reported, not only the first, which hid three neighbours behind it.
+KLASSENWORT = re.compile(r"\\[dws]|(?-i:(?<!unicode\.)\b(?:isdigit|isalnum|isalpha|isdecimal|isnumeric|isspace|isprintable)\b)"
+                         r"|word characters?"
+                         r"|decimal digits?|\bUnicode (?:decimal )?digits?|\bdigits? of (?:other|any|every|all) scripts?", re.I)
 JENSEITS_ASCII = re.compile(r"\bUnicode\b|\b(?:other|any|every|all) scripts?\b|beyond ASCII|outside ASCII|non-ASCII"
-                            r"|Unicode-wide|category N[dl]\b", re.I)
+                            r"|Unicode-wide|category N[dl]\b|\b(?:Arabic-Indic|Devanagari|Bengali|Thai|fullwidth|superscript)\b",
+                            re.I)
 ZITAT = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d|\u201e[^\u201c\u201d]*[\u201c\u201d]")
+#: An example of a character beyond ASCII: one letter or digit outside ASCII alone in single quotes or backticks ('²').
+BEISPIEL = re.compile(r"['`]([^\x00-\x7f])['`]")
 
 
 def _nennt_eine_menge(satz):
     """Whether a sentence ties a character class to a set beyond ASCII, text in quotation marks left out."""
     ohne = ZITAT.sub(" ", satz)
-    return bool(KLASSENWORT.search(ohne) and JENSEITS_ASCII.search(ohne))
+    beispiel = any(unicodedata.category(c)[0] in "LN" for c in BEISPIEL.findall(ohne))
+    return bool(KLASSENWORT.search(ohne) and (JENSEITS_ASCII.search(ohne) or beispiel))
+
+
+def _verschmilzt_d_und_isdigit(satz):
+    """Whether a sentence names `\\d` and `isdigit` together without saying that `\\d` reads decimal digits (category Nd)."""
+    ohne = ZITAT.sub(" ", satz)
+    return bool(re.search(r"\\d", ohne) and re.search(r"\bisdigit\b", ohne) and not re.search(r"category Nd|decimal digit", ohne))
 
 
 def _prosa(quelle):
@@ -116,17 +138,23 @@ def _saetze(text):
 
 
 def test_RED_a_sentence_that_names_a_set_of_unicode_names_the_interpreter():
-    gefunden, dateien = 0, 0
+    gefunden, dateien, fehler = 0, 0, []
     for ordner in (REPO / "src" / "proofbundle", REPO / "scripts", REPO / "tests"):
         for pfad in sorted(ordner.rglob("*.py")):
             dateien += 1
+            if pfad.resolve() == Path(__file__).resolve():
+                continue
             for stueck in _prosa(pfad.read_text(encoding="utf-8")):
                 for satz in _saetze(stueck):
                     if _nennt_eine_menge(satz):
                         gefunden += 1
-                        assert "interpreter" in satz, (str(pfad.relative_to(REPO)), satz[:200])
+                        # case aside: a German comment writes the noun with a capital ("des Interpreters")
+                        if "interpreter" not in satz.lower() or _verschmilzt_d_und_isdigit(satz):
+                            fehler.append((str(pfad.relative_to(REPO)), satz[:200]))
+    assert fehler == [], fehler
     assert dateien > 1000, "the guard reads the three folders"
-    assert gefunden >= 31, ("the guard reads the sentences it was written for", gefunden)
+    # 33 measured at the thirteenth delta reading's fix, this file and the sentences on Go's unicode.IsSpace no longer read
+    assert gefunden >= 30, ("the guard reads the sentences it was written for", gefunden)
 
 
 def test_control_the_sentences_of_3c2ec49d_are_caught():
@@ -159,6 +187,22 @@ def test_control_the_sentences_of_c7c726ca_are_caught():
                  "# (4) End to end, agent-review's time and version in non-ASCII digits.\n",
                  "# non-ASCII digits and a zero width\n"):
         assert [s for p in _prosa(kein) for s in _saetze(p) if _nennt_eine_menge(s)] == [], kein
+
+
+def test_control_the_sentences_of_6897f22a_are_caught():
+    """The three sentences the thirteenth delta reading found past the guard of the twelfth, as they stood at 6897f22a: each
+    is read as naming a set and none names the interpreter, and the sentence of policy.py names \\d and isdigit as one set."""
+    for alt in ("    # held before, ASCII digits only (release-review #7: str.isdigit() is True for '\u00b2' and Arabic-Indic digits), no\n",
+                "#: A URI as a scheme, a colon and no whitespace or control character, in ASCII classes only: `\\s` is a\n"
+                "#: Unicode class in Python and another one in ECMA-262, so a schema validator would read it differently.\n"):
+        saetze = [s for p in _prosa(alt) for s in _saetze(p) if _nennt_eine_menge(s)]
+        assert len(saetze) == 1 and "interpreter" not in saetze[0], (alt, saetze)
+    alt = ("# line refuses. An explicit class, because `\\d` and `isdigit` read every digit the Unicode database of the\n"
+           "# interpreter knows, a set that grows with the Python version.\n")
+    saetze = [s for p in _prosa(alt) for s in _saetze(p) if _nennt_eine_menge(s)]
+    assert len(saetze) == 1 and _verschmilzt_d_und_isdigit(saetze[0]), saetze
+    # A German comment with an umlaut and no example in quotes names no set by that letter alone.
+    assert [s for p in _prosa("# Die Pruefung ueber isdigit fuer die Hoehe.\n") for s in _saetze(p) if _nennt_eine_menge(s)] == []
 
 
 def test_RED_a_letter_or_digit_the_interpreter_does_not_know_is_none_to_the_rule():

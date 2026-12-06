@@ -163,9 +163,10 @@ _ANCHOR_TARGETS = ("receipt", "preRegistration", "statement")
 # OQ-19: a height of the relying party's Bitcoin header map is ASCII digits and a root 64 hex digits, as
 # `--bitcoin-header` takes them; `str.isdigit()` also held for the digits of other scripts that the Unicode database
 # of the interpreter knows ("٣", "８", "²") and a root was only measured, so a policy carried what the command
-# line refuses. An explicit class, because `\d` and `isdigit` read every digit the Unicode database of the
-# interpreter knows, a set that grows with the Python version (twelfth delta reading of deep gate E for 7.0.0,
-# finding C700ED12-L3-05).
+# line refuses. An explicit class, because `\d` reads every decimal digit (category Nd) and `isdigit` every digit
+# (Numeric_Type Digit or Decimal, "²" among them, which `\d` does not read) that the Unicode database of the
+# interpreter knows, two sets that grow with the Python version (twelfth delta reading of deep gate E for 7.0.0,
+# finding C700ED12-L3-05; thirteenth, finding L6E13-02: this sentence named the two as one set).
 _BITCOIN_HEIGHT = re.compile(r"[0-9]+")
 _BITCOIN_ROOT = re.compile(r"[0-9a-fA-F]{64}")
 # relation/v0.1 (EXPERIMENTAL, 3.3.0 → 3.5.0): the lineage policy section. relation_signer (WP-A,

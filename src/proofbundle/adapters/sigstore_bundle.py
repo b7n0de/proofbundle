@@ -1336,8 +1336,9 @@ def _load_statement(payload: bytes, accepted: Tuple[str, ...]) -> Dict[str, Any]
     return doc
 
 
-#: A URI as a scheme, a colon and no whitespace or control character, in ASCII classes only: `\s` is a
-#: Unicode class in Python and another one in ECMA-262, so a schema validator would read it differently.
+#: A URI as a scheme, a colon and no whitespace or control character, in ASCII classes only: `\s` reads in Python the
+#: white space the Unicode database of the interpreter knows, and another set in ECMA-262, so a schema validator would read
+#: it differently (thirteenth delta reading of deep gate E for 7.0.0, finding C700ED13-L3-05).
 _URI = re.compile(r"\A[A-Za-z][A-Za-z0-9+.\-]*:[^\x00-\x20\x7f]+\Z")
 
 

@@ -183,7 +183,8 @@ def parse_tlog_proof(text: str) -> dict:
         raise BundleFormatError("tlog-proof is missing the index line")
     # ONE RULE FOR EVERY C2SP UINT64 LINE (witness of the P2 fixes of 7.0.0, CLOUD-Z01-B3, P3): the index is a
     # uint64 as the tree size of a checkpoint note is, and `_uint64_decimal` reads both. It holds what this parser
-    # held before, ASCII digits only (release-review #7: str.isdigit() is True for '²' and Arabic-Indic digits), no
+    # held before, ASCII digits only (release-review #7: str.isdigit() is True for '²' and the Arabic-Indic digits, as for
+    # every digit the Unicode database of the interpreter knows; thirteenth delta reading, finding C700ED13-L3-04), no
     # leading zero and at most 20 digits before int() (CWE-674/CVE-2020-10735), and adds the bound the 20 digits
     # left open: an index of 2**64 parsed here, while the tree size of the same proof could never reach it.
     index = _uint64_decimal(lines[pos][len("index "):],
