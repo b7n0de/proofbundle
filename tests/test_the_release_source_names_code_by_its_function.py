@@ -32,9 +32,16 @@ that closes the code span the path stands in, as CommonMark reads a code span: a
 the next backtick string of the same length closes it, and what stands between, spaces and line breaks included, is its
 content (fourth delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed; ninth, finding
 C700ED9-L3-02: "``src/proofbundle/renewal.py``:901" passed; eleventh, finding C700ED11-L3-03:
-"`` src/proofbundle/renewal.py ``:901" passed). A colon after white space that follows the closing string is not read,
-nor one after a backtick string that closes no code span ("`` src/proofbundle/renewal.py `` :901",
-"`` src/proofbundle/renewal.py `:901").
+"`` src/proofbundle/renewal.py ``:901" passed). The code span is read with the expression of scripts/render_release.py
+(`_CODE`), so the page and its source are read one way, and that expression reads it as CommonMark does in every field
+that holds none of three forms; each of them refuses the field, whatever follows, because CommonMark may read a code span
+there otherwise or not at all: a backslash right before a backtick, a backtick between a < and the next >, which
+CommonMark may read as an HTML tag or an autolink first, and a code span over a blank line, which ends a paragraph
+(twelfth delta reading, findings L6E12-01, C700ED12-L3-01 and -02: a mark after a span that an escaped backtick or a
+tag before it hid passed). A colon after white space that follows the closing string is not read, nor one after a
+backtick string that closes no code span ("`` src/proofbundle/renewal.py `` :901", "`` src/proofbundle/renewal.py `:901",
+"`` src/proofbundle/renewal.py`:901", "src/proofbundle/renewal.py`:901"; twelfth delta reading, finding C700ED12-L3-02:
+the last two were refused).
 
 THE FOURTH DELTA READING of deep gate E for 7.0.0 found the rule short of its own sentences (findings L6E4-07 and
 L6E4-08): the sentence ended at "i.e." before a capital, so "i.e. Line 901" passed, and the suffix list had no .txt or
@@ -66,7 +73,9 @@ with a word character makes one word with the name, which is then no path, so it
 """
 from __future__ import annotations
 
+import importlib.util
 import json
+import random
 import re
 import string
 from pathlib import Path
@@ -75,6 +84,9 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SOURCE = REPO / "release_notes" / "release-source.json"
+_spec = importlib.util.spec_from_file_location("_rr_codeabschnitt_c700ed12", REPO / "scripts" / "render_release.py")
+_rr = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_rr)
 
 #: A path: under one of the directories of the repository, CHANGELOG.md, or a name with one of the suffixes the
 #: docstring lists. A path never ends on a dot, so the full stop after it ends the sentence where the docstring says one
@@ -89,12 +101,14 @@ PATH = re.compile(r"\b(?:src|tools|docs|tests|scripts|release_notes|conformance|
 #: or a capital (L6E6-04).
 SENTENCE_END = re.compile(r"(?<!\bi\.e)(?<!\be\.g)(?<!\bcf)[.!?](?=\s+[A-Z(`\[]|\s*$)")
 #: A mark of a line in the rest of the sentence after a path: the word line, lines or ll in any case, with or without a
-#: dot, also after an apostrophe (L6E6-03), L with a number, or a colon or # with a number right after the path or right
-#: after the backticks that close it, one or more (C700ED9-L3-02).
-LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^`*[:#]L?\d", re.IGNORECASE)
-#: A code span as CommonMark reads it (CommonMark 0.31.2, section 6.1): a backtick string that no backtick precedes or follows,
-#: then any text, line breaks included, then the next backtick string of the same length (C700ED11-L3-03).
-CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.S)
+#: dot, also after an apostrophe (L6E6-03), L with a number, or a colon or # with a number right after the path. Right
+#: after the backtick string that closes the code span the path stands in, SPAN_MARK reads it (C700ED9-L3-02); this read
+#: any backticks after the path, a string that closes no span among them (twelfth delta reading, C700ED12-L3-02).
+LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^[:#]L?\d", re.IGNORECASE)
+#: A code span as CommonMark reads it (CommonMark 0.31.2, section 6.1), the renderer's own expression: a backtick string that
+#: no backtick precedes or follows, then any text, line breaks included, then the next backtick string of the same length
+#: (C700ED11-L3-03). It is CommonMark's in a field without a form of `_rr._zweideutig`, which refuses the field (L6E12-01).
+CODE_SPAN = _rr._CODE
 #: A mark of a line right after the backtick string that closes the code span a path stands in.
 SPAN_MARK = re.compile(r"[:#]L?\d", re.IGNORECASE)
 
@@ -125,7 +139,11 @@ def _strings(value, where):
 
 def _problems(source: dict) -> list:
     own = {key: value for key, value in source.items() if key != "abschnitte"}
-    return [f"{where}: {found!r}" for where, text in _strings(own, "") for found in _line_references(text)]
+    problems = []
+    for where, text in _strings(own, ""):
+        problems += [f"{where}: {form!r}, where CommonMark may read a code span otherwise" for form in _rr._zweideutig(text)]
+        problems += [f"{where}: {found!r}" for found in _line_references(text)]
+    return problems
 
 
 def _source() -> dict:
@@ -437,12 +455,80 @@ def test_RED_a_mark_right_after_the_code_span_a_path_stands_in_is_refused():
 
 
 @pytest.mark.parametrize("planted", ["It was read in `` src/proofbundle/renewal.py `` :901.",
-                                     "It was read in `` src/proofbundle/renewal.py `:901."])
+                                     "It was read in `` src/proofbundle/renewal.py `:901.",
+                                     # C700ED12-L3-02: a backtick string right after the path that closes no span
+                                     "It was read in `` src/proofbundle/renewal.py`:901.",
+                                     "It was read in src/proofbundle/renewal.py`:901."])
 def test_a_colon_after_a_space_or_after_a_string_that_closes_no_span_passes_and_the_docstring_names_it(planted):
     source = _source()
     source["warum_diese_datei"] += " " + planted
     assert not _problems(source)
     assert planted[len("It was read in "):-1] in " ".join(__doc__.split())
+
+
+#: Twelfth delta reading of deep gate E for 7.0.0: texts where CommonMark reads a code span otherwise than the expression, or
+#: none (L6E12-01, C700ED12-L3-01, the blank line of C700ED12-L3-02); each holds a form of `_rr._zweideutig`.
+OTHERWISE = (
+    "It was read in \\`` src/proofbundle/renewal.py `:901.", "It was read in \\``` CHANGELOG.md ``:43.",
+    'It was read in <a href="`">` src/proofbundle/renewal.py `:901.', "It was read in <http://x.y/`>` src/proofbundle/renewal.py `:901.",
+    "It was read in \\`` src/proofbundle/renewal.py ``:901.", "It was read in a\\` ` src/proofbundle/renewal.py `:901.",
+    'It was read in <a title="`"> `` src/proofbundle/renewal.py ``:901 and `x`.',
+    "It was read in <https://e.x/`> `` src/proofbundle/renewal.py ``:901 and `x`.",
+    "It was read in `` src/proofbundle/renewal.py\n\n``:901.",
+)
+
+
+@pytest.mark.parametrize("planted", OTHERWISE)
+def test_RED_a_field_where_commonmark_may_read_a_code_span_otherwise_is_refused(planted):
+    source = _source()
+    source["warum_diese_datei"] += " " + planted
+    assert any("CommonMark may read a code span otherwise" in p for p in _problems(source)), _problems(source)
+
+
+def test_the_rule_reads_code_spans_with_the_renderers_expression():
+    assert CODE_SPAN is _rr._CODE
+    doc = " ".join(__doc__.split())
+    for words in ("a backslash right before a backtick", "a backtick between a < and the next >",
+                  "a code span over a blank line", "(`_CODE`), so the page and its source are read one way"):
+        assert words in doc, words
+
+
+def _commonmark_spans(md, text):
+    return [tok.content for blk in md.parse(text) if blk.type == "inline" for tok in blk.children if tok.type == "code_inline"]
+
+
+def _rule_spans(text):
+    spans = []
+    for m in CODE_SPAN.finditer(text):
+        inhalt = m.group(2).replace("\n", " ")
+        if len(inhalt) >= 2 and inhalt.startswith(" ") and inhalt.endswith(" ") and inhalt.strip():
+            inhalt = inhalt[1:-1]
+        spans.append(inhalt)
+    return spans
+
+
+@pytest.mark.skipif(importlib.util.find_spec("markdown_it") is None,
+                    reason="markdown-it-py, the CommonMark oracle, is not installed (.github/pr-form-requirements.txt pins it)")
+def test_every_code_span_the_rule_reads_is_commonmarks_in_a_field_it_does_not_refuse():
+    """By a generator over short texts of backtick strings, spaces, line breaks, backslashes, angle brackets and letters,
+    three seeds: in every text without a form of `_rr._zweideutig` the rule reads the code spans that markdown-it reads with
+    the CommonMark preset, their content normalized as CommonMark section 6.1 does (a line break as a space, one space
+    stripped from both ends). A line break is followed by a letter, so no line starts a block. The oracle is markdown-it, not
+    the expression of the rule."""
+    from markdown_it import MarkdownIt
+    md = MarkdownIt("commonmark")
+    teile = ("`", "``", "```", " ", "\n", "a", "\\", "<", ">", "<a>", "x`y", "src/p.py")
+    verglichen = abgelehnt = 0
+    for seed in (20261206, 7, 712):
+        rng = random.Random(seed)
+        for _ in range(3000):
+            text = "w" + "".join(rng.choice(teile) for _ in range(rng.randint(1, 10))).replace("\n", "\nw")
+            if _rr._zweideutig(text):
+                abgelehnt += 1
+                continue
+            assert _rule_spans(text) == _commonmark_spans(md, text), repr(text)
+            verglichen += 1
+    assert verglichen > 3000 and abgelehnt > 500, (verglichen, abgelehnt)
 
 
 def test_control_a_copied_changelog_entry_keeps_its_own_wording():

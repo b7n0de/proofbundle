@@ -541,6 +541,12 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
             isinstance(x, dict) and _text(x, "text") and str(x.get("url", "")).startswith("https://")
             for x in links):
         befunde.append("weitere_links lists objects with a text and an https url")
+    # A CODE SPAN CAN BE READ ONE WAY ONLY (twelfth delta reading, L6E12-04): a text where CommonMark may read a code span
+    # otherwise than `_CODE` could hide a link from the binding and the check, so it is refused, every form of it named.
+    for t in _seitentexte(daten):
+        for form in _zweideutig(str(t)):
+            befunde.append(f"a text of the page writes {form[:60]!r}, where CommonMark may read a code span otherwise "
+                           f"than this renderer, so a link beside it could stay unbound; reword it")
     # A LINK WITHOUT A TARGET POINTS NOWHERE, in every form (6.3.1, RR1).
     for t in _seitentexte(daten):
         for _s, _e, ziel in _link_ziele(str(t)):
@@ -568,18 +574,42 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #: at the release page itself and a missing file passed the check. `_link_ziele` finds the target of each
 #: form and the span it is written in; `_binde` and `verlinkte_ziele` both read it, so what is bound is
 #: what is checked. A target that is a URL, a mail address or an anchor of the page is not a path.
+#:
+#: A CODE SPAN AS COMMONMARK READS IT, ON EVERY TEXT `pruefe` PASSES (twelfth delta reading of deep gate E for 7.0.0, findings
+#: L6E12-04 and L6E12-01). `_CODE` reads a code span as CommonMark 0.31.2 section 6.1 does: a backtick string that no backtick
+#: precedes or follows opens it, the next such string of the same length closes it, line breaks included. Until this reading
+#: it had no look-behind before the opener, so the second backtick of an unmatched `` opened a span, and it knew no escape:
+#: a link after such a string was blanked as code, left unbound and unchecked, while CommonMark renders it as a link.
+#: CommonMark also reads an escaped backtick, an HTML tag and an autolink before a code span, and ends a paragraph at a blank
+#: line; a pattern cannot follow all of that, so `_zweideutig` names the three forms where it may read otherwise, and
+#: `pruefe` refuses a page text that holds one: a backslash right before a backtick, a backtick between a < and the next >,
+#: and a code span over a blank line. tests/test_the_release_source_names_code_by_its_function.py reads code spans with this
+#: same `_CODE` and refuses the same forms, so the page and its source are read one way.
 _NICHT_IM_BAUM = re.compile(r"https?://|mailto:|#")
 _REFERENZ_DEFINITION = re.compile(r"^ {0,3}\[(?:[^\]\\\n]|\\.)+\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]*)>|(\S+))", re.M)
 _HTML_TAG = re.compile(r"<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>")
 _HTML_ZIEL = re.compile(r"""\s(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", re.I)
-_CODE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+_CODE = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.S)
+#: The forms where CommonMark may read a code span otherwise than `_CODE` (see above): an escape, a backtick inside what
+#: CommonMark may read as an HTML tag or an autolink, and, in `_zweideutig`, a code span over a blank line.
+_ZWEIDEUTIG = re.compile(r"\\`|<[^<>]*`[^<>]*>")
+_LEERZEILE = re.compile(r"\n[ \t]*\n")
+
+
+def _zweideutig(text: str) -> List[str]:
+    """Each form in `text` where CommonMark may read a code span otherwise than `_CODE`, as written: a backslash right
+    before a backtick, a backtick between a < and the next >, and a code span over a blank line."""
+    funde = [m.group(0) for m in _ZWEIDEUTIG.finditer(text)]
+    funde += [m.group(0) for m in _CODE.finditer(text) if _LEERZEILE.search(m.group(0))]
+    return funde
 
 
 def _link_ziele(text: str) -> List[tuple]:
     """(start, end, target) of every link target in `text`, in text order: an inline link or image,
     `[t](target)` or `[t](target "title")`, the target bare or in angle brackets; a reference definition
     `[label]: target`, bare or in angle brackets; an HTML `href` or `src`, quoted or not. A link inside a
-    code span is code, not a link. An empty target is returned with an empty span, so it can be named."""
+    code span is code, not a link, a code span as `_CODE` reads it, which is CommonMark's on every text without a form of
+    `_zweideutig` (`pruefe` refuses the others). An empty target is returned with an empty span, so it can be named."""
     roh = _CODE.sub(lambda m: " " * len(m.group(0)), text)
     ziele: List[tuple] = []
     i = roh.find("](")
