@@ -55,11 +55,16 @@ class _BoundedRepr(_reprlib.Repr):
     one. Any other object, an object of a dataclass of this package among them, is written by its own
     ``repr()`` cut to 256 characters, and an int it holds as that ``repr()`` writes it (eleventh delta
     reading of deep gate E for 7.0.0, findings L6E11-01, L6E11-02, C700ED11-L1-01 and -02). An int within that budget
-    that the interpreter cannot write in decimal under a lowered limit is not described here: the walk
-    raises, and :func:`render_safe` names the value it was passed by its type, the outermost container when
-    the int is held in one and the walk reaches it, at most 8 items of a container and 4 levels deep; an int
-    beyond those bounds is left out unshown, nothing raises, and the container is shown with its other items
-    (seventh delta reading of deep gate E for 7.0.0, finding L6E7-01; eighth, L6E8-03; ninth, L6E9-01).
+    that the interpreter cannot write in decimal under a lowered limit is not described here, and neither is a
+    value whose own ``repr()`` raises, such an object holding such an int among them: the walk raises, and
+    :func:`render_safe` names the value it was passed by its type, the outermost container when the value is
+    held in one and the walk reaches it, at most 8 items of a container and 4 levels deep; a value beyond those
+    bounds is left out unshown, nothing raises, and the container is shown with its other items (seventh delta
+    reading of deep gate E for 7.0.0, finding L6E7-01; eighth, L6E8-03; ninth, L6E9-01). ``reprlib`` writes such
+    an object as ``<X instance at 0x...>``, the address of the object in memory, and raises nothing; the walk
+    writes every object itself (``repr_instance`` below) and adds no address of its own, while an object whose
+    own ``repr()`` writes one, such as ``object()`` or a ``memoryview``, keeps it (twelfth delta reading,
+    findings L6E12-02, C700ED12-L1-01 and C700ED12-L2-02).
     """
 
     def __init__(self, budget: "VerificationBudget | None"):
@@ -87,7 +92,10 @@ class _BoundedRepr(_reprlib.Repr):
         methode = next((m for t, m in _WALK if t is typ), None)   # by identity: no type is hashed
         if methode is None:
             return self.repr_instance(x, level)
-        return getattr(self, methode)(x, level)
+        # The method itself, not its name: a getattr with a computed name is a dynamic access the core-layer gate counts
+        # (scripts/core_layer_exceptions.json holds 2 for this module; this line made it 3 at c7c726ca, full suite of the
+        # twelfth delta reading).
+        return methode(self, x, level)
 
     # A view of a dict is walked as the list or the dict it shows, within the same bounds.
     def _repr_mappingproxy(self, x, level):
@@ -105,13 +113,26 @@ class _BoundedRepr(_reprlib.Repr):
     def repr_int(self, x, level):  # noqa: D401 - reprlib protocol name
         if not int_magnitude_ok(x, self._budget):
             return f"<int, {x.bit_length()} bits>"
-        # Written here and not by reprlib: from Python 3.13 on its repr_int names an int it cannot write in decimal
-        # (CPython issue 135487) instead of raising, so the walk raised on 3.10 to 3.12 and not on 3.13 and 3.14. int's own
-        # repr raises for such an int on every version, as the sentences above say (eleventh delta reading).
+        # Written here and not by reprlib: from CPython 3.13.6 on its repr_int names an int it cannot write in decimal
+        # (CPython issue 135487) instead of raising, read from Lib/reprlib.py at the tags v3.13.0, v3.13.5 and v3.13.6, so
+        # the walk raised before 3.13.6 and not from it on. int's own repr raises for such an int on every version, as the
+        # sentences above say (eleventh delta reading; twelfth, finding C700ED12-L1-02: this said from Python 3.13 on).
         s = int.__repr__(x)
         if len(s) > self.maxlong:
             i = max(0, (self.maxlong - 3) // 2)
             j = max(0, self.maxlong - 3 - i)
+            s = s[:i] + "..." + s[len(s) - j:]
+        return s
+
+    def repr_instance(self, x, level):  # noqa: D401 - reprlib protocol name
+        # reprlib's own catches every exception of repr() and writes '<X instance at 0x...>', the address of the object:
+        # an object whose repr() raised, an int it held that the interpreter cannot write among them, did not make the
+        # walk raise, where the sentences above say it does (twelfth delta reading, findings L6E12-02, C700ED12-L1-01 and
+        # C700ED12-L2-02). Here repr() raises as it does, and render_safe names the value it was passed.
+        s = repr(x)
+        if len(s) > self.maxother:
+            i = max(0, (self.maxother - 3) // 2)
+            j = max(0, self.maxother - 3 - i)
             s = s[:i] + "..." + s[len(s) - j:]
         return s
 
@@ -121,12 +142,13 @@ class _BoundedRepr(_reprlib.Repr):
 
 #: The method of the walk for each type it reads, by the type itself and not its name: every method of
 #: ``reprlib.Repr`` for a container or a text, and one for each view of a dict (``_BoundedRepr.repr1``). Pairs, compared
-#: by identity, so the walk hashes no type.
-_WALK: "tuple[tuple[type, str], ...]" = (
-    (dict, "repr_dict"), (list, "repr_list"), (tuple, "repr_tuple"), (set, "repr_set"), (frozenset, "repr_frozenset"),
-    (_deque, "repr_deque"), (_array.array, "repr_array"), (str, "repr_str"),
-    (_types.MappingProxyType, "_repr_mappingproxy"), (type({}.keys()), "_repr_dict_keys"),
-    (type({}.values()), "_repr_dict_values"), (type({}.items()), "_repr_dict_items"),
+#: by identity, so the walk hashes no type; each holds the method itself, so the walk calls it without a getattr.
+_WALK: "tuple[tuple[type, object], ...]" = (
+    (dict, _BoundedRepr.repr_dict), (list, _BoundedRepr.repr_list), (tuple, _BoundedRepr.repr_tuple),
+    (set, _BoundedRepr.repr_set), (frozenset, _BoundedRepr.repr_frozenset), (_deque, _BoundedRepr.repr_deque),
+    (_array.array, _BoundedRepr.repr_array), (str, _BoundedRepr.repr_str),
+    (_types.MappingProxyType, _BoundedRepr._repr_mappingproxy), (type({}.keys()), _BoundedRepr._repr_dict_keys),
+    (type({}.values()), _BoundedRepr._repr_dict_values), (type({}.items()), _BoundedRepr._repr_dict_items),
 )
 
 # Hard ceiling on one rendered value, applied AFTER the bounded walk: no combination of the per-type
@@ -157,12 +179,13 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     Beyond the magnitude budget (``int_bits``, 8192 bits by default) the value is described rather than
     printed: ``<int, 16610 bits>``. That is honest (it names what it is and how big) and it is exactly
     what a reader needs — nobody diagnoses anything from 5000 decimal digits. An int within that budget
-    that a lowered interpreter limit does not let ``str()`` write is not written either: the value passed
-    is named by its type, the int itself when it is passed on its own (``<unrenderable int>``), and the
+    that a lowered interpreter limit does not let ``str()`` write is not written either, nor a value whose own
+    ``repr()`` raises (an object holding such an int among them): the value passed
+    is named by its type, the value itself when it is passed on its own (``<unrenderable int>``), and the
     outermost container when it is held in one and the bounded walk reaches it, at most 8 items of a container
-    and 4 levels deep (``<unrenderable list>``), whose other items are then not shown; an int beyond those
+    and 4 levels deep (``<unrenderable list>``), whose other items are then not shown; a value beyond those
     bounds is left out unshown and the container is shown with its other items, as the contract below allows
-    (findings L6E7-01, L6E8-03 and L6E9-01).
+    (findings L6E7-01, L6E8-03 and L6E9-01; twelfth delta reading, L6E12-02, C700ED12-L1-01 and C700ED12-L2-02).
 
     THE THIRD HALF, deep gate 2026-09-05 (L2-BDOS-RENDER-NEIGHBOURS-01, L3-600-01, L3-600-03): the
     rejection text of ``verify_bundle``, ``anchors.verify_anchor`` and ``hashalg.verify_dual_hash``
