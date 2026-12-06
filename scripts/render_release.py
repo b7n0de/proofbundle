@@ -614,23 +614,31 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #: - The pieces of a line: a code span of one backtick on each side, with no backtick and no line ending inside; a link
 #:   `[text](target)` whose text holds no bracket, parenthesis, backtick, angle bracket, backslash, pipe or line break and
 #:   whose target is printable ASCII without the space and without any of ()<>[]`'"\|&; a pair of brackets around the same
-#:   kind of text that no (, [ or : follows; a < that no letter, slash, ! or ? follows; a backslash right before * or _; and
-#:   any one character
-#:   other than a backtick, a bracket, a <, a backslash, a pipe or a line ending.
+#:   kind of text that no (, [ or : follows; a < that no character follows with which an autolink, an email autolink or raw
+#:   HTML may begin (_TEIL_NACH_KLEINER: a letter, a digit or one of .!#$%&'*+/=?^_`{|}~-); a backslash right before * or _;
+#:   and any one character other than a backtick, a bracket, a <, a backslash, a pipe or a line ending.
+#: - Outside a code span and the target of a link, a line holds no start of an autolink that GitHub's Markdown reads without
+#:   angle brackets (_NACKTER_AUTOLINK: http://, https://, ftp://, www., mailto: or xmpp:, in any case).
 #: - A text of paragraphs (`absaetze`) is such lines, one paragraph each, separated by exactly one blank line. The text of a
 #:   highlight and an entry line (`einzeilig`) are one such line. Each line starts with a letter, (, [, a backtick, or ** that
 #:   no third * follows.
 #: - The kern of a highlight and the text of a further link (`klartext`) hold no backtick, bracket, angle bracket,
-#:   backslash, pipe, * or line ending.
+#:   backslash, pipe, * or line ending, and no start of such an autolink.
 #: - The url of a further link (`url`) is https:// and then a run of the characters a target may hold.
 #: So the page holds no link title, no target in angle brackets, no reference definition and no raw HTML. RR1 of 6.3.1 bound
 #: and checked each of them; now each is refused, which keeps its promise that no link of the page stays unbound or
 #: unchecked. `_seitenfelder` names every field the two-level page renders and the kind it is held to. The release source of
 #: 7.0.0 lies in the part. tests/test_the_page_part_is_written_positively_c700ed14.py measures the reading of the part with
 #: markdown-it, with the CommonMark preset and with the tables of GitHub's Markdown, over a generator of hostile pieces, alone
-#: and as a highlight of the page. It also sets every string of the source to every form and requires that the page refuses
-#: it or does not render it. That is the measure of the promise; it promises nothing about a text the generator does not
-#: write.
+#: and as a highlight of the page, and with its linkify reading of bare links where linkify-it-py is installed. It also sets
+#: every string of the source to every form and requires that the page refuses it or does not render it. That is the measure
+#: of the promise; it promises nothing about a text the generator does not write, and GitHub's own renderer is not run.
+#:
+#: TWO READERS THE PART WAS NOT CLOSED AGAINST (fifteenth delta reading, findings L6E15-01 and -02). A < before a digit lay in
+#: the part, and `<1`a@b.co>` is an email autolink of CommonMark whose backtick paired with a later one, so a link after it
+#: was read as code by the rule and rendered unbound; the thirteenth reading's `_zweideutig` had refused that text. And a bare
+#: URL lay in the part, which GitHub's Markdown reads as a link up to the next white space, a backtick included. Both pieces
+#: are now written as what may follow a < and what a line may hold, and the generator writes each start of an autolink.
 _NICHT_IM_BAUM = re.compile(r"https?://|mailto:|#")
 _REFERENZ_DEFINITION = re.compile(r"^ {0,3}\[(?:[^\]\\\n]|\\.)+\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]*)>|(\S+))", re.M)
 _HTML_TAG = re.compile(r"<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>")
@@ -645,11 +653,26 @@ _LEERZEILE = re.compile(r"\n[ \t]*\n")
 #: thematic break or a setext underline, an HTML block, and a table row of the Markdown GitHub renders the page with.
 _BLOCKBEGINN = re.compile(r"^(?:[ \t]|#{1,6}(?:[ \t]|$)|>|[*+-](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~"
                           r"|(?:[*_-][ \t]*){3,}$|=+[ \t]*$|-+[ \t]*$|<|\|)", re.M)
-#: The start of what CommonMark may read as raw HTML or an autolink (sections 6.5 and 6.6): a < before a letter, a slash, an
-#: exclamation mark or a question mark.
+#: The start of what CommonMark may read as raw HTML or a URI autolink (sections 6.5 and 6.6): a < before a letter, a slash,
+#: an exclamation mark or a question mark. `_zweideutig` reads it. An email autolink may also start with a digit or another
+#: character of its local part (fifteenth delta reading, L6E15-01); the part refuses a < before any of them, see
+#: _TEIL_NACH_KLEINER below.
 _HTML_OEFFNER = re.compile(r"<[A-Za-z/!?]")
+#: What may not follow a < of the part: a character with which CommonMark 0.31.2 may begin a URI autolink (a letter), an
+#: email autolink (a character of its local part, section 6.5: a letter, a digit or one of .!#$%&'*+/=?^_`{|}~-), raw HTML or
+#: a comment, declaration or processing instruction (a letter, /, ! or ?). Written as the whole set, so a < passes only
+#: before a character that can begin none of them, such as a space (fifteenth delta reading, L6E15-01: the part let a < pass
+#: before a digit, and `<1`a@b.co>` is an email autolink whose backtick paired with a later one).
+_TEIL_NACH_KLEINER = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]"
+#: The starts of an autolink that GitHub's Markdown reads without angle brackets (GFM 0.29-gfm section 6.9, autolinks
+#: extension, and the protocols mailto: and xmpp: of it): such a link runs to the next white space or <, a backtick
+#: included, so a code span or a link after it is read otherwise (fifteenth delta reading, L6E15-02). In any case, as GitHub
+#: compares the scheme without case. Refused in the plain text of a line of the part, outside a code span and outside the
+#: target of a link.
+_NACKTER_AUTOLINK = re.compile(r"(?:https?|ftp)://|www\.|mailto:|xmpp:", re.IGNORECASE)
 #: The pieces of a line of the part (see THE PART IS WRITTEN AS WHAT IT HOLDS above), in this order: a code span, a link, a
-#: pair of brackets that no (, [ or : follows, a < that opens no tag, an escaped * or _, and any other single character.
+#: pair of brackets that no (, [ or : follows, a < before which no autolink or tag may begin, an escaped * or _, and any
+#: other single character.
 #: A link target and the rest of a url are printable ASCII without the space and without any of ()<>[]`'"\|&: no character
 #: whose kind depends on the Unicode database of the interpreter, so the rule ends a target where CommonMark does
 #: (fourteenth delta reading, C700ED14-L3-02: a target ended at any character str.isspace() reads, U+00A0 among them).
@@ -657,7 +680,7 @@ _TEIL_ZIELZEICHEN = r"[!#$%*-;=?@A-Z^_a-z{}~]"
 _TEIL_STUECK = re.compile(r"`[^`\r\n]+`"
                           r"|\[[^\[\]()`<>\\|\r\n]+\]\(" + _TEIL_ZIELZEICHEN + r"+\)"
                           r"|\[[^\[\]()`<>\\|\r\n]*\](?![(\[:])"
-                          r"|<(?![A-Za-z/!?])"
+                          r"|<(?!" + _TEIL_NACH_KLEINER + r")"
                           r"|\\[*_]"
                           r"|[^`\[\]<\\|\r\n]")
 #: How a line of the part starts: a letter, (, [, a backtick, or ** that no third * follows.
@@ -675,7 +698,10 @@ def _zweideutig(text: str) -> List[str]:
     backtick after the start of raw HTML or an autolink outside a code span, a backtick in the destination or title of a link
     or of a reference definition, a label of a reference definition over a line break whose second line holds no [ before
     its ]:, and a code span over a blank line. These are not all the forms outside the part (fourteenth delta reading,
-    L6E14-05 to -07); the page is held to the part by `_ausserhalb_des_teils`, which refuses each of them as well."""
+    L6E14-05 to -07). The page is held to the part by `_ausserhalb_des_teils`, not by this list. Until the fifteenth delta
+    reading this docstring said the part refuses each of these forms as well; it let a backtick between a < and the next >
+    pass where the < began an email autolink (L6E15-01). The part now refuses every < before which an autolink or a tag may
+    begin; a backtick between a < before a space and the next > lies in it, where neither can begin."""
     funde = ["a carriage return"] if "\r" in text else []
     zeilen = text.split("\n")
     funde += [zeilen[text.count("\n", 0, m.start())][:60] for m in _BLOCKBEGINN.finditer(text)]
@@ -704,6 +730,26 @@ def _rest_der_zeile(zeile: str) -> str | None:
     return None
 
 
+def _klartext_der_zeile(zeile: str) -> str:
+    """The text of a line of the part that GitHub's Markdown reads as text, piece by piece: a code span and the target of a
+    link are left out, each replaced by a line feed, so no word of the text joins across them; the text of a link and every
+    other piece are kept. Read from the left, up to the first place no piece starts at."""
+    teile, i = [], 0
+    while i < len(zeile):
+        m = _TEIL_STUECK.match(zeile, i)
+        if m is None:
+            break
+        stueck = m.group(0)
+        if stueck.startswith("`"):
+            teile.append("\n")
+        elif stueck.startswith("[") and stueck.endswith(")") and "](" in stueck:
+            teile.append(stueck[:stueck.index("](") + 1] + "\n")
+        else:
+            teile.append(stueck)
+        i = m.end()
+    return "".join(teile)
+
+
 def _ausserhalb_des_teils(text: str, art: str) -> List[str]:
     """What in `text`, read as the kind `art` (one of TEXTARTEN), lies outside the part of CommonMark the page is held to
     (see THE PART IS WRITTEN AS WHAT IT HOLDS above): each line that does not start as a line of the part, or the rest of
@@ -712,7 +758,7 @@ def _ausserhalb_des_teils(text: str, art: str) -> List[str]:
     if art not in TEXTARTEN:
         raise ValueError(f"no kind of text {art!r}; the kinds are {', '.join(TEXTARTEN)}")
     if art == "klartext":
-        return [] if _TEIL_KLARTEXT.fullmatch(text) else [text[:60]]
+        return [] if _TEIL_KLARTEXT.fullmatch(text) and not _NACKTER_AUTOLINK.search(text) else [text[:60]]
     if art == "url":
         return [] if _TEIL_URL.fullmatch(text) else [text[:60]]
     funde = ["a carriage return"] if "\r" in text else []
@@ -725,6 +771,9 @@ def _ausserhalb_des_teils(text: str, art: str) -> List[str]:
             rest = _rest_der_zeile(zeile)
             if rest is not None:
                 funde.append(rest[:60])
+                continue
+            klar = _klartext_der_zeile(zeile)
+            funde += [klar[m.start():m.start() + 60] for m in _NACKTER_AUTOLINK.finditer(klar)]
     return funde
 
 

@@ -30,9 +30,20 @@ THE MEASURE, three parts.
 And the gate on the measure: each mutant in MUTANTEN widens the rule by one step or drops one field. Each makes part 1 or 2
 fail, so a rule that weak does not pass these cases.
 
+FIFTEENTH DELTA READING, findings L6E15-01 and -02 (P2, each held by three of three jurors). The part let a < pass before a
+digit, and `<1`a@b.co>` is an email autolink of CommonMark 0.31.2 (section 6.5) whose backtick paired with a later one, so
+a link after it rendered unbound; a regression of the fourteenth reading's fix, since `_zweideutig` had refused that text.
+And it let a bare URL pass, which GitHub's Markdown reads as a link up to the next white space (GFM 0.29-gfm section 6.9),
+a backtick included. THE CLASS: *a piece the part takes as plain is plain to every reader the promise names.* It was plain
+to the reading the generator compared with, and to no other: the generator wrote no @ and the oracle read no bare link. So
+the < of the part is written as what may follow it (`_rr._TEIL_NACH_KLEINER`), a line holds no start of a bare autolink
+(`_rr._NACKTER_AUTOLINK`), the generator writes both, and two cases measure them: one by rule over every start and kind,
+one with markdown-it's linkify reading of bare links where linkify-it-py is installed.
+
 LIMITS, said here. The generator writes the pieces below and nothing else; a text it does not write is not measured. The
-oracle is markdown-it, not GitHub's renderer. Of the extensions of GitHub's Markdown, only tables and strikethrough are
-compared; autolinks of bare addresses, footnotes and task lists are not.
+oracle is markdown-it, not GitHub's renderer. Of the extensions of GitHub's Markdown, tables and strikethrough are compared
+everywhere and bare links only where linkify-it-py is installed (the job test of ci.yml installs markdown-it-py alone, so
+that case skips there and the case by rule stands); footnotes and task lists are not compared.
 """
 from __future__ import annotations
 
@@ -72,6 +83,8 @@ FORMEN = {
     "RR1 angle brackets": "See [x](<docs/nope.md>).",
     "RR1 a reference definition": "See [x][r].\n\n[r]: docs/nope.md",
     "RR1 a tag": 'See <a href="docs/nope.md">x</a>.',
+    "L6E15-01 an email autolink with a backtick": "Write to <1`a@b.co> or read [this](docs/nope.md) `.",
+    "L6E15-02 a bare URL with a backtick": "See https://a.co/`b and read [this](docs/nope.md) `.",
 }
 
 #: The forms part 2 writes into every string: the ones above, and the two that closed the link the renderer wraps a further
@@ -180,7 +193,11 @@ def test_the_record_of_this_release_is_held_to_its_form():
 MUTANTEN = {
     "a code span may hold a carriage return, and the text is not read for one": ("_cr", re.compile(
         _rr._TEIL_STUECK.pattern.replace(r"`[^`\r\n]+`", r"`[^`\n]+`", 1))),
-    "a < may open a tag": ("_TEIL_STUECK", re.compile(_rr._TEIL_STUECK.pattern.replace(r"<(?![A-Za-z/!?])", r"<", 1))),
+    "a < may open a tag": ("_TEIL_STUECK", re.compile(_rr._TEIL_STUECK.pattern.replace(
+        r"<(?!" + _rr._TEIL_NACH_KLEINER + r")", r"<", 1))),
+    "a < may stand before a digit, as in the fourteenth reading": ("_TEIL_STUECK", re.compile(_rr._TEIL_STUECK.pattern.replace(
+        r"<(?!" + _rr._TEIL_NACH_KLEINER + r")", r"<(?![A-Za-z/!?])", 1))),
+    "a bare autolink is not refused": ("_NACKTER_AUTOLINK", re.compile(r"(?!x)x")),
     "a link target may hold angle brackets and quotes": ("_TEIL_STUECK", re.compile(_rr._TEIL_STUECK.pattern.replace(
         _rr._TEIL_ZIELZEICHEN + r"+\)", r"[^\s()\[\]`\\|&]+\)", 1))),
     "a paragraph may hold a line break": ("_TEIL_ANFANG", None),
@@ -233,7 +250,10 @@ def test_RED_each_mutant_of_the_rule_fails_a_measure(name, monkeypatch):
 TEILE = ("`", "``", " ", "\n", "\n\n", "\r", "\r\n", "\t", "a", "w", "\\", "\\*", "\\[", "\\`", "<", ">", "<a ", "<!--", "<?",
          '"', "'", "(", ")", "[", "]", "](", "]:", "][", "|", "---", "- ", "# ", "> ", "1. ", "    ", "~~~", "```", "!", "&",
          "&#96;", "&lt;", "*", "**", "_", ":", "[^1]", "\u00a0", "http://e.x", "www.e.x", "d/x.md", "](d/x.md)", "[l](d/y.md)",
-         "](<d/z.md>)", " \"t\")", "<d/q.md>", "x | y\n--- | ---\n", "\\)", "\\\"", " ", "　")
+         "](<d/z.md>)", " \"t\")", "<d/q.md>", "x | y\n--- | ---\n", "\\)", "\\\"", " ", "　",
+         # fifteenth delta reading, L6E15-01 and -02: the start of an email autolink after a <, and the starts of a bare link
+         "<1", "<.", "<-", "< ", "a@b.co", "<1`a@b.co>", "https://a.co/", "HTTPS://a.co", "ftp://a.co", "mailto:a@b.co",
+         "xmpp:a@b.co", "WWW.a.co")
 
 
 def _md(tabellen):
@@ -285,9 +305,60 @@ def test_the_rule_reads_the_links_and_spans_of_every_text_of_the_part_as_markdow
             for md in mds:
                 assert _md_pfade(md, seite) == _regel_pfade(seite), (repr(seite), _md_pfade(md, seite), _regel_pfade(seite))
                 assert _md_spannen(md, seite) == _regel_spannen(seite), (repr(seite), _md_spannen(md, seite))
-    assert angenommen > 2000 and abgelehnt > 10000, (angenommen, abgelehnt)
+    # 1000, not 2000 as at the fourteenth reading: the pieces of the fifteenth (each start of an autolink) are refused, so
+    # fewer texts of 20000 lie in the part (1359 to 1425 over the three seeds, measured in the first circle of the fix)
+    assert angenommen > 1000 and abgelehnt > 10000, (angenommen, abgelehnt)
 
 
 def test_an_unknown_kind_of_text_is_refused():
     with pytest.raises(ValueError):
         _rr._ausserhalb_des_teils("w", "zeile")
+
+
+#: The starts of an autolink that GitHub's Markdown reads without angle brackets (GFM 0.29-gfm section 6.9 and its protocols
+#: mailto: and xmpp:), written as an independent list here, not read from the rule.
+GFM_STARTS = ("http://a.co/x", "https://a.co/x", "ftp://a.co/x", "www.a.co", "mailto:a@b.co", "xmpp:a@b.co")
+
+
+@pytest.mark.parametrize("start", GFM_STARTS)
+def test_every_start_of_a_bare_autolink_is_refused_in_every_kind_and_case(start):
+    """L6E15-02 by rule: each start, in its case, in capitals and in a mixed case, in a text of paragraphs, a line and plain
+    text, is refused; written in a code span or as the target of a link it lies in the part."""
+    for wort in (start, start.upper(), start[:1].upper() + start[1:]):
+        for art in ("absaetze", "einzeilig", "klartext"):
+            assert _rr._ausserhalb_des_teils(f"See {wort} here", art), (wort, art)
+        assert _rr._ausserhalb_des_teils(f"See `{wort}` here", "einzeilig") == [], wort
+    assert _rr._ausserhalb_des_teils("See [the page](https://a.co/x) here", "einzeilig") == []
+
+
+def test_a_less_than_sign_lies_in_the_part_only_before_a_character_no_autolink_or_tag_begins_with():
+    """L6E15-01 by rule, against the set of CommonMark 0.31.2 written out here: every printable ASCII character after a <
+    that may begin an autolink, an email autolink or raw HTML refuses the line, every other one leaves it in the part."""
+    beginnt = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!#$%&'*+/=?^_`{|}~-")
+    for c in map(chr, range(0x20, 0x7F)):
+        if c in "`[]\\|<":
+            continue
+        abgelehnt = bool(_rr._ausserhalb_des_teils(f"a <{c} b", "einzeilig"))
+        assert abgelehnt is (c in beginnt), (c, abgelehnt)
+
+
+@pytest.mark.skipif(importlib.util.find_spec("linkify_it") is None or not ORAKEL,
+                    reason="linkify-it-py is not installed; the job test of ci.yml installs markdown-it-py alone (see LIMITS)")
+@pytest.mark.parametrize("seed", (15, 700, 20261206))
+def test_the_rule_reads_every_text_of_the_part_as_markdown_it_reads_it_with_bare_links(seed):
+    """L6E15-02 with an oracle: markdown-it with linkify, as GitHub reads bare links (no domain without a scheme or www.,
+    which GitHub does not link), agrees with the rule on the paths and the code spans of every text the part takes."""
+    from markdown_it import MarkdownIt
+    md = MarkdownIt("commonmark", {"linkify": True}).enable(["linkify", "table", "strikethrough"])
+    md.linkify.set({"fuzzy_link": False})
+    rng = random.Random(seed)
+    angenommen = 0
+    for _ in range(20000):
+        text = "w" + "".join(rng.choice(TEILE) for _ in range(rng.randint(1, 14)))
+        if _rr._ausserhalb_des_teils(text, "absaetze"):
+            continue
+        angenommen += 1
+        for seite in (text, "- **k** " + text):
+            assert _md_pfade(md, seite) == _regel_pfade(seite), (repr(seite), _md_pfade(md, seite), _regel_pfade(seite))
+            assert _md_spannen(md, seite) == _regel_spannen(seite), (repr(seite), _md_spannen(md, seite))
+    assert angenommen > 1000, angenommen
