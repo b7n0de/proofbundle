@@ -28,7 +28,10 @@ a ``verify_*`` call is willing to walk before refusing.
 """
 from __future__ import annotations
 
+import array as _array
 import reprlib as _reprlib
+import types as _types
+from collections import deque as _deque
 from dataclasses import dataclass
 
 from .errors import ProofBundleError
@@ -43,9 +46,15 @@ class _BoundedRepr(_reprlib.Repr):
 
     ``reprlib`` bounds DEPTH and WIDTH (a self-referential or 10,000-element container renders as a
     short elided form), but its ``repr_int`` still calls ``repr()`` on the integer and would trip the
-    CVE-2020-10735 int->str cap from INSIDE the bounded walk. The magnitude rule is applied here, at
-    the one place every integer passes, so an int past the magnitude budget (``int_bits``) nested three
-    levels deep is described as ``<int, N bits>``, exactly like a top-level one. An int within that budget
+    CVE-2020-10735 int->str cap from INSIDE the bounded walk. The walk picks its method by the exact type
+    of a value, not by the name of the type as ``reprlib`` does, and every int it reaches goes through
+    ``repr_int``, a subclass of int in the copy of the reading at the call included: a dict, list, tuple,
+    set, frozenset, deque, array and a view of a dict (``keys()``, ``values()``, ``items()``, a
+    ``types.MappingProxyType``) are walked within the bounds below, so an int past the magnitude budget
+    (``int_bits``) nested three levels deep is described as ``<int, N bits>``, exactly like a top-level
+    one. Any other object, an object of a dataclass of this package among them, is written by its own
+    ``repr()`` cut to 256 characters, and an int it holds as that ``repr()`` writes it (eleventh delta
+    reading of deep gate E for 7.0.0, findings L6E11-01, L6E11-02, C700ED11-L1-01 and -02). An int within that budget
     that the interpreter cannot write in decimal under a lowered limit is not described here: the walk
     raises, and :func:`render_safe` names the value it was passed by its type, the outermost container when
     the int is held in one and the walk reaches it, at most 8 items of a container and 4 levels deep; an int
@@ -65,14 +74,60 @@ class _BoundedRepr(_reprlib.Repr):
         self.maxlong = 64
         self.maxother = 256
 
+    def repr1(self, x, level):
+        # reprlib picks the method by the NAME of the type: a view of a dict and a MappingProxyType, which the reading at
+        # the call hands on as such (`canonical._lies`), had none and went to repr_instance, 20 of 20 items and an int past
+        # int_bits as its digits; a subclass of int in the copy carries the name of the caller's type and missed repr_int,
+        # and one named after a container of reprlib was walked as that container (eleventh delta reading, L6E11-01).
+        if isinstance(x, bool):
+            return repr(x)
+        if isinstance(x, int):
+            return self.repr_int(x, level)
+        typ = type(x)
+        methode = next((m for t, m in _WALK if t is typ), None)   # by identity: no type is hashed
+        if methode is None:
+            return self.repr_instance(x, level)
+        return getattr(self, methode)(x, level)
+
+    # A view of a dict is walked as the list or the dict it shows, within the same bounds.
+    def _repr_mappingproxy(self, x, level):
+        return "mappingproxy(" + self.repr_dict(dict(x), level) + ")"
+
+    def _repr_dict_keys(self, x, level):
+        return "dict_keys(" + self.repr_list(list(x), level) + ")"
+
+    def _repr_dict_values(self, x, level):
+        return "dict_values(" + self.repr_list(list(x), level) + ")"
+
+    def _repr_dict_items(self, x, level):
+        return "dict_items(" + self.repr_list(list(x), level) + ")"
+
     def repr_int(self, x, level):  # noqa: D401 - reprlib protocol name
-        if int_magnitude_ok(x, self._budget):
-            return _reprlib.Repr.repr_int(self, x, level)
-        return f"<int, {x.bit_length()} bits>"
+        if not int_magnitude_ok(x, self._budget):
+            return f"<int, {x.bit_length()} bits>"
+        # Written here and not by reprlib: from Python 3.13 on its repr_int names an int it cannot write in decimal
+        # (CPython issue 135487) instead of raising, so the walk raised on 3.10 to 3.12 and not on 3.13 and 3.14. int's own
+        # repr raises for such an int on every version, as the sentences above say (eleventh delta reading).
+        s = int.__repr__(x)
+        if len(s) > self.maxlong:
+            i = max(0, (self.maxlong - 3) // 2)
+            j = max(0, self.maxlong - 3 - i)
+            s = s[:i] + "..." + s[len(s) - j:]
+        return s
 
     def repr_bool(self, x, level):  # a bool is an int subclass; keep it literal
         return repr(x)
 
+
+#: The method of the walk for each type it reads, by the type itself and not its name: every method of
+#: ``reprlib.Repr`` for a container or a text, and one for each view of a dict (``_BoundedRepr.repr1``). Pairs, compared
+#: by identity, so the walk hashes no type.
+_WALK: "tuple[tuple[type, str], ...]" = (
+    (dict, "repr_dict"), (list, "repr_list"), (tuple, "repr_tuple"), (set, "repr_set"), (frozenset, "repr_frozenset"),
+    (_deque, "repr_deque"), (_array.array, "repr_array"), (str, "repr_str"),
+    (_types.MappingProxyType, "_repr_mappingproxy"), (type({}.keys()), "_repr_dict_keys"),
+    (type({}.values()), "_repr_dict_values"), (type({}.items()), "_repr_dict_items"),
+)
 
 # Hard ceiling on one rendered value, applied AFTER the bounded walk: no combination of the per-type
 # widths above can produce an unbounded explanation.
