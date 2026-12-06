@@ -46,7 +46,9 @@ plain to every reader, was refused, a regression against the head before the fix
 /, ! or ?, or before a run of local part characters that an @ ends; the case by rule holds both sides, Python<->Rust among
 the texts that lie in the part, and markdown-it reads no autolink and no tag at a < the part takes. A bare email address,
 which GitHub's Markdown links like a bare URL, is refused with the other bare links (GFM_STARTS, a form of FORMEN and a
-mutant).
+mutant). Two more readings of the same fix followed: one control here measured nothing, since every local part it tried
+began with a letter; and the rule of bare links read the case fold of re, so a plain text with the Kelvin sign before @.5
+was refused. The control now measures where only the look-ahead decides, and the rule reads ASCII alone (FALTUNG).
 
 LIMITS, said here. The generator writes the pieces below and nothing else; a text it does not write is not measured. The
 oracle is markdown-it, not GitHub's renderer. Of the extensions of GitHub's Markdown, tables and strikethrough are compared
@@ -342,6 +344,25 @@ def test_every_start_of_a_bare_autolink_is_refused_in_every_kind_and_case(start)
             assert _rr._ausserhalb_des_teils(f"See {wort} here", art), (wort, art)
         assert _rr._ausserhalb_des_teils(f"See `{wort}` here", "einzeilig") == [], wort
     assert _rr._ausserhalb_des_teils("See [the page](https://a.co/x) here", "einzeilig") == []
+
+
+#: The letters the case fold of re adds to the ASCII ones for a Unicode pattern, from the documentation of re (as in
+#: tests/test_the_page_rule_names_the_case_fold_of_re_c700e6.py), written as code points: İ, ı, ſ and the Kelvin sign.
+FALTUNG = ("\u0130", "\u0131", "\u017f", "\u212a")
+
+
+def test_a_bare_link_is_read_in_ascii_case_alone():
+    """The fourth reading of the fix of L6E15-02: the rule of bare links read the case fold of re, so a plain text with the
+    Kelvin sign before @.5 was refused, and a scheme spelled with a folded letter would have been. GitHub's Markdown reads
+    the letters of an address and of a scheme as ASCII. Each letter the fold adds, where it stands for a letter of an
+    address or a scheme, leaves the line in the part, and the ASCII forms beside it stay refused."""
+    for ch in FALTUNG:
+        for text in (f"Read {ch}@.5 here", f"Read {ch}@b.co here"):
+            assert _rr._ausserhalb_des_teils(text, "einzeilig") == [], (hex(ord(ch)), text)
+    for text in ("Read http\u017f://a.co here", "Read ma\u0131lto:x here", "Read MA\u0130LTO:x here"):
+        assert _rr._ausserhalb_des_teils(text, "einzeilig") == [], text
+    for text in ("Read k@.5 here", "Read K@b.co here", "Read https://a.co here", "Read MAILTO:x here"):
+        assert _rr._ausserhalb_des_teils(text, "einzeilig"), text
 
 
 #: Written out here from CommonMark 0.31.2, not read from the rule: what may begin a URI autolink or raw HTML after a <
