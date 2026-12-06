@@ -103,13 +103,21 @@ BEISPIEL = re.compile(r"['`]([^\x00-\x7f])['`]")
 #: with the examples in it ("²"), and read no code point written as U+00A0 or \u0663 and no name of a space ("a no-break
 #: space", NBSP). A list of the forms of an example is one form short each time. So a sentence also ties a class to a set
 #: beyond ASCII when it holds an example of the set that class reads: a character outside ASCII in quotation marks or
-#: backticks (at most 12 characters between them) or right after "such as", "e.g.", "for example" or "like"; a code point
+#: backticks (at most 12 characters between them) or within the four words after "such as", "e.g.", "for example" or
+#: "like" (fifteenth delta reading: "such as the digit" kept the example out of a guard that read the word right after); a code point
 #: (U+XXXX, \uXXXX, \UXXXXXXXX, or \xNN from 0x80 on); and, for `\s` and `isspace`, the name of a space. An example counts
 #: for the class whose set holds it, by its category in the Unicode database of the interpreter running the guard: a number
 #: (N) for `\d`, `isdigit` and their kin, a separator (Z) for `\s` and `isspace`, a letter or a number for `\w`, `isalnum`
 #: and `isalpha`, a letter, number, punctuation, symbol or separator for `isprintable`; a code point that database leaves
 #: unassigned counts for each. A character outside ASCII in the running text, unquoted, is no example (a dash in a German
 #: comment, the box-drawing line of a heading), and text in quotation marks still names no class.
+#:
+#: FIFTEENTH DELTA READING (finding L6E15-05): the name of a space was a hand list, and five names that `\s` reads passed the
+#: guard (OGHAM SPACE MARK, EN QUAD, EM QUAD, PUNCTUATION SPACE, MEDIUM MATHEMATICAL SPACE). A hand list of the names of a set
+#: is one name short as a list of forms is. So the names are read from the Unicode database of the interpreter running the
+#: guard: every name `unicodedata.name` gives a character outside ASCII that `\s` or `isspace` reads, in any case and with
+#: an s for the plural, and beside them the short forms and wordings no database names (NBSP, NNBSP, ZWSP, a non-breaking,
+#: narrow or zero-width space).
 KLASSEN_MENGE = (
     (re.compile(r"\\d|(?-i:\b(?:isdigit|isdecimal|isnumeric)\b)|decimal digits?|\bUnicode (?:decimal )?digits?", re.I), "N"),
     (re.compile(r"\\s|(?-i:(?<!unicode\.)\bisspace\b)", re.I), "Z"),
@@ -117,15 +125,19 @@ KLASSEN_MENGE = (
     (re.compile(r"(?-i:\bisprintable\b)", re.I), "LNPSZ"),
 )
 CODEPUNKT = re.compile(r"\bU\+([0-9A-Fa-f]{4,6})\b|\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})|\\x([89A-Fa-f][0-9A-Fa-f])")
-LEERNAME = re.compile(r"\b(?:no-break|non-breaking|narrow(?: no-break)?|thin|hair|figure|ideographic|em|en|zero[- ]width)\s+spaces?\b"
-                      r"|\bNBSP\b|\bNNBSP\b|\bZWSP\b|\bline separator\b|\bparagraph separator\b", re.I)
+LEERZEICHEN_NAMEN = sorted({unicodedata.name(chr(c)) for c in range(0x80, sys.maxunicode + 1)
+                            if not 0xD800 <= c <= 0xDFFF and (re.fullmatch(r"\s", chr(c)) or chr(c).isspace())
+                            and unicodedata.name(chr(c), None)}, key=len, reverse=True)
+LEERNAME = re.compile(r"\b(?:" + "|".join(re.escape(n).replace(r"\ ", r"\s+") for n in LEERZEICHEN_NAMEN) + r")s?\b"
+                      r"|\b(?:no-break|non-breaking|narrow(?: no-break)?|thin|hair|figure|ideographic|em|en|zero[- ]width)\s+spaces?\b"
+                      r"|\bNBSP\b|\bNNBSP\b|\bZWSP\b", re.I)
 ANGEFUEHRT = re.compile(r"['\"`\u201c\u2018]([^'\"`\u201d\u2019\n]{1,12})['\"`\u201d\u2019]")
-SOLCHE = re.compile(r"\b(?:such as|e\.g\.|for example|like)\s+(\S+(?:\s+(?:or|and)\s+\S+)*)")
+SOLCHE = re.compile(r"\b(?:such as|e\.g\.|for example|like)\s+((?:\S+\s+){0,3}\S+(?:\s+(?:or|and)\s+\S+)*)")
 
 
 def _beispiele(satz):
     """The examples of a sentence (see FOURTEENTH DELTA READING above): each character outside ASCII in quotation marks or
-    backticks or after such as, e.g., for example or like, and each code point written as one."""
+    backticks or within the four words after such as, e.g., for example or like, and each code point written as one."""
     zeichen = [c for m in ANGEFUEHRT.finditer(satz) for c in m.group(1) if ord(c) > 0x7F]
     zeichen += [c for m in SOLCHE.finditer(satz) for c in m.group(1) if ord(c) > 0x7F]
     for m in CODEPUNKT.finditer(satz):
@@ -317,3 +329,29 @@ def test_control_the_shape_comment_of_b34a9294_named_no_set():
            "#: capitals, then one or more digits, then one letter at most (S120, L4, R6b, ES256, OP17), in this order: a word\n")
     assert "0 to 9" not in alt and "decimal digits of any script" not in alt
     assert _rr.interne_marken("finding S\u0661\u0662\u0660") and not _rr.interne_marken("finding AB-\u0661\u0662")
+
+
+def test_RED_every_name_of_a_space_that_s_reads_ties_the_class_to_its_set():
+    """L6E15-05: for every character outside ASCII that `\\s` reads and the Unicode database of this interpreter names, a
+    sentence that ties `\\s` to it by that name is read as naming a set. The oracle is unicodedata and re asked for one
+    character at a time, not LEERNAME."""
+    namen = [(hex(c), unicodedata.name(chr(c))) for c in range(0x80, sys.maxunicode + 1)
+             if not 0xD800 <= c <= 0xDFFF and re.fullmatch(r"\s", chr(c)) and unicodedata.name(chr(c), None)]
+    assert len(namen) >= 18, namen
+    fehlt = [(c, n) for c, n in namen if not _nennt_eine_menge(f"`\\s` in Python also matches the {n.lower()}, so the title passed.")]
+    assert fehlt == [], fehlt
+
+
+def test_control_the_hand_list_of_8794793a_misses_five_names():
+    alt = re.compile(r"\b(?:no-break|non-breaking|narrow(?: no-break)?|thin|hair|figure|ideographic|em|en|zero[- ]width)\s+spaces?\b"
+                     r"|\bNBSP\b|\bNNBSP\b|\bZWSP\b|\bline separator\b|\bparagraph separator\b", re.I)
+    fehlt = sorted(n for n in ("OGHAM SPACE MARK", "EN QUAD", "EM QUAD", "PUNCTUATION SPACE", "MEDIUM MATHEMATICAL SPACE")
+                   if not alt.search(f"the {n.lower()}"))
+    assert len(fehlt) == 5, fehlt
+    assert all(LEERNAME.search(f"the {n.lower()}") for n in fehlt)
+
+
+def test_an_example_within_four_words_after_such_as_is_read():
+    """The neighbour L6 named beside L6E15-05: an article or a noun between "such as" and the example."""
+    assert _nennt_eine_menge("`isdigit` holds for a digit of another script, such as the digit \u0663, and int() refuses it.")
+    assert not _nennt_eine_menge("`isdigit` holds for such as the ASCII digit 3 only.")
