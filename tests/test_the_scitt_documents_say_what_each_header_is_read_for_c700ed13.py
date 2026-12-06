@@ -12,6 +12,14 @@ Thirteenth delta reading of deep gate E for 7.0.0:
 - C700ED13-L2-03. The row puts the reason of a refused header before the check of a 64-byte signature, and no case measured
   that order, so a mutant that asks the length first stayed green over the six test files of `scitt match`.
 
+Fourteenth delta reading:
+- C700ED14-L2-01 (P3, three of three jurors). The entry of `scitt match` in CHANGELOG.md, and the notes rendered from it,
+  said what both headers are read for and named the three rules alone; the guard read the docstring and the document only.
+  It reads that entry now, and a sentence on what both headers are read for counts as one on the unprotected header.
+- C700ED14-L2-02 (P3). The order guard read where the reasons stand in the source, not the order the rules are asked in: a
+  mutant that asks a label in both headers before crit in the unprotected header, every reason in place, stayed green over
+  every test file of `scitt match`. A case for each pair of rules now breaks both and asks for the reason of the first.
+
 THE CLASS, stated as the violated assumption: *a document that describes what the code reads stays true when the code reads
 more, or in another order.* The guards read the facts from the code: which steps of the expression that decides `refused` take
 the unprotected header, and the order of the reasons in `_header_refusal`. A step added or reordered there fails here until
@@ -32,7 +40,8 @@ from proofbundle.scitt_statement_id import match_statement
 REPO = Path(__file__).resolve().parents[1]
 
 #: The words a sentence names each step by that takes the unprotected header.
-WORTE = {"_header_refusal": ("three rules", "two headers"), "_value_refusal": ("header values",)}
+WORTE = {"_header_refusal": ("three rules", "two headers", "for their keys"),
+         "_value_refusal": ("header values", "for their values")}
 
 #: The rules of `_header_refusal`: the words of its reason, and the words each document names the rule by.
 REGELN = (
@@ -60,9 +69,18 @@ def _schritte_mit_unprotected() -> list:
     raise AssertionError("match_statement assigns no refused")
 
 
+def _eintrag_im_changelog() -> str:
+    """The entry of `scitt match` in CHANGELOG.md (C700ED14-L2-01), one line, the one the notes of the release render."""
+    zeilen = (REPO / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+    treffer = [z for z in zeilen if z.startswith("- **`scitt match` checks a signature only under a protected header")]
+    assert len(treffer) == 1, len(treffer)
+    return _norm(treffer[0])
+
+
 def _dokumente() -> dict:
     return {"docstring": _norm(scitt_statement_id.__doc__ or ""),
-            "docs/SCITT_STATEMENT_MATCH.md": _norm((REPO / "docs" / "SCITT_STATEMENT_MATCH.md").read_text(encoding="utf-8"))}
+            "docs/SCITT_STATEMENT_MATCH.md": _norm((REPO / "docs" / "SCITT_STATEMENT_MATCH.md").read_text(encoding="utf-8")),
+            "CHANGELOG.md, the entry of scitt match": _eintrag_im_changelog()}
 
 
 def test_RED_every_sentence_on_what_the_unprotected_header_is_read_for_names_each_step_that_reads_it():
@@ -71,7 +89,7 @@ def test_RED_every_sentence_on_what_the_unprotected_header_is_read_for_names_eac
     gelesen = 0
     for name, text in _dokumente().items():
         for satz in re.split(r"(?<=\.)\s+(?=[A-Z(])", text):
-            m = re.search(r"(?<!not )\bread for\b", satz) if "unprotected header" in satz else None
+            m = re.search(r"(?<!not )\bread for\b", satz) if re.search(r"unprotected header|\b[Bb]oth headers\b", satz) else None
             if m is None:
                 continue
             gelesen += 1
@@ -79,7 +97,7 @@ def test_RED_every_sentence_on_what_the_unprotected_header_is_read_for_names_eac
             assert not re.match(r"read for [^.;]*\balone\b", rest), (name, satz)
             for schritt in schritte:
                 assert any(w in rest for w in WORTE[schritt]), (name, schritt, satz)
-    assert gelesen >= 2, gelesen
+    assert gelesen >= 3, gelesen
 
 
 def test_RED_the_rules_of_the_two_headers_stand_in_the_order_the_code_asks_them():
@@ -132,3 +150,45 @@ def test_control_the_length_alone_gives_false_without_a_reason_of_the_header():
     assert not any("so no signature is checked" in g or "checks no signature" in g for g in r["reasons"]), r["reasons"]
     r64 = _ergebnis(-7, 64)
     assert r64["signature"] is False and any("names alg -7, not Ed25519" in g for g in r64["reasons"]), r64["reasons"]
+
+
+def _kandidat(geschuetzt: dict, ungeschuetzt: dict) -> dict:
+    k = encode_head(6, 18) + _cbor([_cbor(geschuetzt), ungeschuetzt, b"payload", bytes(64)])
+    return match_statement(REFERENZ, k, scheme="ToBeSigned", alg=-16, external_aad=b"", public_key=SCHLUESSEL)
+
+
+#: C700ED14-L2-02: each pair of the three rules of the two headers, and all three, broken at once, with the words of the
+#: reason of the first rule broken, in the order of REGELN.
+PAARE = (
+    ("a key that is no label, and crit in the unprotected header", {1: -19}, {b"x": 1, 2: [1]}, "which is not a label"),
+    ("crit in the unprotected header, and a label in both", {1: -19, 4: b"k"}, {2: [1], 4: b"k"}, "carries crit (label 2)"),
+    ("a key that is no label, and a label in both", {1: -19, 4: b"k"}, {4: b"k", b"x": 1}, "which is not a label"),
+    ("all three", {1: -19, 4: b"k"}, {b"x": 1, 2: [1], 4: b"k"}, "which is not a label"),
+)
+
+
+def _grund(r: dict) -> str:
+    return next((g for g in r["reasons"] if "so no signature is checked" in g), "")
+
+
+def test_RED_a_candidate_that_breaks_two_rules_of_the_two_headers_gets_the_reason_of_the_first():
+    for name, geschuetzt, ungeschuetzt, worte in PAARE:
+        r = _kandidat(geschuetzt, ungeschuetzt)
+        assert r["signature"] is False, name
+        assert worte in _grund(r), (name, r["reasons"])
+
+
+def test_RED_the_mutant_that_asks_a_label_in_both_before_crit_is_caught(monkeypatch):
+    """The mutant of C700ED14-L2-02, built on the function itself: it gives the case of crit and a label in both the reason
+    of the third rule, so the case above refuses it."""
+    echt = scitt_statement_id._header_refusal
+
+    def mutant(header, unprotected):
+        grund = echt(header, unprotected)
+        if grund and "carries crit" in grund and set(header) & {k for k in unprotected if k != 2}:
+            return echt(header, {k: v for k, v in unprotected.items() if k != 2})
+        return grund
+
+    monkeypatch.setattr(scitt_statement_id, "_header_refusal", mutant)
+    _name, geschuetzt, ungeschuetzt, worte = PAARE[1]
+    assert worte not in _grund(_kandidat(geschuetzt, ungeschuetzt))
