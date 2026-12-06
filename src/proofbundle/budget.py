@@ -59,13 +59,22 @@ class _BoundedRepr(_reprlib.Repr):
     WHAT THE WALK REACHES IS THE READING'S COPY, NOT THE CALLER'S VALUE (thirteenth delta reading, findings
     L6E13-01, C700ED13-L1-01, -02 and -03). :func:`render_safe` reads its argument at the call
     (``canonical._ein_stand``), and its body and this walk see what that reading hands on
-    (``canonical._art_des_blatts``): an object of the interpreter, of the standard library or of this package,
-    a ``memoryview`` and a dataclass of this package among them, as it is, written by its own ``repr()``; a
-    subclass of ``str``, ``bytes``, ``int`` or ``float`` as the value it stores; a subclass of ``list``,
-    ``dict``, ``tuple`` or ``deque`` as a copy of that base type, named by the base type; and an object of
-    any other class, a class, a callable, an object with ``__fspath__``, a ``datetime`` or ``time`` with
-    the caller's ``tzinfo``, and an ``object()``, as the stand-in the reading puts in its place
-    (``_membership.Fremdkoerper``). A stand-in holds nothing of the caller and is written by the ``repr()``
+    (``canonical._art_des_blatts``). Two closed lists of ``canonical`` decide what that is, and this paragraph
+    names them rather than counting them again (fourteenth delta reading, findings L6E14-03, L6E14-04, C700ED14-L1-01
+    to -03: it counted them, and every object of the interpreter or the standard library was said to be handed on as
+    it is):
+    a container ``canonical._lies`` reads (a ``dict``, ``list``, ``tuple``, ``set``, ``bytearray``,
+    ``collections.deque`` or ``array.array``, or a subclass of one of them, a ``memoryview``, a dataclass of this
+    package, a view of a dict) is a copy, a subclass as a copy of its base type and named by the base type, a
+    ``memoryview`` as a new view over private bytes, a dataclass as a new object of its class whose fields are read
+    in turn; a leaf ``canonical._art_des_blatts`` calls an atom (an exact ``complex``, ``range``, ``Decimal``,
+    ``date`` or ``timedelta``, a ``datetime`` or ``time`` without the caller's ``tzinfo`` or with the standard
+    library's ``timezone``, a path of ``pathlib``, a frozenset of such values, an object of a class of this package
+    that is no subclass of ``str``, ``bytes``, ``int`` or ``float``) is handed on as it is and written by its own
+    ``repr()``; a subclass of ``str``, ``bytes``, ``int`` or ``float`` is held as the value it stores; and every
+    other value, an object of the interpreter or of the standard library that neither list names among them (a
+    ``Fraction``, a ``UUID``, ``timezone.utc``, ``Ellipsis``, a ``slice``), is the stand-in the reading puts in
+    its place (``_membership.Fremdkoerper``). A stand-in holds nothing of the caller and is written by the ``repr()``
     of ``object``, ``<proofbundle.canonical.NAME object at 0x...>``: the name of the caller's type and the
     address of the stand-in. The caller's own ``repr()`` is never called, so it cannot raise here.
 
@@ -143,7 +152,8 @@ class _BoundedRepr(_reprlib.Repr):
         # reprlib's own catches every exception of repr() and writes '<X instance at 0x...>', the address of the object:
         # an object whose repr() raised, an int it held that the interpreter cannot write among them, did not make the
         # walk raise, where the sentences above say it does (twelfth delta reading, findings L6E12-02, C700ED12-L1-01 and
-        # C700ED12-L2-02). Here repr() raises as it does, and render_safe names the value it was passed.
+        # C700ED12-L2-02). Here repr() raises as it does, and render_safe names the value its body was handed, the reading's
+        # copy (fourteenth delta reading, L6E14-02: this said the value it was passed).
         s = repr(x)
         if len(s) > self.maxother:
             i = max(0, (self.maxother - 3) // 2)

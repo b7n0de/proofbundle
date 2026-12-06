@@ -300,7 +300,7 @@ class EveryLeafKindTheReadingHandsOnHasACase(unittest.TestCase):
         doc = " ".join(((budget._BoundedRepr.__doc__ or "") + " " + (budget.render_safe.__doc__ or "")).split())
         for worte in ("WHAT THE WALK REACHES IS THE READING'S COPY, NOT THE CALLER'S VALUE",
                       "The caller's own ``repr()`` is never called, so it cannot raise here.",
-                      "a subclass of ``list``, ``dict``, ``tuple`` or ``deque`` as a copy of that base type, named by the base type",
+                      "a subclass as a copy of its base type and named by the base type",
                       "so the type that names a value is its type in that copy",
                       "``<proofbundle.canonical.NAME object at 0x...>``"):
             self.assertIn(worte, doc)
