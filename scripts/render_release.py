@@ -541,12 +541,14 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
             isinstance(x, dict) and _text(x, "text") and str(x.get("url", "")).startswith("https://")
             for x in links):
         befunde.append("weitere_links lists objects with a text and an https url")
-    # A CODE SPAN CAN BE READ ONE WAY ONLY (twelfth delta reading, L6E12-04): a text where CommonMark may read a code span
-    # otherwise than `_CODE` could hide a link from the binding and the check, so it is refused, every form of it named.
+    # A CODE SPAN CAN BE READ ONE WAY ONLY (twelfth delta reading, L6E12-04; thirteenth, L6E13-03 and C700ED13-L3-01 to -06):
+    # a text outside the part of CommonMark the page is held to could hide a link from the binding and the check, so it is
+    # refused, every form of it named.
     for t in _seitentexte(daten):
         for form in _zweideutig(str(t)):
-            befunde.append(f"a text of the page writes {form[:60]!r}, where CommonMark may read a code span otherwise "
-                           f"than this renderer, so a link beside it could stay unbound; reword it")
+            befunde.append(f"a text of the page writes {form[:60]!r}, outside the part of CommonMark this renderer reads, "
+                           f"where CommonMark may read a code span or a link otherwise, so a link beside it could stay "
+                           f"unbound; reword it")
     # A LINK WITHOUT A TARGET POINTS NOWHERE, in every form (6.3.1, RR1).
     for t in _seitentexte(daten):
         for _s, _e, ziel in _link_ziele(str(t)):
@@ -575,41 +577,119 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #: form and the span it is written in; `_binde` and `verlinkte_ziele` both read it, so what is bound is
 #: what is checked. A target that is a URL, a mail address or an anchor of the page is not a path.
 #:
-#: A CODE SPAN AS COMMONMARK READS IT, ON EVERY TEXT `pruefe` PASSES (twelfth delta reading of deep gate E for 7.0.0, findings
-#: L6E12-04 and L6E12-01). `_CODE` reads a code span as CommonMark 0.31.2 section 6.1 does: a backtick string that no backtick
-#: precedes or follows opens it, the next such string of the same length closes it, line breaks included. Until this reading
+#: A CODE SPAN AS COMMONMARK READS IT (twelfth delta reading of deep gate E for 7.0.0, findings L6E12-04 and L6E12-01).
+#: `_CODE` reads a code span as CommonMark 0.31.2 section 6.1 does inside one paragraph: a backtick string that no backtick
+#: precedes or follows opens it, the next such string of the same length closes it, line breaks included. Until that reading
 #: it had no look-behind before the opener, so the second backtick of an unmatched `` opened a span, and it knew no escape:
 #: a link after such a string was blanked as code, left unbound and unchecked, while CommonMark renders it as a link.
-#: CommonMark also reads an escaped backtick, an HTML tag and an autolink before a code span, and ends a paragraph at a blank
-#: line; a pattern cannot follow all of that, so `_zweideutig` names the three forms where it may read otherwise, and
-#: `pruefe` refuses a page text that holds one: a backslash right before a backtick, a backtick between a < and the next >,
-#: and a code span over a blank line. tests/test_the_release_source_names_code_by_its_function.py reads code spans with this
-#: same `_CODE` and refuses the same forms, so the page and its source are read one way.
+#:
+#: A SUBSET OF COMMONMARK, NOT ALL OF IT (thirteenth delta reading, findings L6E13-03, C700ED13-L3-01, -02, -03 and -06). Three
+#: readings in a row found a form where CommonMark reads a code span or a link otherwise than these expressions: an escape,
+#: a tag, a blank line; then a tag or comment with a > inside it, a line that starts a block, a blank line written with CR,
+#: a reference definition over two lines or inside a list item, a backtick in the title of a link. Each fix named one more
+#: form, and the next reading found the next. An expression cannot follow the whole grammar, so the texts of the page and of
+#: its source are held to a part of it instead, and `_zweideutig` names every form outside that part; `pruefe` refuses a page
+#: text that holds one, and tests/test_the_release_source_names_code_by_its_function.py refuses a field of the source that
+#: holds one. The part: no carriage return; no line that begins with white space or starts a block (a heading, a block quote,
+#: a list item, a code fence, a thematic break or setext underline, an HTML block, a table row); no backslash right before a
+#: backtick; no backtick after the start of raw HTML or an autolink outside a code span, nor between a < and the next >; no
+#: backtick in the destination or title of a link or a reference definition; no label of a reference definition over a line
+#: break; and no code span over a blank line. The forms are named by these expressions; the release source of 7.0.0 holds
+#: none of them. tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py measures the reading of the rest against
+#: markdown-it with the CommonMark preset, over a generator that writes every form above, alone and as a highlight of the
+#: page; that is the measure of the promise, and it promises nothing about a text the generator does not write.
 _NICHT_IM_BAUM = re.compile(r"https?://|mailto:|#")
 _REFERENZ_DEFINITION = re.compile(r"^ {0,3}\[(?:[^\]\\\n]|\\.)+\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]*)>|(\S+))", re.M)
 _HTML_TAG = re.compile(r"<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>")
 _HTML_ZIEL = re.compile(r"""\s(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", re.I)
 _CODE = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.S)
-#: The forms where CommonMark may read a code span otherwise than `_CODE` (see above): an escape, a backtick inside what
-#: CommonMark may read as an HTML tag or an autolink, and, in `_zweideutig`, a code span over a blank line.
+#: Two forms outside the part (see above): a backslash right before a backtick, and a backtick between a < and the next >.
 _ZWEIDEUTIG = re.compile(r"\\`|<[^<>]*`[^<>]*>")
+#: A blank line, which ends a paragraph; a code span over one is outside the part.
 _LEERZEILE = re.compile(r"\n[ \t]*\n")
+#: A line outside the part: one that begins with white space, and one that CommonMark 0.31.2 may read as the start of a block
+#: (sections 4.1 to 4.7 and 5.1 to 5.3): an ATX heading, a block quote, a bullet or an ordered list item, a code fence, a
+#: thematic break or a setext underline, an HTML block, and a table row of the Markdown GitHub renders the page with.
+_BLOCKBEGINN = re.compile(r"^(?:[ \t]|#{1,6}(?:[ \t]|$)|>|[*+-](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~"
+                          r"|(?:[*_-][ \t]*){3,}$|=+[ \t]*$|-+[ \t]*$|<|\|)", re.M)
+#: The start of what CommonMark may read as raw HTML or an autolink (sections 6.5 and 6.6): a < before a letter, a slash, an
+#: exclamation mark or a question mark.
+_HTML_OEFFNER = re.compile(r"<[A-Za-z/!?]")
 
 
 def _zweideutig(text: str) -> List[str]:
-    """Each form in `text` where CommonMark may read a code span otherwise than `_CODE`, as written: a backslash right
-    before a backtick, a backtick between a < and the next >, and a code span over a blank line."""
-    funde = [m.group(0) for m in _ZWEIDEUTIG.finditer(text)]
+    """Each form in `text` outside the part of CommonMark the page is held to (see A SUBSET OF COMMONMARK above), as
+    written or by the line it stands on: a carriage return, a line that begins with white space or starts a block, a
+    backslash right before a backtick, a backtick between a < and the next >, a backtick after the start of raw HTML or an
+    autolink outside a code span, a backtick in the destination or title of a link or of a reference definition, a label
+    of a reference definition over a line break, and a code span over a blank line."""
+    funde = ["a carriage return"] if "\r" in text else []
+    zeilen = text.split("\n")
+    funde += [zeilen[text.count("\n", 0, m.start())][:60] for m in _BLOCKBEGINN.finditer(text)]
+    funde += [m.group(0) for m in _ZWEIDEUTIG.finditer(text)]
+    spannen = [(m.start(), m.end()) for m in _CODE.finditer(text)]
+    funde += [text[m.start():m.start() + 60] for m in _HTML_OEFFNER.finditer(text)
+              if "`" in text[m.end():] and not any(a <= m.start() < e for a, e in spannen)]
+    funde += [text[a:e][:60] for a, e in _ziel_und_titel(text) if "`" in text[a:e]]
+    for n, zeile in enumerate(zeilen):
+        i = zeile.find("]:")
+        if i != -1 and "[" not in zeile[:i] and n > 0:
+            funde.append(zeile[:60])
     funde += [m.group(0) for m in _CODE.finditer(text) if _LEERZEILE.search(m.group(0))]
     return funde
+
+
+def _ziel_und_titel(text: str) -> List[tuple]:
+    """(start, end) of the destination and the title of every inline link `](...)` and every reference definition
+    `[label]: ...` in `text`, as CommonMark section 6.3 and 4.7 read them, or up to the end of the text where a title is not
+    closed: after `](` or `]:` optional white space with at most one line break, the destination in angle brackets or a run
+    without white space and with balanced parentheses, optional white space with at most one line break, and a title in
+    double or single quotes or in parentheses."""
+    teile: List[tuple] = []
+    for m in re.finditer(r"\]\(|\]:", text):
+        a = j = m.end()
+        while j < len(text) and text[j] in " \t":
+            j += 1
+        if text.startswith("\n", j):
+            j += 1
+            while j < len(text) and text[j] in " \t":
+                j += 1
+        if text.startswith("<", j):
+            k = text.find(">", j)
+            j = len(text) if k == -1 else k + 1
+        else:
+            tiefe = 0
+            while j < len(text) and not text[j].isspace():
+                if text[j] == "(":
+                    tiefe += 1
+                elif text[j] == ")":
+                    if tiefe == 0:
+                        break
+                    tiefe -= 1
+                j += 1
+        k = j
+        while k < len(text) and text[k] in " \t":
+            k += 1
+        if text.startswith("\n", k):
+            k += 1
+            while k < len(text) and text[k] in " \t":
+                k += 1
+        if k < len(text) and text[k] in "\"'(":
+            zu = ")" if text[k] == "(" else text[k]
+            e = text.find(zu, k + 1)
+            j = len(text) if e == -1 else e + 1
+        teile.append((a, j))
+    return teile
 
 
 def _link_ziele(text: str) -> List[tuple]:
     """(start, end, target) of every link target in `text`, in text order: an inline link or image,
     `[t](target)` or `[t](target "title")`, the target bare or in angle brackets; a reference definition
     `[label]: target`, bare or in angle brackets; an HTML `href` or `src`, quoted or not. A link inside a
-    code span is code, not a link, a code span as `_CODE` reads it, which is CommonMark's on every text without a form of
-    `_zweideutig` (`pruefe` refuses the others). An empty target is returned with an empty span, so it can be named."""
+    code span is code, not a link, a code span as `_CODE` reads it. `pruefe` refuses a text with a form of `_zweideutig`, so
+    the reading here is the one measured against markdown-it on the texts the generator of
+    tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py writes (see A SUBSET OF COMMONMARK above). An empty target
+    is returned with an empty span, so it can be named."""
     roh = _CODE.sub(lambda m: " " * len(m.group(0)), text)
     ziele: List[tuple] = []
     i = roh.find("](")

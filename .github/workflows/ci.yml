@@ -316,6 +316,9 @@ jobs:
     env:
       PROOFBUNDLE_REQUIRE_PB_VERIFY_RS: "1"
       PROOFBUNDLE_PB_VERIFY_RS: ${{ github.workspace }}/tools/pb_verify_rs/target/release/pb_verify_rs
+      # A test that would skip for a missing CommonMark oracle fails in this job (thirteenth delta reading of deep gate E for
+      # 7.0.0, L6E13-03): the comparison of the release renderer with CommonMark skipped here unseen while it was the measure.
+      PROOFBUNDLE_REQUIRE_COMMONMARK_ORACLE: "1"
       UV_CACHE_DIR: /tmp/proofbundle-uv-cache
       UV_OFFLINE: "1"
     strategy:
@@ -381,6 +384,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install
         run: python -m pip install -e ".[dev]" pytest-xdist==3.8.0
+      # The CommonMark oracle of tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py, pinned by hash as in pr-form.yml.
+      - name: Install the CommonMark oracle (pinned by hash)
+        run: python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt
       - name: Install uv, pinned
         run: python -m pip install uv==0.11.32
       - name: Fill uv's cache with the plugin's pinned verifier (the suite reads it offline)

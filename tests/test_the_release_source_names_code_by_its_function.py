@@ -33,12 +33,15 @@ the next backtick string of the same length closes it, and what stands between, 
 content (fourth delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed; ninth, finding
 C700ED9-L3-02: "``src/proofbundle/renewal.py``:901" passed; eleventh, finding C700ED11-L3-03:
 "`` src/proofbundle/renewal.py ``:901" passed). The code span is read with the expression of scripts/render_release.py
-(`_CODE`), so the page and its source are read one way, and that expression reads it as CommonMark does in every field
-that holds none of three forms; each of them refuses the field, whatever follows, because CommonMark may read a code span
-there otherwise or not at all: a backslash right before a backtick, a backtick between a < and the next >, which
-CommonMark may read as an HTML tag or an autolink first, and a code span over a blank line, which ends a paragraph
+(`_CODE`), so the page and its source are read one way, and a field is held to the part of CommonMark that the page is
+held to: each form `_rr._zweideutig` names refuses the field, whatever follows, because CommonMark may read a code span
+there otherwise or not at all. Among them a backslash right before a backtick, a backtick between a < and the next >,
+which CommonMark may read as an HTML tag or an autolink first, and a code span over a blank line, which ends a paragraph
 (twelfth delta reading, findings L6E12-01, C700ED12-L3-01 and -02: a mark after a span that an escaped backtick or a
-tag before it hid passed). A colon after white space that follows the closing string is not read, nor one after a
+tag before it hid passed); and since the thirteenth (findings L6E13-03, C700ED13-L3-01 to -03), a carriage return, a line
+that begins with white space or starts a block, a backtick after raw HTML or a comment with a > inside, and a backtick in
+the destination or title of a link. That reading is measured against markdown-it in
+tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py. A colon after white space that follows the closing string is not read, nor one after a
 backtick string that closes no code span ("`` src/proofbundle/renewal.py `` :901", "`` src/proofbundle/renewal.py `:901",
 "`` src/proofbundle/renewal.py`:901", "src/proofbundle/renewal.py`:901"; twelfth delta reading, finding C700ED12-L3-02:
 the last two were refused).
@@ -109,7 +112,8 @@ SENTENCE_END = re.compile(r"(?<!\bi\.e)(?<!\be\.g)(?<!\bcf)[.!?](?=\s+[A-Z(`\[]|
 LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^[:#]L?\d", re.IGNORECASE)
 #: A code span as CommonMark reads it (CommonMark 0.31.2, section 6.1), the renderer's own expression: a backtick string that
 #: no backtick precedes or follows, then any text, line breaks included, then the next backtick string of the same length
-#: (C700ED11-L3-03). It is CommonMark's in a field without a form of `_rr._zweideutig`, which refuses the field (L6E12-01).
+#: (C700ED11-L3-03). A field with a form of `_rr._zweideutig` is refused (L6E12-01, L6E13-03); the reading of the others is
+#: measured against markdown-it in tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py.
 CODE_SPAN = _rr._CODE
 #: A mark of a line right after the backtick string that closes the code span a path stands in.
 SPAN_MARK = re.compile(r"[:#]L?\d", re.IGNORECASE)
@@ -518,8 +522,9 @@ def test_every_code_span_the_rule_reads_is_commonmarks_in_a_field_it_does_not_re
     """By a generator over short texts of backtick strings, spaces, line breaks, backslashes, angle brackets and letters,
     three seeds: in every text without a form of `_rr._zweideutig` the rule reads the code spans that markdown-it reads with
     the CommonMark preset, their content normalized as CommonMark section 6.1 does (a line break as a space, one space
-    stripped from both ends). A line break is followed by a letter, so no line starts a block. The oracle is markdown-it, not
-    the expression of the rule."""
+    stripped from both ends). A line break is followed by a letter here, so no line starts a block; the generator that writes
+    block starts, carriage returns, raw HTML and link titles is the one of
+    tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py. The oracle is markdown-it, not the expression of the rule."""
     from markdown_it import MarkdownIt
     md = MarkdownIt("commonmark")
     teile = ("`", "``", "```", " ", "\n", "a", "\\", "<", ">", "<a>", "x`y", "src/p.py")
