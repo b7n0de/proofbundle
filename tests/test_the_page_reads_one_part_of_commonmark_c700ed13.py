@@ -9,8 +9,11 @@ and unchecked in its tree.
 
 THE CLASS, stated as the violated assumption: *an expression can read the code spans and links of any text as CommonMark
 does.* It cannot; each reading named one more form, and the next found the next. So the texts are held to a part of
-CommonMark instead, `_rr._zweideutig` names every form outside it, and the page and the source refuse a text that holds one
-(see A SUBSET OF COMMONMARK in scripts/render_release.py).
+CommonMark instead, and `_rr._zweideutig` names the forms outside it that these readings found; the source refuses a field
+that holds one (see A SUBSET OF COMMONMARK in scripts/render_release.py). The fourteenth delta reading found forms outside
+the part that `_rr._zweideutig` does not name (L6E14-05 to -07), so the page is held to the part as written in THE PART IS
+WRITTEN AS WHAT IT HOLDS, measured in tests/test_the_page_part_is_written_positively_c700ed14.py; it refuses every form here
+as well.
 
 THE MEASURE. A generator writes texts of the pieces below, which hold every form outside the part: a carriage return, a
 line that begins with white space or starts a block, raw HTML and comments with a > inside, autolinks, link titles in three
@@ -19,7 +22,8 @@ three. Line breaks are written as they come, so a line may start with any piece.
 `_rr._zweideutig`, alone and as a highlight of the page (after `- **k** `), the code spans the renderer reads are the ones
 markdown-it reads with the CommonMark preset, and every link or image CommonMark renders to a path is a target
 `_rr._link_ziele` names. The oracle is markdown-it, not the expressions of the rule. An HTML `href` that CommonMark passes
-through as raw HTML is not compared; the renderer binds it on its own (tests/test_render_release_link_forms.py).
+through as raw HTML is not compared; since the fourteenth delta reading the page refuses raw HTML (L6E14-07: a > inside a
+quoted attribute hid an href from the renderer).
 
 LIMITS, said here. The promise is what this generator writes, over three seeds; a text it does not write is not measured.
 Without markdown-it the comparisons skip, as a bare install must (tests/test_bare_install_degrades_to_clean_skips.py), and

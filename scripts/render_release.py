@@ -517,6 +517,13 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
                            f"RESTRISIKO_<digits>.md or {RISIKO_ORDNER}/RESTRISIKO_<digits>.md")
         elif frueher.rpartition("/")[2] == _restrisiko(daten).rpartition("/")[2]:
             befunde.append("frueherer_risikobericht names the record of this release")
+    # THE RECORD OF THIS RELEASE IS RENDERED INTO A LINK AS WELL (fourteenth delta reading, L6E14-08, a neighbour): its name
+    # went into the link as written, so it is held to the same form as the earlier one.
+    eigener = daten.get("restrisiko")
+    if eigener is not None and not (isinstance(eigener, str) and re.fullmatch(
+            r"(?:" + re.escape(RISIKO_ORDNER) + r"/)?RESTRISIKO_\d+\.md", eigener)):
+        befunde.append(f"restrisiko names {eigener!r}, not a residual-risk record RESTRISIKO_<digits>.md or "
+                       f"{RISIKO_ORDNER}/RESTRISIKO_<digits>.md")
     hl = daten.get("highlights")
     if not isinstance(hl, list) or not 3 <= len(hl) <= 4:
         befunde.append("the two-level source needs three or four highlights")
@@ -541,14 +548,14 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
             isinstance(x, dict) and _text(x, "text") and str(x.get("url", "")).startswith("https://")
             for x in links):
         befunde.append("weitere_links lists objects with a text and an https url")
-    # A CODE SPAN CAN BE READ ONE WAY ONLY (twelfth delta reading, L6E12-04; thirteenth, L6E13-03 and C700ED13-L3-01 to -06):
-    # a text outside the part of CommonMark the page is held to could hide a link from the binding and the check, so it is
-    # refused, every form of it named.
-    for t in _seitentexte(daten):
-        for form in _zweideutig(str(t)):
-            befunde.append(f"a text of the page writes {form[:60]!r}, outside the part of CommonMark this renderer reads, "
-                           f"where CommonMark may read a code span or a link otherwise, so a link beside it could stay "
-                           f"unbound; reword it")
+    # A CODE SPAN CAN BE READ ONE WAY ONLY (twelfth delta reading, L6E12-04; thirteenth, L6E13-03 and C700ED13-L3-01 to -06;
+    # fourteenth, L6E14-05 to -08): a text outside the part of CommonMark the page is held to could hide a link from the
+    # binding and the check, so it is refused. Every field the page renders is read, each as the kind it is rendered as, and
+    # the part is written as what it holds, so a form outside it is refused whether or not it has a name.
+    for wo, t, art in _seitenfelder(daten):
+        for rest in _ausserhalb_des_teils(str(t), art):
+            befunde.append(f"{wo} writes {rest!r}, outside the part of CommonMark this renderer reads, where CommonMark "
+                           f"may read a code span or a link otherwise, so a link beside it could stay unbound; reword it")
     # A LINK WITHOUT A TARGET POINTS NOWHERE, in every form (6.3.1, RR1).
     for t in _seitentexte(daten):
         for _s, _e, ziel in _link_ziele(str(t)):
@@ -588,16 +595,42 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #: a tag, a blank line; then a tag or comment with a > inside it, a line that starts a block, a blank line written with CR,
 #: a reference definition over two lines or inside a list item, a backtick in the title of a link. Each fix named one more
 #: form, and the next reading found the next. An expression cannot follow the whole grammar, so the texts of the page and of
-#: its source are held to a part of it instead, and `_zweideutig` names every form outside that part; `pruefe` refuses a page
-#: text that holds one, and tests/test_the_release_source_names_code_by_its_function.py refuses a field of the source that
-#: holds one. The part: no carriage return; no line that begins with white space or starts a block (a heading, a block quote,
-#: a list item, a code fence, a thematic break or setext underline, an HTML block, a table row); no backslash right before a
-#: backtick; no backtick after the start of raw HTML or an autolink outside a code span, nor between a < and the next >; no
-#: backtick in the destination or title of a link or a reference definition; no label of a reference definition over a line
-#: break; and no code span over a blank line. The forms are named by these expressions; the release source of 7.0.0 holds
-#: none of them. tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py measures the reading of the rest against
-#: markdown-it with the CommonMark preset, over a generator that writes every form above, alone and as a highlight of the
-#: page; that is the measure of the promise, and it promises nothing about a text the generator does not write.
+#: its source were held to a part of it instead, and `_zweideutig` names the forms outside it that these readings found:
+#: a carriage return; a line that begins with white space or starts a block (a heading, a block quote, a list item, a code
+#: fence, a thematic break or setext underline, an HTML block, a line that starts with a pipe); a backslash right before a
+#: backtick; a backtick after the start of raw HTML or an autolink outside a code span, or between a < and the next >; a
+#: backtick in the destination or title of a link or a reference definition; a label of a reference definition over a line
+#: break whose second line holds no [ before its ]:; and a code span over a blank line. tests/test_the_release_source_names_
+#: code_by_its_function.py refuses a field of the source that holds one of them.
+#:
+#: THE PART IS WRITTEN AS WHAT IT HOLDS, NOT AS WHAT IT LEAVES OUT (fourteenth delta reading of deep gate E for 7.0.0,
+#: findings L6E14-05 to -08). The thirteenth reading said `_zweideutig` names every form outside the part. The fourteenth
+#: found three it does not name, each with a link that rendered unbound and unchecked: a label over a line break with an
+#: escaped [ in its second line, a table of GitHub's Markdown without a leading pipe, and a > inside a quoted attribute of a
+#: tag. It also found three fields `pruefe` did not read at all: the kern of a highlight, and the text and the url of a
+#: further link. A list of the forms outside a part is one form short each time, as the list of the forms inside was. So
+#: `_ausserhalb_des_teils` accepts a text only where it is made of the pieces below and nothing else. Whatever is left is
+#: outside the part and refused, whether or not a form names it.
+#: - The pieces of a line: a code span of one backtick on each side, with no backtick and no line ending inside; a link
+#:   `[text](target)` whose text holds no bracket, parenthesis, backtick, angle bracket, backslash, pipe or line break and
+#:   whose target is printable ASCII without the space and without any of ()<>[]`'"\|&; a pair of brackets around the same
+#:   kind of text that no (, [ or : follows; a < that no letter, slash, ! or ? follows; a backslash right before * or _; and
+#:   any one character
+#:   other than a backtick, a bracket, a <, a backslash, a pipe or a line ending.
+#: - A text of paragraphs (`absaetze`) is such lines, one paragraph each, separated by exactly one blank line. The text of a
+#:   highlight and an entry line (`einzeilig`) are one such line. Each line starts with a letter, (, [, a backtick, or ** that
+#:   no third * follows.
+#: - The kern of a highlight and the text of a further link (`klartext`) hold no backtick, bracket, angle bracket,
+#:   backslash, pipe, * or line ending.
+#: - The url of a further link (`url`) is https:// and then a run of the characters a target may hold.
+#: So the page holds no link title, no target in angle brackets, no reference definition and no raw HTML. RR1 of 6.3.1 bound
+#: and checked each of them; now each is refused, which keeps its promise that no link of the page stays unbound or
+#: unchecked. `_seitenfelder` names every field the two-level page renders and the kind it is held to. The release source of
+#: 7.0.0 lies in the part. tests/test_the_page_part_is_written_positively_c700ed14.py measures the reading of the part with
+#: markdown-it, with the CommonMark preset and with the tables of GitHub's Markdown, over a generator of hostile pieces, alone
+#: and as a highlight of the page. It also sets every string of the source to every form and requires that the page refuses
+#: it or does not render it. That is the measure of the promise; it promises nothing about a text the generator does not
+#: write.
 _NICHT_IM_BAUM = re.compile(r"https?://|mailto:|#")
 _REFERENZ_DEFINITION = re.compile(r"^ {0,3}\[(?:[^\]\\\n]|\\.)+\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]*)>|(\S+))", re.M)
 _HTML_TAG = re.compile(r"<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>")
@@ -615,14 +648,34 @@ _BLOCKBEGINN = re.compile(r"^(?:[ \t]|#{1,6}(?:[ \t]|$)|>|[*+-](?:[ \t]|$)|\d{1,
 #: The start of what CommonMark may read as raw HTML or an autolink (sections 6.5 and 6.6): a < before a letter, a slash, an
 #: exclamation mark or a question mark.
 _HTML_OEFFNER = re.compile(r"<[A-Za-z/!?]")
+#: The pieces of a line of the part (see THE PART IS WRITTEN AS WHAT IT HOLDS above), in this order: a code span, a link, a
+#: pair of brackets that no (, [ or : follows, a < that opens no tag, an escaped * or _, and any other single character.
+#: A link target and the rest of a url are printable ASCII without the space and without any of ()<>[]`'"\|&: no character
+#: whose kind depends on the Unicode database of the interpreter, so the rule ends a target where CommonMark does
+#: (fourteenth delta reading, C700ED14-L3-02: a target ended at any character str.isspace() reads, U+00A0 among them).
+_TEIL_ZIELZEICHEN = r"[!#$%*-;=?@A-Z^_a-z{}~]"
+_TEIL_STUECK = re.compile(r"`[^`\r\n]+`"
+                          r"|\[[^\[\]()`<>\\|\r\n]+\]\(" + _TEIL_ZIELZEICHEN + r"+\)"
+                          r"|\[[^\[\]()`<>\\|\r\n]*\](?![(\[:])"
+                          r"|<(?![A-Za-z/!?])"
+                          r"|\\[*_]"
+                          r"|[^`\[\]<\\|\r\n]")
+#: How a line of the part starts: a letter, (, [, a backtick, or ** that no third * follows.
+_TEIL_ANFANG = re.compile(r"[A-Za-z(\[`]|\*\*(?!\*)")
+_TEIL_KLARTEXT = re.compile(r"[^`\[\]<>\\|*\r\n]+")
+_TEIL_URL = re.compile(r"https://" + _TEIL_ZIELZEICHEN + r"+")
+#: The kinds of text `_ausserhalb_des_teils` reads.
+TEXTARTEN = ("absaetze", "einzeilig", "klartext", "url")
 
 
 def _zweideutig(text: str) -> List[str]:
-    """Each form in `text` outside the part of CommonMark the page is held to (see A SUBSET OF COMMONMARK above), as
-    written or by the line it stands on: a carriage return, a line that begins with white space or starts a block, a
-    backslash right before a backtick, a backtick between a < and the next >, a backtick after the start of raw HTML or an
-    autolink outside a code span, a backtick in the destination or title of a link or of a reference definition, a label
-    of a reference definition over a line break, and a code span over a blank line."""
+    """Each form in `text` that the twelfth and thirteenth readings found where CommonMark may read a code span or a link
+    otherwise (see A SUBSET OF COMMONMARK above), as written or by the line it stands on: a carriage return, a line that
+    begins with white space or starts a block, a backslash right before a backtick, a backtick between a < and the next >, a
+    backtick after the start of raw HTML or an autolink outside a code span, a backtick in the destination or title of a link
+    or of a reference definition, a label of a reference definition over a line break whose second line holds no [ before
+    its ]:, and a code span over a blank line. These are not all the forms outside the part (fourteenth delta reading,
+    L6E14-05 to -07); the page is held to the part by `_ausserhalb_des_teils`, which refuses each of them as well."""
     funde = ["a carriage return"] if "\r" in text else []
     zeilen = text.split("\n")
     funde += [zeilen[text.count("\n", 0, m.start())][:60] for m in _BLOCKBEGINN.finditer(text)]
@@ -637,6 +690,64 @@ def _zweideutig(text: str) -> List[str]:
             funde.append(zeile[:60])
     funde += [m.group(0) for m in _CODE.finditer(text) if _LEERZEILE.search(m.group(0))]
     return funde
+
+
+def _rest_der_zeile(zeile: str) -> str | None:
+    """None when `zeile` is made of the pieces of `_TEIL_STUECK` alone, read from the left; otherwise the text from the first
+    place no piece starts at."""
+    i = 0
+    while i < len(zeile):
+        m = _TEIL_STUECK.match(zeile, i)
+        if m is None:
+            return zeile[i:]
+        i = m.end()
+    return None
+
+
+def _ausserhalb_des_teils(text: str, art: str) -> List[str]:
+    """What in `text`, read as the kind `art` (one of TEXTARTEN), lies outside the part of CommonMark the page is held to
+    (see THE PART IS WRITTEN AS WHAT IT HOLDS above): each line that does not start as a line of the part, or the rest of
+    it from the first place no piece of the part starts at; an empty paragraph; a carriage return. An empty list when the
+    whole text lies in the part."""
+    if art not in TEXTARTEN:
+        raise ValueError(f"no kind of text {art!r}; the kinds are {', '.join(TEXTARTEN)}")
+    if art == "klartext":
+        return [] if _TEIL_KLARTEXT.fullmatch(text) else [text[:60]]
+    if art == "url":
+        return [] if _TEIL_URL.fullmatch(text) else [text[:60]]
+    funde = ["a carriage return"] if "\r" in text else []
+    for zeile in (text.split("\n\n") if art == "absaetze" else [text]):
+        if not zeile:
+            funde.append("an empty paragraph")
+        elif "\n" in zeile or not _TEIL_ANFANG.match(zeile):
+            funde.append(zeile[:60])
+        else:
+            rest = _rest_der_zeile(zeile)
+            if rest is not None:
+                funde.append(rest[:60])
+    return funde
+
+
+def _seitenfelder(daten: Dict[str, Any]) -> List[tuple]:
+    """(where, text, kind) for every field of a two-level source that the page renders as text, in page order, each with
+    the kind of `_ausserhalb_des_teils` it is held to. `_rendere_zwei_ebenen` writes no other field of the source as text;
+    the record names are held to their own form in `_pruefe_zwei_ebenen`, and `version` and `release_commit` to the
+    binding."""
+    felder: List[tuple] = [("kopfsatz", daten.get("kopfsatz", ""), "absaetze")]
+    for i, h in enumerate(daten.get("highlights") or [], 1):
+        if isinstance(h, dict):
+            felder += [(f"highlight {i} kern", h.get("kern", ""), "klartext"),
+                       (f"highlight {i} text", h.get("text", ""), "einzeilig")]
+    felder += [(feld, daten.get(feld, ""), "absaetze") for feld in ("selbst_pruefen", "nicht_bewiesen")]
+    if "referenzmessung" in daten:
+        felder.append(("referenzmessung", daten.get("referenzmessung", ""), "absaetze"))
+    felder += [("an entry line", z, "einzeilig") for z in _zeilen_der_quelle(daten)]
+    for i, x in enumerate(daten.get("weitere_links") or [], 1):
+        if isinstance(x, dict):
+            felder += [(f"further link {i} text", x.get("text", ""), "klartext"),
+                       (f"further link {i} url", x.get("url", ""), "url")]
+    felder.append(("schlusssatz", daten.get("schlusssatz", ""), "absaetze"))
+    return felder
 
 
 def _ziel_und_titel(text: str) -> List[tuple]:
@@ -685,11 +796,14 @@ def _ziel_und_titel(text: str) -> List[tuple]:
 def _link_ziele(text: str) -> List[tuple]:
     """(start, end, target) of every link target in `text`, in text order: an inline link or image,
     `[t](target)` or `[t](target "title")`, the target bare or in angle brackets; a reference definition
-    `[label]: target`, bare or in angle brackets; an HTML `href` or `src`, quoted or not. A link inside a
-    code span is code, not a link, a code span as `_CODE` reads it. `pruefe` refuses a text with a form of `_zweideutig`, so
-    the reading here is the one measured against markdown-it on the texts the generator of
-    tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py writes (see A SUBSET OF COMMONMARK above). An empty target
-    is returned with an empty span, so it can be named."""
+    `[label]: target`, bare or in angle brackets; an HTML `href` or `src`, quoted or not, in a tag that `_HTML_TAG` reads,
+    which ends at the first >, also one inside a quoted value (fourteenth delta reading, L6E14-07). A link inside a code
+    span is code, not a link, a code span as `_CODE` reads it. `pruefe` refuses a page text outside the part
+    (`_ausserhalb_des_teils`), which holds no title, no angle brackets, no reference definition and no tag, so the reading
+    here that counts is the one of the part, measured against markdown-it on the texts the generators of
+    tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py and tests/test_the_page_part_is_written_positively_c700ed14.py
+    write (see THE PART IS WRITTEN AS WHAT IT HOLDS above). An empty target is returned with an empty span, so it can be
+    named."""
     roh = _CODE.sub(lambda m: " " * len(m.group(0)), text)
     ziele: List[tuple] = []
     i = roh.find("](")
