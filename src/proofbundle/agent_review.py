@@ -102,7 +102,7 @@ _SELFREF_FULL = re.compile(r"sha256:[0-9a-f]{64}")
 _SELFREF_SHORT = re.compile(r"\[[0-9a-f]{12}\]\(")
 
 #: ASCII DIGITS, NOT `\d` (owner decision, 2026-09-26). Python's `\d` takes every
-#: Unicode decimal digit, so "２０２６-01-01T00:00:00Z" (fullwidth) and "0.1.٣" (Arabic-Indic) passed
+#: decimal digit that the Unicode database of the interpreter knows, so "２０２６-01-01T00:00:00Z" (fullwidth) and "0.1.٣" (Arabic-Indic) passed
 #: both checks; RFC 3339 and the schemas' ECMA-262 `\d` mean 0-9 only. A bug fix in v0.1, v0.2 and
 #: v0.3 alike, all three read these two constants; the exception to the version rule is in the
 #: CHANGELOG, with the measurement that no receipt or vector in this repository is affected.

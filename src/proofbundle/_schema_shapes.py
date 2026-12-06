@@ -7,7 +7,8 @@ these schemas use (measured 2026-09-26 against node 22's RegExp, with and withou
 
 * `$` in Python matches before a trailing newline; in ECMA-262 without the multiline flag it matches
   only at the end of the input. `\\A..\\Z` is the Python spelling of what the schema says.
-* `\\d` in a Python str pattern matches every Unicode decimal digit (Arabic-Indic, fullwidth, ...);
+* `\\d` in a Python str pattern matches every decimal digit that the Unicode database
+  of the interpreter knows (Arabic-Indic, fullwidth, ...);
   in ECMA-262 it is `[0-9]`, with or without the `u` flag.
 
 And one difference of reading rather than of regex: `sha256Digest` is `additionalProperties: false`

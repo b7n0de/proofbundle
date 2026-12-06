@@ -112,7 +112,11 @@ INTERNE_MARKEN = (
 #:   with five capitals or more before its digits ("finding ABCDE1"), and one without a dash whose capitals and digits
 #:   alternate ("finding L6E3"). Both forms of KENNUNGSFORM need a word boundary
 #:   of Python's re at their ends, so a word character right beside an id, such as an underscore or a letter outside
-#:   ASCII, keeps it from matching ("finding G5_extra", "finding éG5"); beside an id of several parts it can instead
+#:   ASCII that the Unicode database of the interpreter running the rule knows (``unicodedata.unidata_version``),
+#:   keeps it from matching ("finding G5_extra", "finding éG5"); a letter that a later version of Unicode added is no
+#:   word character to that re, so the boundary stands and the id is caught: U+10D50, unassigned in the databases of
+#:   Python 3.10 to 3.13, right after G5 refuses the page for G5 (eleventh delta reading of deep gate E for 7.0.0,
+#:   finding C700ED11-L3-02). Beside an id of several parts such a word character can instead
 #:   leave a shorter run of its parts in the shape, which is then caught ("finding C700E-L1-01_x" refuses the page for
 #:   C700E-L1). The parts are joined by the ASCII hyphen-minus alone, so an id written with another dash, such as
 #:   U+2010 HYPHEN, U+2011 NON-BREAKING HYPHEN or U+2013 EN DASH, is not in the shape as a whole; each part between
@@ -130,9 +134,11 @@ INTERNE_MARKEN = (
 #:   with U+00A0, two spaces or a line break between its words is neither a review word of INTERNE_MARKEN nor the
 #:   start of PRUEFKLAMMER_DAVOR, so "(deep gate E, G5)" written so passes the page whole (fifth delta reading,
 #:   findings C700ED5-L3-02 and -03). A capital in KENNUNGSFORM is a capital A to Z in both forms, so "finding É5"
-#:   passes; a digit is one of the digits 0 to 9 in the first form and every decimal digit of Unicode in the second
-#:   (\d of Python's re, category Nd), so "finding S١٢٠" refuses the page and "finding AB-١٢" passes (ninth delta
-#:   reading of deep gate E for 7.0.0, finding C700ED9-L3-03). The examples here are named, not the bound.
+#:   passes; a digit is one of the digits 0 to 9 in the first form and, in the second, every decimal digit that the
+#:   Unicode database of the interpreter running the rule knows (\d of Python's re, category Nd), so "finding S١٢٠" refuses the page and "finding AB-١٢" passes (ninth delta
+#:   reading of deep gate E for 7.0.0, finding C700ED9-L3-03); a decimal digit that a later version of Unicode added is no
+#:   digit to the rule (eleventh delta reading, finding C700ED11-L3-01: this sentence said every decimal digit of
+#:   Unicode). The examples here are named, not the bound.
 #: - NOT EVERY ORDINARY WORD PASSES. A match can be the head of a longer word joined by dashes, so
 #:   "Ed25519-Key-based authentication" refuses the page for Ed25519-Key; and the letters of a review word can begin a
 #:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side. The
@@ -144,7 +150,8 @@ INTERNE_MARKEN = (
 #: the comments describe every edge correctly.
 #: The shape: a capital A to Z, then capitals, small letters a to z or digits 0 to 9, then one or more parts after a dash
 #: that each begin with a capital A to Z or a digit 0 to 9 (C700E-L1-01, RT-04, F-9, SHA-1, ML-DSA-65, L3-620v6-T15,
-#: R6b-1, Abc-1); or one to four capitals A to Z, then one or more decimal digits of any script, then one letter a to z
+#: R6b-1, Abc-1); or one to four capitals A to Z, then one or more decimal digits of any script that the
+#: interpreter's Unicode database knows, then one letter a to z
 #: or A to Z at most (S120, L4, R6b, ES256, OP17), in this order: a word
 #: without a dash that has a capital after its digits and digits after that capital is no match (NOT EVERY ID IS
 #: CAUGHT above, "finding L6E3"; fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L3-01). A match with a
