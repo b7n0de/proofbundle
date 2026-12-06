@@ -40,6 +40,14 @@ the < of the part is written as what may follow it (`_rr._TEIL_NACH_KLEINER`), a
 (`_rr._NACKTER_AUTOLINK`), the generator writes both, and two cases measure them: one by rule over every start and kind,
 one with markdown-it's linkify reading of bare links where linkify-it-py is installed.
 
+THE SECOND READING OF THAT FIX (2026-12-06, two findings at P1, one of them in the record of this release, and their
+neighbours at P2). The fix refused a < before every character of the local part of an email address, so Python<->Rust,
+plain to every reader, was refused, a regression against the head before the fix. Now a < is refused only before a letter,
+/, ! or ?, or before a run of local part characters that an @ ends; the case by rule holds both sides, Python<->Rust among
+the texts that lie in the part, and markdown-it reads no autolink and no tag at a < the part takes. A bare email address,
+which GitHub's Markdown links like a bare URL, is refused with the other bare links (GFM_STARTS, a form of FORMEN and a
+mutant).
+
 LIMITS, said here. The generator writes the pieces below and nothing else; a text it does not write is not measured. The
 oracle is markdown-it, not GitHub's renderer. Of the extensions of GitHub's Markdown, tables and strikethrough are compared
 everywhere and bare links only where linkify-it-py is installed (the job test of ci.yml installs markdown-it-py alone, so
@@ -85,6 +93,7 @@ FORMEN = {
     "RR1 a tag": 'See <a href="docs/nope.md">x</a>.',
     "L6E15-01 an email autolink with a backtick": "Write to <1`a@b.co> or read [this](docs/nope.md) `.",
     "L6E15-02 a bare URL with a backtick": "See https://a.co/`b and read [this](docs/nope.md) `.",
+    "the second reading of the fix of L6E15-02 a bare email address": "Write to a.b@c.co or read [this](docs/nope.md).",
 }
 
 #: The forms part 2 writes into every string: the ones above, and the two that closed the link the renderer wraps a further
@@ -195,9 +204,11 @@ MUTANTEN = {
         _rr._TEIL_STUECK.pattern.replace(r"`[^`\r\n]+`", r"`[^`\n]+`", 1))),
     "a < may open a tag": ("_TEIL_STUECK", re.compile(_rr._TEIL_STUECK.pattern.replace(
         r"<(?!" + _rr._TEIL_NACH_KLEINER + r")", r"<", 1))),
-    "a < may stand before a digit, as in the fourteenth reading": ("_TEIL_STUECK", re.compile(_rr._TEIL_STUECK.pattern.replace(
-        r"<(?!" + _rr._TEIL_NACH_KLEINER + r")", r"<(?![A-Za-z/!?])", 1))),
+    "a < may begin an email autolink, as in the fourteenth reading": ("_TEIL_STUECK", re.compile(
+        _rr._TEIL_STUECK.pattern.replace(r"<(?!" + _rr._TEIL_NACH_KLEINER + r")", r"<(?![A-Za-z/!?])", 1))),
     "a bare autolink is not refused": ("_NACKTER_AUTOLINK", re.compile(r"(?!x)x")),
+    "a bare email address is not refused": ("_NACKTER_AUTOLINK", re.compile(
+        _rr._NACKTER_AUTOLINK.pattern.split("|[A-Za-z0-9._+-]@", 1)[0], re.IGNORECASE)),
     "a link target may hold angle brackets and quotes": ("_TEIL_STUECK", re.compile(_rr._TEIL_STUECK.pattern.replace(
         _rr._TEIL_ZIELZEICHEN + r"+\)", r"[^\s()\[\]`\\|&]+\)", 1))),
     "a paragraph may hold a line break": ("_TEIL_ANFANG", None),
@@ -316,8 +327,10 @@ def test_an_unknown_kind_of_text_is_refused():
 
 
 #: The starts of an autolink that GitHub's Markdown reads without angle brackets (GFM 0.29-gfm section 6.9 and its protocols
-#: mailto: and xmpp:), written as an independent list here, not read from the rule.
-GFM_STARTS = ("http://a.co/x", "https://a.co/x", "ftp://a.co/x", "www.a.co", "mailto:a@b.co", "xmpp:a@b.co")
+#: mailto: and xmpp:), and a bare email address, which it links as well (the second reading of the fix of L6E15-02),
+#: written as an independent list here, not read from the rule.
+GFM_STARTS = ("http://a.co/x", "https://a.co/x", "ftp://a.co/x", "www.a.co", "mailto:a@b.co", "xmpp:a@b.co", "a@b.co",
+              "x.y+z@a-b.c_d.co")
 
 
 @pytest.mark.parametrize("start", GFM_STARTS)
@@ -331,19 +344,50 @@ def test_every_start_of_a_bare_autolink_is_refused_in_every_kind_and_case(start)
     assert _rr._ausserhalb_des_teils("See [the page](https://a.co/x) here", "einzeilig") == []
 
 
-def test_a_less_than_sign_lies_in_the_part_only_before_a_character_no_autolink_or_tag_begins_with():
-    """L6E15-01 by rule, against the set of CommonMark 0.31.2 written out here: every printable ASCII character after a <
-    that may begin an autolink, an email autolink or raw HTML refuses the line, every other one leaves it in the part."""
-    beginnt = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!#$%&'*+/=?^_`{|}~-")
+#: Written out here from CommonMark 0.31.2, not read from the rule: what may begin a URI autolink or raw HTML after a <
+#: (section 6.5 and 6.6), and the characters of the local part of an email autolink (section 6.5).
+TAG_ODER_URI = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/!?")
+LOKALER_TEIL = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!#$%&'*+/=?^_`{|}~-"
+
+
+def test_a_less_than_sign_lies_in_the_part_only_where_no_autolink_or_tag_can_begin():
+    """L6E15-01 and the second reading of its fix, by rule: a < before a letter, /, ! or ? refuses the line, and so does a <
+    before a run of local part characters that an @ ends; a < before any other printable ASCII character, with no @ after
+    it, leaves the line in the part, Python<->Rust among them (refused by the first fix, a regression)."""
     for c in map(chr, range(0x20, 0x7F)):
         if c in "`[]\\|<":
             continue
         abgelehnt = bool(_rr._ausserhalb_des_teils(f"a <{c} b", "einzeilig"))
-        assert abgelehnt is (c in beginnt), (c, abgelehnt)
+        assert abgelehnt is (c in TAG_ODER_URI), (c, abgelehnt)
+    for c in LOKALER_TEIL:
+        # a domain without a period, so the rule of the bare email address does not decide this line
+        assert _rr._ausserhalb_des_teils(f"a <{c}x@b> b", "einzeilig"), c
+        assert _rr._ausserhalb_des_teils(f"a <x{c}y@b> b", "einzeilig"), c
+    for text in ("Python<->Rust compared", "a <- b", "a <1> b", "a < b", "a <2 and 3> 4", "a <-1 is no address> b",
+                 "a <1 @ b> c"):
+        assert _rr._ausserhalb_des_teils(text, "einzeilig") == [], text
+
+
+@pytest.mark.skipif(not ORAKEL, reason="markdown-it-py, the CommonMark oracle, is not installed (.github/pr-form-requirements.txt pins it)")
+def test_markdown_it_begins_no_autolink_and_no_tag_at_a_less_than_sign_the_part_takes():
+    """The case above with an oracle: for every printable ASCII character after a <, alone, before a word and before a word
+    with an @, every text the part takes holds no link and no raw HTML for markdown-it. Only this direction is measured: the
+    part refuses some texts in which markdown-it begins nothing, a < before a letter that no > closes among them."""
+    md = _md(False)
+    angenommen = 0
+    for c in map(chr, range(0x20, 0x7F)):
+        for text in (f"a <{c} b", f"a <{c}x> b", f"a <{c}x@b> c", f"a <{c}x@b.co> c"):
+            if _rr._ausserhalb_des_teils(text, "einzeilig"):
+                continue
+            angenommen += 1
+            arten = [t.type for t in _inline(md, text)]
+            assert "link_open" not in arten and "html_inline" not in arten, (text, arten)
+    assert angenommen > 50, angenommen
 
 
 @pytest.mark.skipif(importlib.util.find_spec("linkify_it") is None or not ORAKEL,
-                    reason="linkify-it-py is not installed; the job test of ci.yml installs markdown-it-py alone (see LIMITS)")
+                    reason="markdown-it-py or linkify-it-py is not installed; the job test of ci.yml installs markdown-it-py "
+                           "alone (see LIMITS)")
 @pytest.mark.parametrize("seed", (15, 700, 20261206))
 def test_the_rule_reads_every_text_of_the_part_as_markdown_it_reads_it_with_bare_links(seed):
     """L6E15-02 with an oracle: markdown-it with linkify, as GitHub reads bare links (no domain without a scheme or www.,

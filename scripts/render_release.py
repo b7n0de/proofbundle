@@ -614,11 +614,13 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #: - The pieces of a line: a code span of one backtick on each side, with no backtick and no line ending inside; a link
 #:   `[text](target)` whose text holds no bracket, parenthesis, backtick, angle bracket, backslash, pipe or line break and
 #:   whose target is printable ASCII without the space and without any of ()<>[]`'"\|&; a pair of brackets around the same
-#:   kind of text that no (, [ or : follows; a < that no character follows with which an autolink, an email autolink or raw
-#:   HTML may begin (_TEIL_NACH_KLEINER: a letter, a digit or one of .!#$%&'*+/=?^_`{|}~-); a backslash right before * or _;
-#:   and any one character other than a backtick, a bracket, a <, a backslash, a pipe or a line ending.
-#: - Outside a code span and the target of a link, a line holds no start of an autolink that GitHub's Markdown reads without
-#:   angle brackets (_NACKTER_AUTOLINK: http://, https://, ftp://, www., mailto: or xmpp:, in any case).
+#:   kind of text that no (, [ or : follows; a < at which no autolink, email autolink or raw HTML can begin
+#:   (_TEIL_NACH_KLEINER: not before a letter, /, ! or ?, and not before a run of the characters of the local part of an
+#:   email address that an @ ends); a backslash right before * or _; and any one character other than a backtick, a
+#:   bracket, a <, a backslash, a pipe or a line ending.
+#: - Outside a code span and the target of a link, a line holds no autolink that GitHub's Markdown reads without angle
+#:   brackets (_NACKTER_AUTOLINK: the start http://, https://, ftp://, www., mailto: or xmpp:, in any case, and a bare
+#:   email address).
 #: - A text of paragraphs (`absaetze`) is such lines, one paragraph each, separated by exactly one blank line. The text of a
 #:   highlight and an entry line (`einzeilig`) are one such line. Each line starts with a letter, (, [, a backtick, or ** that
 #:   no third * follows.
@@ -639,6 +641,12 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #: was read as code by the rule and rendered unbound; the thirteenth reading's `_zweideutig` had refused that text. And a bare
 #: URL lay in the part, which GitHub's Markdown reads as a link up to the next white space, a backtick included. Both pieces
 #: are now written as what may follow a < and what a line may hold, and the generator writes each start of an autolink.
+#:
+#: THE SECOND READING OF THAT FIX (2026-12-06, two findings at P1 and their neighbours). The fix refused a < before any
+#: character of the local part of an email address, so a text as plain as Python<->Rust was refused where no autolink can
+#: begin, and the source of 7.0.0 had to be reworded. A < is now refused only where CommonMark can begin something at it: a
+#: URI autolink or raw HTML (a letter, /, ! or ?), or an email autolink, which needs a run of local part characters and an
+#: @. And a bare email address, which GitHub's Markdown links as it links a bare URL, is refused with the other bare links.
 _NICHT_IM_BAUM = re.compile(r"https?://|mailto:|#")
 _REFERENZ_DEFINITION = re.compile(r"^ {0,3}\[(?:[^\]\\\n]|\\.)+\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]*)>|(\S+))", re.M)
 _HTML_TAG = re.compile(r"<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>")
@@ -655,21 +663,29 @@ _BLOCKBEGINN = re.compile(r"^(?:[ \t]|#{1,6}(?:[ \t]|$)|>|[*+-](?:[ \t]|$)|\d{1,
                           r"|(?:[*_-][ \t]*){3,}$|=+[ \t]*$|-+[ \t]*$|<|\|)", re.M)
 #: The start of what CommonMark may read as raw HTML or a URI autolink (sections 6.5 and 6.6): a < before a letter, a slash,
 #: an exclamation mark or a question mark. `_zweideutig` reads it. An email autolink may also start with a digit or another
-#: character of its local part (fifteenth delta reading, L6E15-01); the part refuses a < before any of them, see
-#: _TEIL_NACH_KLEINER below.
+#: character of its local part (fifteenth delta reading, L6E15-01); the part refuses a < before a run of them that an @
+#: ends, see _TEIL_NACH_KLEINER below.
 _HTML_OEFFNER = re.compile(r"<[A-Za-z/!?]")
-#: What may not follow a < of the part: a character with which CommonMark 0.31.2 may begin a URI autolink (a letter), an
-#: email autolink (a character of its local part, section 6.5: a letter, a digit or one of .!#$%&'*+/=?^_`{|}~-), raw HTML or
-#: a comment, declaration or processing instruction (a letter, /, ! or ?). Written as the whole set, so a < passes only
-#: before a character that can begin none of them, such as a space (fifteenth delta reading, L6E15-01: the part let a < pass
-#: before a digit, and `<1`a@b.co>` is an email autolink whose backtick paired with a later one).
-_TEIL_NACH_KLEINER = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]"
-#: The starts of an autolink that GitHub's Markdown reads without angle brackets (GFM 0.29-gfm section 6.9, autolinks
-#: extension, and the protocols mailto: and xmpp: of it): such a link runs to the next white space or <, a backtick
-#: included, so a code span or a link after it is read otherwise (fifteenth delta reading, L6E15-02). In any case, as GitHub
-#: compares the scheme without case. Refused in the plain text of a line of the part, outside a code span and outside the
-#: target of a link.
-_NACKTER_AUTOLINK = re.compile(r"(?:https?|ftp)://|www\.|mailto:|xmpp:", re.IGNORECASE)
+#: The characters of the local part of an email autolink, CommonMark 0.31.2 section 6.5.
+_LOKALER_TEIL = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]"
+#: What may not follow a < of the part, as a look-ahead: a character with which CommonMark 0.31.2 may begin a URI autolink
+#: (a letter) or raw HTML, a comment, declaration or processing instruction (a letter, /, ! or ?); or a run of the
+#: characters of the local part that an @ ends, with which an email autolink begins (section 6.5). A < passes before
+#: anything else: a space, a digit or - that no @ follows, as in Python<->Rust. The fifteenth delta reading found a < before
+#: a digit in the part (L6E15-01: `<1`a@b.co>` is an email autolink whose backtick paired with a later one); its first fix
+#: refused a < before every character of the local part, and the second reading of that fix found that it refused plain
+#: text where no autolink can begin. The look-ahead refuses a little more than CommonMark links: a run and an @ with no
+#: domain or no > after it.
+_TEIL_NACH_KLEINER = r"[A-Za-z/!?]|" + _LOKALER_TEIL + r"+@"
+#: The autolinks that GitHub's Markdown reads without angle brackets (GFM 0.29-gfm section 6.9, autolinks extension, and
+#: the protocols mailto: and xmpp: of it): the start of a link, which runs to the next white space or <, a backtick
+#: included, so a code span or a link after it is read otherwise (fifteenth delta reading, L6E15-02); and a bare email
+#: address, characters of its local part (a letter, a digit, ., -, _ or +), an @ and a domain with a period (the second
+#: reading of that fix). In any case, as GitHub compares the scheme without case. The address is refused a little more
+#: often than GitHub links it: also where its last character is - or _. Refused in the plain text of a line of the part,
+#: outside a code span and outside the target of a link.
+_NACKTER_AUTOLINK = re.compile(r"(?:https?|ftp)://|www\.|mailto:|xmpp:|[A-Za-z0-9._+-]@[A-Za-z0-9_-]+\.[A-Za-z0-9_-]",
+                               re.IGNORECASE)
 #: The pieces of a line of the part (see THE PART IS WRITTEN AS WHAT IT HOLDS above), in this order: a code span, a link, a
 #: pair of brackets that no (, [ or : follows, a < before which no autolink or tag may begin, an escaped * or _, and any
 #: other single character.
