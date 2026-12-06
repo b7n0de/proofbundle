@@ -69,9 +69,13 @@ class _BoundedRepr(_reprlib.Repr):
     ``memoryview`` as a new view over private bytes, a dataclass as a new object of its class whose fields are read
     in turn; a leaf ``canonical._art_des_blatts`` calls an atom (an exact ``complex``, ``range``, ``Decimal``,
     ``date`` or ``timedelta``, a ``datetime`` or ``time`` without the caller's ``tzinfo`` or with the standard
-    library's ``timezone``, a path of ``pathlib``, a frozenset of such values, an object of a class of this package
-    that is no subclass of ``str``, ``bytes``, ``int`` or ``float``) is handed on as it is and written by its own
-    ``repr()``; a subclass of ``str``, ``bytes``, ``int`` or ``float`` is held as the value it stores; and every
+    library's ``timezone``, a path of ``pathlib``, a frozenset that ``canonical._schluessel_von`` keeps as it is, an
+    object of a class of this package that is no subclass of ``str``, ``bytes``, ``int`` or ``float``, and a class of
+    this package given as a value) is handed on as it is and written by its own ``repr()``. Which frozenset that
+    function keeps is its own rule: a path, a ``datetime`` or ``time`` with any ``tzinfo`` and an object of this
+    package are atoms but no items it keeps, so a frozenset holding one is a stand-in (fifteenth delta reading, findings
+    L6E15-03 and -04: this sentence called every such frozenset an atom and left the class of this package out).
+    A subclass of ``str``, ``bytes``, ``int`` or ``float`` is held as the value it stores; and every
     other value, an object of the interpreter or of the standard library that neither list names among them (a
     ``Fraction``, a ``UUID``, ``timezone.utc``, ``Ellipsis``, a ``slice``), is the stand-in the reading puts in
     its place (``_membership.Fremdkoerper``). A stand-in holds nothing of the caller and is written by the ``repr()``

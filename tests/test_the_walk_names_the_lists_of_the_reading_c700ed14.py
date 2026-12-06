@@ -70,6 +70,37 @@ def _atomtypen():
     return typen - {"frozenset", "pfadtyp"}
 
 
+def _atomausgaenge():
+    """Each exit of `_art_des_blatts` that answers ``"atom"``, by the condition of the statement it stands in: the test of
+    an ``if`` or the iterable of a ``for`` at the top of the function, named by the sorted names it reads (not by its
+    text, which ``ast.unparse`` writes with other parentheses on another version of Python). Fifteenth delta reading, findings
+    L6E15-03 and -04: `_atomtypen` read the ``typ is X`` comparisons alone, so the frozenset that `_schluessel_von` decides
+    and a class of this package given as a value were no exit this guard knew."""
+    funktion = ast.parse(inspect.getsource(canonical._art_des_blatts).lstrip()).body[0]
+
+    def atom(k):
+        return any(isinstance(r, ast.Return) and isinstance(r.value, (ast.Constant, ast.IfExp)) and "'atom'" in ast.unparse(r.value)
+                   for r in ast.walk(k))
+
+    def namen(k):
+        return " ".join(sorted({n.id for n in ast.walk(k) if isinstance(n, ast.Name)}))
+    return [namen(s.test if isinstance(s, ast.If) else s.iter) for s in funktion.body
+            if isinstance(s, (ast.If, ast.For)) and atom(s)]
+
+
+#: Each exit and the words the paragraph names it with; test_RED_every_atom_exit_writes_what_the_paragraph_says measures
+#: a value of each, both directions where the exit decides by the value.
+AUSGAENGE = {
+    "Decimal complex date range timedelta typ": "``timedelta``",
+    "datetime dt_time typ": ("a ``datetime`` or ``time`` without the caller's ``tzinfo`` or with the standard "
+                                          "library's ``timezone``"),
+    "_PFADTYPEN": "a path of ``pathlib``",
+    "frozenset typ": "a frozenset that ``canonical._schluessel_von`` keeps as it is",
+    "_pakettyp typ": "an object of a class of this package",
+    "issubclass typ type": "a class of this package given as a value",
+}
+
+
 #: How the paragraph writes each name the code uses.
 IM_ABSATZ = {"dict": "``dict``", "list": "``list``", "tuple": "``tuple``", "set": "``set``", "bytearray": "``bytearray``",
              "deque": "``collections.deque``", "array.array": "``array.array``", "complex": "``complex``",
@@ -120,6 +151,45 @@ class TheParagraphNamesTheListsOfTheReading(unittest.TestCase):
         mv = memoryview(b"ab")
         self.assertTrue(render_safe(mv).startswith("<memory at 0x"))
         self.assertNotEqual(render_safe(mv), repr(mv), "the copy is a new view")
+
+    def test_the_code_holds_the_atom_exits_this_guard_knows(self):
+        self.assertEqual(_atomausgaenge(), list(AUSGAENGE))
+
+    def test_the_paragraph_names_every_atom_exit_and_no_frozenset_of_such_values(self):
+        absatz = _absatz()
+        fehlt = [k for k in _atomausgaenge() if AUSGAENGE[k] not in absatz]
+        self.assertEqual(fehlt, [])
+        self.assertNotIn("a frozenset of such values", absatz)
+
+    def test_RED_every_atom_exit_writes_what_the_paragraph_says(self):
+        """Both directions where the exit decides by the value: an atom by its own repr(), the rest a stand-in."""
+        import pathlib
+        from proofbundle.errors import ProofBundleError
+
+        class FremdeZone(datetime.tzinfo):
+            def utcoffset(self, dt):
+                return datetime.timedelta(0)
+        atom = {"datetime with timezone.utc": datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+                "path": pathlib.PurePosixPath("a"), "frozenset of kept items": frozenset({1, "a", (2, b"x")}),
+                "object of this package": ProofBundleError("x"), "class of this package": ProofBundleError}
+        stellvertreter = {"datetime with the caller's tzinfo": datetime.datetime(2026, 1, 1, tzinfo=FremdeZone()),
+                          "frozenset holding a path": frozenset({pathlib.PurePosixPath("a")}),
+                          "frozenset holding a datetime with timezone.utc":
+                              frozenset({datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)}),
+                          "frozenset holding an object of this package": frozenset({ProofBundleError("x")})}
+        for name, wert in atom.items():
+            with self.subTest(atom=name):
+                self.assertEqual(render_safe(wert), repr(wert))
+        for name, wert in stellvertreter.items():
+            with self.subTest(stand_in=name):
+                self.assertRegex(render_safe(wert), STELLVERTRETER)
+
+    def test_control_the_paragraph_of_8794793a_misses_two_exits(self):
+        alt = ("a path of ``pathlib``, a frozenset of such values, an object of a class of this package that is no subclass "
+               "of ``str``, ``bytes``, ``int`` or ``float``) is handed on as it is")
+        fehlt = [k for k in AUSGAENGE if AUSGAENGE[k] not in alt and k not in (
+            "Decimal complex date range timedelta typ", "datetime dt_time typ")]
+        self.assertEqual(fehlt, ["frozenset typ", "issubclass typ type"])
 
     def test_control_the_paragraph_of_a452454e_counted_by_hand(self):
         alt = ("an object of the interpreter, of the standard library or of this package, a ``memoryview`` and a dataclass "
