@@ -6,8 +6,8 @@ closed; 228bcA-02, outcome's nested value types were never read; lens B, 228bcB-
 tests/test_the_decision_validator_refuses_what_its_schema_refuses.py tried no value of the right type
 and the wrong shape. Measuring the premise showed two more readings. trust_pack still anchored with
 `^..$` after a9269f65 changed eight other modules and its guard named the ones it checked. And every
-RFC3339 and 0.1.x pattern in eight modules took Unicode digits, which the schemas' ECMA-262 `\\d` does
-not, while the oracle itself, python-jsonschema, reads `pattern` with Python's `re` and could see
+RFC3339 and 0.1.x pattern in eight modules took every decimal digit that the Unicode database of the
+interpreter knows, which the schemas' ECMA-262 `\\d` does not, while the oracle itself, python-jsonschema, reads `pattern` with Python's `re` and could see
 neither.
 
 WHAT IS PINNED. (1) The oracle (tests/_schema_oracle.py) reads `pattern` as ECMA-262, and a case shows
@@ -240,7 +240,8 @@ class EveryValidatorRefusesWhatItsSchemaRefuses(unittest.TestCase):
 # named by hand; trust_pack was on neither list and kept `^..$` for two months. This sweep is derived:
 # every call of a function of `re` under src/proofbundle, by any name a module binds to it (`import re as
 # _re`, `from re import fullmatch`), whose pattern is a literal or a `+` of literals. A Unicode class
-# (`\d`, `\w`, `\s`, `\b`) without the ASCII flag is a finding in every pattern, anchored or not,
+# (`\d`, `\w`, `\s`, `\b`, whose sets the Unicode database of the interpreter decides) without the ASCII flag is
+# a finding in every pattern, anchored or not,
 # since a pattern compiled without anchors is judged whole by a later `.fullmatch`; a pattern that ends
 # in `$` is a finding wherever it is used. The lens on 8a6c19e7 wrote 12 forms past the first form of
 # this sweep, which read only calls on the name `re` with patterns anchored at both ends; the private
@@ -365,7 +366,7 @@ class TheMeasuredConsequencesAreGone(unittest.TestCase):
 
     def test_an_agent_review_time_or_version_in_other_digits_is_refused(self):
         """Owner decision, 2026-09-26. agent_review read RFC3339 times and schemaVersion with Python's `\\d`,
-        which takes every Unicode decimal digit. On our published v0.1 receipt, a declaredAt in fullwidth
+        which takes every decimal digit that the Unicode database of the interpreter knows. On our published v0.1 receipt, a declaredAt in fullwidth
         digits and a schemaVersion with an Arabic-Indic digit were valid before this change; now each is
         refused by the check v0.1, v0.2 and v0.3 share (for v0.2 and v0.3, over the errors the base
         already has there). `revisedAt` reads the same constant as declaredAt."""

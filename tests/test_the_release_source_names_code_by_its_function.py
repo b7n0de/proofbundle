@@ -63,8 +63,10 @@ line is not read as one, so "holds 39 cases" and "than for 6.6.1" after a path p
 its sentence, or with no path in the sentence, is not read either; and a name with another suffix than those above,
 outside the directories above, is not read as a path (MANIFEST.in, formal/z381_pruefentscheidung/Cargo.lock). A path
 under one of the directories above runs on over the word characters of Python's re (letters, digits and the underscore,
-beyond ASCII too, such as ½), dots, hyphens and slashes, so a mark written onto it with no white space between is read as
-part of the path, not as a mark: "src/proofbundle/renewal.py.Line 901" and "src/proofbundle/renewal.py-L901" pass; any
+beyond ASCII too, such as ½, as far as the Unicode database of the interpreter running the test knows them), dots,
+hyphens and slashes, so a mark written onto it with no white space between is read as part of the path, not as a mark
+(U+10D50, a letter since Unicode 16.0, is none under Python 3.10 to 3.13, so a mark glued with it refuses the field;
+twelfth delta reading, finding C700ED12-L3-03): "src/proofbundle/renewal.py.Line 901" and "src/proofbundle/renewal.py-L901" pass; any
 other character ends the path, and a mark after it refuses the field. Onto a name outside those directories, and onto
 CHANGELOG.md, a mark glued with a character that is no word character is read as a mark and refuses the field
 ("renewal.py.Line 901", "renewal.py-L901", "CHANGELOG.md.Line 43"; seventh delta reading, finding L6E7-02), and one glued
@@ -382,7 +384,9 @@ def test_RED_a_mark_written_onto_a_path_under_a_directory_is_part_of_the_path_an
 
 
 #: Eighth delta reading of deep gate E for 7.0.0, finding L6E8-04: the character between a name and a glued mark decides.
-KLEBER = string.ascii_letters + string.digits + "_" + ".-/" + "\u00bd\u00e9" + ",;:()"
+#: U+10D50 since the twelfth delta reading (C700ED12-L3-03): a letter of Unicode 16.0 that the databases of Python 3.10
+#: to 3.13 leave unassigned; the oracle asks the interpreter, so it decides as that database does.
+KLEBER = string.ascii_letters + string.digits + "_" + ".-/" + "\u00bd\u00e9" + ",;:()" + "\U00010d50"
 
 
 def test_RED_the_character_between_a_name_and_a_glued_mark_decides_as_the_docstring_says():
@@ -401,10 +405,11 @@ def test_RED_the_character_between_a_name_and_a_glued_mark_decides_as_the_docstr
             passes = (wort(g) or g in ".-/") if unter else wort(g)
             assert (not _problems(source)) is passes, (name, g)
             checked += 1
-    assert checked == 3 * len(KLEBER) == 3 * 73
+    assert checked == 3 * len(KLEBER) == 3 * 74
     doc = " ".join(__doc__.split())
     for words in ('"renewal.py_Line 901"', '"CHANGELOG.md_Line 43"', "such as \u00bd", "the word characters of Python's re",
-                  "any other character ends the path"):
+                  "any other character ends the path",
+                  "as far as the Unicode database of the interpreter running the test knows them"):
         assert words in doc, words
 
 

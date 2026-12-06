@@ -30,7 +30,8 @@ The lens on d6d89763 wrote two more past it: ``TRACE /home/x`` and ``CONNECT /ho
 although both are HTTP methods (RFC 9110 section 9), and ``/home/`` followed by a name whose first
 letter is not ASCII (a capital E with an acute accent) was not read at all, because the first letter
 had to be ``[A-Za-z_]``. The method list now names all nine methods of RFC 9110 and RFC 5789, and the
-first letter is any letter or ``_`` (``[^\\W\\d]``, which is Unicode-aware for a ``str`` pattern).
+first letter is any letter or ``_`` (``[^\\W\\d]``, which for a ``str`` pattern reads every letter that the Unicode
+database of the interpreter knows).
 """
 from __future__ import annotations
 
@@ -51,7 +52,7 @@ _HTTP_METHODS = ("GET", "PUT", "HEAD", "POST", "PATCH", "TRACE", "DELETE", "CONN
 # character or a dash no longer follows it, so the name alone is a path, and so is the name before a
 # slash, a quote, a comma or the end of the text. The first letter of the name is any letter or `_`
 # (`[^\W\d]`: a word character that is not a digit), so a name that starts with a letter outside
-# ASCII is read too.
+# ASCII that the Unicode database of the interpreter knows is read too.
 _LOCAL_PATH = re.compile(
     r"(?:(?<![\w.\-/\\])" + "".join(rf"(?<!\b{m} )" for m in _HTTP_METHODS)
     + r"|(?<=(?i:file)://)|(?<=(?i:file://localhost)))"

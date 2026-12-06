@@ -45,7 +45,7 @@ def test_RED_each_form_reads_the_digits_and_capitals_the_comment_names():
     ziffern = _alle("Nd")
     assert len(ziffern) > 600 and set(ASCII_ZIFFERN) <= set(ziffern)
     for d in ziffern:
-        # the second form: one to four capitals, then decimal digits of any script
+        # the second form: one to four capitals, then decimal digits of any script this interpreter's database knows
         assert _rr.interne_marken(f"finding S{d}{d}"), ("the second form reads every decimal digit", hex(ord(d)))
         # the first form: a part after a dash begins with a digit 0 to 9 alone
         assert bool(_rr.interne_marken(f"finding AB-{d}{d}")) is (d in ASCII_ZIFFERN), ("the first form", hex(ord(d)))
@@ -67,7 +67,28 @@ def test_RED_each_form_reads_the_digits_and_capitals_the_comment_names():
 #: digit a later version added is no digit, and a letter a later version added is no word character. The same words stood
 #: in four comments of src/ on `\\d`. Every sentence of the prose of src/ and scripts/ that names such a set names the
 #: interpreter.
-UNICODE_MENGE = re.compile(r"every (?:Unicode )?decimal digit|decimal digits? of any script|letters? outside ASCII", re.I)
+#:
+#: TWELFTH DELTA READING (findings L6E12-03, C700ED12-L3-03, -04 and -05): the guard knew three wordings and read src/ and
+#: scripts/, and four sentences passed it ("are Unicode-wide", "digits of other scripts", "a word character in ANY script",
+#: "took Unicode digits"), one more in the docstring of a rule under tests/. So the guard no longer lists wordings. A
+#: sentence that ties a character class (`\\d`, `\\w`, `isdigit` and its kin, a word character, a digit the sentence
+#: qualifies by a set: a decimal digit, a Unicode digit, the digits of a script) to a set beyond ASCII (Unicode, other,
+#: any, every or all scripts, outside or beyond ASCII, non-ASCII, Unicode-wide, category Nd or Nl) names the interpreter,
+#: in the prose of src/, scripts/ and tests/, where text in quotation marks is a citation and not read. Every Python file
+#: of the three folders is read; one that does not parse fails the guard rather than being passed over. A digit alone is
+#: no class: a hex digit, the `<digit>` of a list marker and the digits a test feeds in are decided by no class of re or
+#: str, and the first run of this guard read four such sentences (the negative control below).
+KLASSENWORT = re.compile(r"\\[dw]|\b(?:isdigit|isalnum|isalpha|isdecimal|isnumeric)\b|word characters?|decimal digits?"
+                         r"|\bUnicode (?:decimal )?digits?|\bdigits? of (?:other|any|every|all) scripts?", re.I)
+JENSEITS_ASCII = re.compile(r"\bUnicode\b|\b(?:other|any|every|all) scripts?\b|beyond ASCII|outside ASCII|non-ASCII"
+                            r"|Unicode-wide|category N[dl]\b", re.I)
+ZITAT = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d|\u201e[^\u201c\u201d]*[\u201c\u201d]")
+
+
+def _nennt_eine_menge(satz):
+    """Whether a sentence ties a character class to a set beyond ASCII, text in quotation marks left out."""
+    ohne = ZITAT.sub(" ", satz)
+    return bool(KLASSENWORT.search(ohne) and JENSEITS_ASCII.search(ohne))
 
 
 def _prosa(quelle):
@@ -95,14 +116,17 @@ def _saetze(text):
 
 
 def test_RED_a_sentence_that_names_a_set_of_unicode_names_the_interpreter():
-    gefunden = 0
-    for pfad in sorted(list((REPO / "src" / "proofbundle").rglob("*.py")) + list((REPO / "scripts").rglob("*.py"))):
-        for stueck in _prosa(pfad.read_text(encoding="utf-8")):
-            for satz in _saetze(stueck):
-                if UNICODE_MENGE.search(satz):
-                    gefunden += 1
-                    assert "interpreter" in satz, (pfad.name, satz[:200])
-    assert gefunden >= 7, "the guard reads the sentences it was written for"
+    gefunden, dateien = 0, 0
+    for ordner in (REPO / "src" / "proofbundle", REPO / "scripts", REPO / "tests"):
+        for pfad in sorted(ordner.rglob("*.py")):
+            dateien += 1
+            for stueck in _prosa(pfad.read_text(encoding="utf-8")):
+                for satz in _saetze(stueck):
+                    if _nennt_eine_menge(satz):
+                        gefunden += 1
+                        assert "interpreter" in satz, (str(pfad.relative_to(REPO)), satz[:200])
+    assert dateien > 1000, "the guard reads the three folders"
+    assert gefunden >= 31, ("the guard reads the sentences it was written for", gefunden)
 
 
 def test_control_the_sentences_of_3c2ec49d_are_caught():
@@ -111,8 +135,30 @@ def test_control_the_sentences_of_3c2ec49d_are_caught():
                 "#:   of Python's re at their ends, so a word character right beside an id, such as an underscore or a letter outside\n"
                 "#:   ASCII, keeps it from matching.",
                 "# [0-9], not \\d: in a str pattern \\d is every\n# Unicode decimal digit, which int() then reads as a number.\n"):
-        saetze = [s for p in _prosa(alt) for s in _saetze(p) if UNICODE_MENGE.search(s)]
+        saetze = [s for p in _prosa(alt) for s in _saetze(p) if _nennt_eine_menge(s)]
         assert len(saetze) == 1 and "interpreter" not in saetze[0], saetze
+
+
+def test_control_the_sentences_of_c7c726ca_are_caught():
+    """The five sentences the twelfth delta reading found past the guard of the eleventh, as they stood at c7c726ca: each is
+    read as naming a set, and none names the interpreter. A citation in quotation marks is not read."""
+    for alt in ("# refuses. An explicit class, because `\\d` and `isdigit` are\n# Unicode-wide.\n",
+                "# `str.isdigit()` also held for digits of other scripts and a root was only measured.\n",
+                "#: is wider: a word character in ANY script, plus the punctuation an identifier may carry.\n",
+                '"""every RFC3339 and 0.1.x pattern in eight modules took Unicode digits, so it accepted a fullwidth date."""\n',
+                '"""A path runs on over the word characters of Python\'s re (letters, digits and the underscore, beyond ASCII '
+                'too, such as \u00bd), dots, hyphens and slashes."""\n'):
+        saetze = [s for p in _prosa(alt) for s in _saetze(p) if _nennt_eine_menge(s)]
+        assert len(saetze) == 1 and "interpreter" not in saetze[0], (alt, saetze)
+    zitat = '# The comment said "every decimal digit of Unicode" and was fixed.\n'
+    assert [s for p in _prosa(zitat) for s in _saetze(p) if _nennt_eine_menge(s)] == []
+    # A digit alone is no class: the four sentences the first run of the widened guard read name no set a class reads.
+    for kein in ("# A commitment is ``sha256:`` and hex digits, so one outside ASCII matches nothing.\n",
+                 "# A line that starts with `<digit>.` reads as a block start; the patterns are ASCII, so Unicode-homoglyph "
+                 "evasion is a residual.\n",
+                 "# (4) End to end, agent-review's time and version in non-ASCII digits.\n",
+                 "# non-ASCII digits and a zero width\n"):
+        assert [s for p in _prosa(kein) for s in _saetze(p) if _nennt_eine_menge(s)] == [], kein
 
 
 def test_RED_a_letter_or_digit_the_interpreter_does_not_know_is_none_to_the_rule():

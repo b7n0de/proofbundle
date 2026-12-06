@@ -157,7 +157,13 @@ _KENNUNG_ZEICHEN = "A-Za-z0-9._-"
 #:
 #: The two answer different questions. `_KENNUNG_ZEICHEN` says what an identifier may CONTAIN,
 #: and it is ASCII on purpose. This one says what may not FOLLOW one, and the right answer there
-#: is wider: a word character in ANY script, plus the punctuation an identifier may carry.
+#: is wider: a word character of Python's re in any script, as the Unicode database of the
+#: interpreter running this script knows it, plus the punctuation an identifier may carry. A letter
+#: that a later version of Unicode added is no word character to an older interpreter, so it ends
+#: the identifier there: `## N1` followed by U+0870, a letter since Unicode 14.0, is cut as `N1`
+#: under Python 3.10 and not under 3.11 to 3.14, and followed by U+10D50, a letter since Unicode
+#: 16.0, under 3.10 to 3.13 and not under 3.14, measured with this boundary under each (twelfth
+#: delta reading of deep gate E for 7.0.0, findings L6E12-03 and C700ED12-L3-04).
 #:
 #: The cross-reading asked for the case and it fell: with an ASCII-only boundary, `## N1<umlaut>`
 #: was cut as evidence for `N1`, although that heading names a token which is not `N1` and which

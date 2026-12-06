@@ -188,7 +188,7 @@ class L8TrustPackPatternsHoldTheSchemaDialect(unittest.TestCase):
     """PROPERTY: the validator accepts nothing schemas/trust-pack-v0.1.schema.json refuses. The
     schema's patterns are ECMA-262, where `$` is the end of the input and `\\d` is [0-9];
     trust_pack.py compiles them for Python `re` with `^...$` and `\\d`, where `$` also matches before
-    a final newline and `\\d` matches every Unicode decimal digit. The sibling modules carry the
+    a final newline and `\\d` matches every decimal digit that the Unicode database of the interpreter knows. The sibling modules carry the
     `\\A..\\Z` fix (decision, outcome, run_ledger, relation, verification_summary, agent_review);
     trust_pack.py does not. P1: the validator's verdict is "valid" for a value the schema refuses."""
 

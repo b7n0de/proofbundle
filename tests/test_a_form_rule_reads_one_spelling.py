@@ -1,8 +1,8 @@
 """631 part 2, P2 group 2 of CODEX-DEFEKTSUCHE-630-KANDIDAT-01 (at 98b168b9): a form rule admits the one spelling it
 names.
 
-Measured at 063b4e22. The v0.2 shape check read `evaluatedAt` with `\\d`, which in a str pattern matches every Unicode
-decimal digit: a signed v0.2 statement with `evaluatedAt` "٢٠٢٦-07-05T12:00:00Z" (Arabic-Indic year), with a
+Measured at 063b4e22. The v0.2 shape check read `evaluatedAt` with `\\d`, which in a str pattern matches every
+decimal digit that the Unicode database of the interpreter knows: a signed v0.2 statement with `evaluatedAt` "٢٠٢٦-07-05T12:00:00Z" (Arabic-Indic year), with a
 fullwidth hour, a Devanagari offset or a Bengali fraction verified ok=True with predicate_shape_ok True, exactly as
 the ASCII spelling. `MerkleAccumulator.restore` read the frontier by iterating it: a correctly signed empty state with
 `frontier` {} or "" restored like the [] that `state()` writes. Controls: the ASCII date-time and the written [] keep
