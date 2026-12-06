@@ -850,7 +850,8 @@ def _parse_header_spec(flag: str, spec: str) -> tuple[str, str]:
 
     ONE READER, THE LOADER'S PATTERNS. `bytes.fromhex` took ASCII white space between the byte pairs, so
     `--bitcoin-header` put into the header map a root the policy loader refuses, and `--bundled-header` asked
-    `str.isdigit()` of a height, which also holds for "٣", "８００" and "²" (the reading of pull request 439, Z2, and
+    `str.isdigit()` of a height, which under the Unicode database of the interpreter
+    also holds for "٣", "８００" and "²" (the reading of pull request 439, Z2, and
     its neighbour). Two ways of supplying the same trust material now take the same values."""
     from .policy import _BITCOIN_HEIGHT, _BITCOIN_ROOT  # noqa: PLC0415
     if ":" not in spec:

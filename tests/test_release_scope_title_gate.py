@@ -859,7 +859,8 @@ def test_codex_runde_eins_p1_das_tor_hat_einen_aufrufer():
 
 # ---------------------------------------------------------------------------------------------
 # Found by running the first fix rather than by reading it, 2026-09-16. `\s` in Python matches
-# U+00A0 and U+2009 as readily as a space, and it matches a newline, so the anchored expression
+# U+00A0 and U+2009, white space in the Unicode database of the interpreter, as readily as a
+# space, and it matches a newline, so the anchored expression
 # bound the first line and said nothing about the rest.
 #
 # The first version of these very cases was toothless: the separators were typed as ordinary

@@ -25,7 +25,8 @@ as ``<name>``. NOT READ, and stated as limits: a ``file:`` URL that names anothe
 root other than ``/home`` and ``/Users`` (``/root``, ``/var/folders/...``), ``~`` and ``~name``, and
 a name that starts with a decimal digit, ``\\d`` of Python's re, category Nd in the Unicode database of the
 interpreter (a digit also starts a numbered directory such as ``/home/2024``, so the form cannot tell the two apart). A name that starts with another digit,
-such as ² or ½, starts with a word character that is no decimal digit and is read (thirteenth delta reading of deep
+such as ² or ½, starts with a word character that is no decimal digit in the Unicode database of the
+interpreter and is read (thirteenth delta reading of deep
 gate E for 7.0.0, finding L6E13-02: this sentence said a name that starts with a digit is not read).
 
 The lens on d6d89763 wrote two more past it: ``TRACE /home/x`` and ``CONNECT /home/x`` were refused

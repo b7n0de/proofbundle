@@ -98,13 +98,58 @@ JENSEITS_ASCII = re.compile(r"\bUnicode\b|\b(?:other|any|every|all) scripts?\b|b
 ZITAT = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d|\u201e[^\u201c\u201d]*[\u201c\u201d]")
 #: An example of a character beyond ASCII: one letter or digit outside ASCII alone in single quotes or backticks ('²').
 BEISPIEL = re.compile(r"['`]([^\x00-\x7f])['`]")
+#: FOURTEENTH DELTA READING (findings L6E14-01, C700ED14-L3-05 and -06): eleven sentences passed the guard of the
+#: thirteenth. It told a set beyond ASCII from a list of forms, struck every text in double quotation marks as a citation
+#: with the examples in it ("²"), and read no code point written as U+00A0 or \u0663 and no name of a space ("a no-break
+#: space", NBSP). A list of the forms of an example is one form short each time. So a sentence also ties a class to a set
+#: beyond ASCII when it holds an example of the set that class reads: a character outside ASCII in quotation marks or
+#: backticks (at most 12 characters between them) or right after "such as", "e.g.", "for example" or "like"; a code point
+#: (U+XXXX, \uXXXX, \UXXXXXXXX, or \xNN from 0x80 on); and, for `\s` and `isspace`, the name of a space. An example counts
+#: for the class whose set holds it, by its category in the Unicode database of the interpreter running the guard: a number
+#: (N) for `\d`, `isdigit` and their kin, a separator (Z) for `\s` and `isspace`, a letter or a number for `\w`, `isalnum`
+#: and `isalpha`, a letter, number, punctuation, symbol or separator for `isprintable`; a code point that database leaves
+#: unassigned counts for each. A character outside ASCII in the running text, unquoted, is no example (a dash in a German
+#: comment, the box-drawing line of a heading), and text in quotation marks still names no class.
+KLASSEN_MENGE = (
+    (re.compile(r"\\d|(?-i:\b(?:isdigit|isdecimal|isnumeric)\b)|decimal digits?|\bUnicode (?:decimal )?digits?", re.I), "N"),
+    (re.compile(r"\\s|(?-i:(?<!unicode\.)\bisspace\b)", re.I), "Z"),
+    (re.compile(r"\\w|(?-i:\b(?:isalnum|isalpha)\b)|word characters?", re.I), "LN"),
+    (re.compile(r"(?-i:\bisprintable\b)", re.I), "LNPSZ"),
+)
+CODEPUNKT = re.compile(r"\bU\+([0-9A-Fa-f]{4,6})\b|\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})|\\x([89A-Fa-f][0-9A-Fa-f])")
+LEERNAME = re.compile(r"\b(?:no-break|non-breaking|narrow(?: no-break)?|thin|hair|figure|ideographic|em|en|zero[- ]width)\s+spaces?\b"
+                      r"|\bNBSP\b|\bNNBSP\b|\bZWSP\b|\bline separator\b|\bparagraph separator\b", re.I)
+ANGEFUEHRT = re.compile(r"['\"`\u201c\u2018]([^'\"`\u201d\u2019\n]{1,12})['\"`\u201d\u2019]")
+SOLCHE = re.compile(r"\b(?:such as|e\.g\.|for example|like)\s+(\S+(?:\s+(?:or|and)\s+\S+)*)")
+
+
+def _beispiele(satz):
+    """The examples of a sentence (see FOURTEENTH DELTA READING above): each character outside ASCII in quotation marks or
+    backticks or after such as, e.g., for example or like, and each code point written as one."""
+    zeichen = [c for m in ANGEFUEHRT.finditer(satz) for c in m.group(1) if ord(c) > 0x7F]
+    zeichen += [c for m in SOLCHE.finditer(satz) for c in m.group(1) if ord(c) > 0x7F]
+    for m in CODEPUNKT.finditer(satz):
+        wert = int(next(g for g in m.groups() if g), 16)
+        if wert <= 0x10FFFF:
+            zeichen.append(chr(wert))
+    return zeichen
 
 
 def _nennt_eine_menge(satz):
-    """Whether a sentence ties a character class to a set beyond ASCII, text in quotation marks left out."""
+    """Whether a sentence ties a character class to a set beyond ASCII, a class in quotation marks left out: by a word for
+    such a set, by an example in single quotes or backticks, or by an example of the set its class reads."""
     ohne = ZITAT.sub(" ", satz)
+    if not KLASSENWORT.search(ohne):
+        return False
     beispiel = any(unicodedata.category(c)[0] in "LN" for c in BEISPIEL.findall(ohne))
-    return bool(KLASSENWORT.search(ohne) and (JENSEITS_ASCII.search(ohne) or beispiel))
+    if JENSEITS_ASCII.search(ohne) or beispiel:
+        return True
+    kategorien = "".join(k for muster, k in KLASSEN_MENGE if muster.search(ohne))
+    for c in _beispiele(satz):
+        kategorie = unicodedata.category(c)
+        if kategorie == "Cn" or kategorie[0] in kategorien:
+            return True
+    return "Z" in kategorien and bool(LEERNAME.search(satz))
 
 
 def _verschmilzt_d_und_isdigit(satz):
@@ -153,8 +198,9 @@ def test_RED_a_sentence_that_names_a_set_of_unicode_names_the_interpreter():
                             fehler.append((str(pfad.relative_to(REPO)), satz[:200]))
     assert fehler == [], fehler
     assert dateien > 1000, "the guard reads the three folders"
-    # 33 measured at the thirteenth delta reading's fix, this file and the sentences on Go's unicode.IsSpace no longer read
-    assert gefunden >= 30, ("the guard reads the sentences it was written for", gefunden)
+    # 45 measured at the fourteenth delta reading's fix (33 at the thirteenth), this file and the sentences on Go's
+    # unicode.IsSpace not read
+    assert gefunden >= 40, ("the guard reads the sentences it was written for", gefunden)
 
 
 def test_control_the_sentences_of_3c2ec49d_are_caught():
@@ -203,6 +249,46 @@ def test_control_the_sentences_of_6897f22a_are_caught():
     assert len(saetze) == 1 and _verschmilzt_d_und_isdigit(saetze[0]), saetze
     # A German comment with an umlaut and no example in quotes names no set by that letter alone.
     assert [s for p in _prosa("# Die Pruefung ueber isdigit fuer die Hoehe.\n") for s in _saetze(p) if _nennt_eine_menge(s)] == []
+
+
+#: The eleven sentences the fourteenth delta reading found past the guard of the thirteenth (L6E14-01, C700ED14-L3-05 and
+#: -06, and one in the changelog test that no lens named), as they stood at a452454e, each with its file.
+SAETZE_A452454E = (
+    ('src/proofbundle/cli.py',
+     '`bytes.fromhex` took ASCII white space between the byte pairs, so `--bitcoin-header` put into the header map a root the policy loader refuses, and `--bundled-header` asked `str.isdigit()` of a height, which also holds for "٣", "８００" and "²" (the reading of pull request 439, Z2, and its neighbour).'),
+    ('scripts/b7_release_scope_title_gate.py',
+     '`\\s` in Python matches U+00A0 and U+2009 as well, so `[6.1.0<narrow space>A1] feat(x): y` passed.'),
+    ('scripts/check_version_and_changelog.py',
+     'An ATX heading needs a space or a tab after its hashes; `\\s` would also take U+2028 or a no-break space, and `*` no space at all (fifth reading of 2026-11-01).'),
+    ('scripts/render_site_data.py',
+     'ASCII DIGITS ONLY: `str.isdigit` accepts "²", which `int()` refuses, so a folder of that name made the sort raise (measured by a review lens, on main as well).'),
+    ('tests/_schema_oracle.py',
+     'Measured 2026-09-26: jsonschema 4.26 accepted "a"*64 + "\\n" for `^[0-9a-f]{64}$` and "0.1.\\u0663" for `^0\\.1\\.\\d+$`, so a generator using it as the oracle could not see either reading in a validator.'),
+    ('tests/test_no_local_path_ships_in_the_package.py',
+     'A name that starts with another digit, such as ² or ½, starts with a word character that is no decimal digit and is read (thirteenth delta reading of deep gate E for 7.0.0, finding L6E13-02: this sentence said a name that starts with a digit is not read).'),
+    ('tests/test_origin_quorum_rule.py',
+     'A name carrying NBSP (Zs, isspace) or ZWSP (Cf) looks identical to the origin yet is byte-different, so the name compare would miss it. _parse_witness_vkey now rejects such a name (the emit path always did) — the vkey is malformed, so the line cannot count.'),
+    ('tests/test_plugin_pin_is_the_newest_release.py',
+     'After a tag name `\\s` takes more than the blank and tab the specification names, such as U+00A0, and so does markdown-it 4.2.0, which opens a block there and renders no heading after it: where the two disagree the case stops, since a reader that follows either one reads a heading the other does not render (a tenth and a thirteenth pre-run, Codex, P2, each noted).'),
+    ('tests/test_release_scope_title_gate.py',
+     '`\\s` in Python matches U+00A0 and U+2009 as readily as a space, and it matches a newline, so the anchored expression bound the first line and said nothing about the rest.'),
+    ('tests/test_site_data_every_value_with_its_source.py',
+     '`str.isdigit` accepts "²" and `int()` refuses it, so the numeric sort raised.'),
+    ('tests/test_the_changelog_section_of_the_version_opens_with_prose.py',
+     "── a version heading is an ATX heading as CommonMark reads it (fifth reading of 2026-11-01, sol-pro, P1, and the owner's answer A on card OA-acecdb2300) ────────────────────────────────────────────────────────────────────────────── `^##\\s*\\[` took Python's whitespace, U+2028 and a no-break space included, and no space at all, for the space an ATX heading needs after its `##`."),
+)
+
+
+def test_control_the_sentences_of_a452454e_are_caught():
+    """Each of the eleven is read as naming a set and none names the interpreter; a character outside ASCII in the running
+    text, unquoted, is no example, and the name of a space counts only beside `\\s` or `isspace`."""
+    for pfad, satz in SAETZE_A452454E:
+        assert _nennt_eine_menge(satz) and "interpreter" not in satz.lower(), (pfad, satz[:80])
+    for kein in ("Die Funktion ist per Konstruktion eine Whitelist (`isprintable()`) und deckt alle zwoelf ab \u2014 gedeckt war "
+                 "bisher die FUNKTION.",
+                 "\u2500\u2500 a version heading is an ATX heading as CommonMark reads it \u2500\u2500",
+                 "A name may carry a no-break space, and `isdigit` refuses it."):
+        assert not _nennt_eine_menge(kein), kein
 
 
 def test_RED_a_letter_or_digit_the_interpreter_does_not_know_is_none_to_the_rule():

@@ -4,8 +4,8 @@ python-jsonschema evaluates `pattern` with Python's `re.search`, and two differe
 in schemas/. `$` in Python matches before a trailing newline, ECMA-262 only at the end of the input.
 `\\d` in Python matches every decimal digit that the Unicode database of the interpreter knows, ECMA-262
 only 0-9. Measured 2026-09-26: jsonschema
-4.26 accepted "a"*64 + "\\n" for `^[0-9a-f]{64}$` and "0.1.\\u0663" for `^0\\.1\\.\\d+$`, so a
-generator using it as the oracle could not see either reading in a validator.
+4.26 accepted "a"*64 + "\\n" for `^[0-9a-f]{64}$` and "0.1.\\u0663" for `^0\\.1\\.\\d+$`
+(U+0663 is a decimal digit in the Unicode database of the interpreter), so a generator using it as the oracle could not see either reading in a validator.
 
 The oracle translates exactly those constructs and refuses a pattern that uses anything else, so a new
 pattern cannot be read in the wrong dialect without a test saying so. The translation was compared
