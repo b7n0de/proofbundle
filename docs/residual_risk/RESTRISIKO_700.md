@@ -1,12 +1,12 @@
 # Residual risk, release 7.0.0
 
-This file records findings for the 7.0.0 release, prepared as 6.7.0, and their stated status. It does not claim that the release is free of defects. Earlier findings and their recorded status remain documented in [the residual-risk record of 6.6.1](RESTRISIKO_661.md) and the records before it in this folder.
+This file records findings for the 7.0.0 release, prepared as 6.7.0, and their stated status. It does not claim that the release is free of defects. Earlier findings and their recorded status remain documented in [the residual-risk record of 6.6.1](RESTRISIKO_661.md) and the records before it, in this folder and, for 6.0.0 and 6.1.0, in the repository root.
 
 Each line names where it comes from, a file and its lines in the tree of this release; an entry of CHANGELOG.md is named by its title, the words in bold that open the entry, quoted in curly quotation marks, and a title does not move when entries are added above it; code is named by the name of its function.
 
 ## The record of 6.6.1 in this release
 
-The findings that stay open after 6.6.1 are listed in [the 6.6.1 record](RESTRISIKO_661.md), and this record does not measure them again. Each keeps the state that record gives it until a measurement on the tree of a later release changes it. The residual-risk records moved from the repository root to this folder with pull request 561; their text is unchanged by the move.
+The findings that stay open after 6.6.1 are listed in [the 6.6.1 record](RESTRISIKO_661.md), and this record does not measure them again. Each keeps the state that record gives it until a measurement on the tree of a later release changes it. The residual-risk records moved from the repository root to this folder with pull request 561, except RESTRISIKO_600.md and RESTRISIKO_610.md, which stand in the root; the text of the moved records is unchanged by the move.
 
 ### What the 6.6.1 record names for 6.7.0, now 7.0.0
 
@@ -87,6 +87,41 @@ This record was written before the release candidate existed. The following are 
 - an external audit, which has not taken place.
 
 A gap in the mutation run or a red binding check stops the tag. The pre-tag audit runs on the release candidate when its signed receipt is produced (audit_artifacts/700/README.md), which is after this record.
+
+## Named limits of 7.0.0
+
+By the owner's choice of 2026-12-06, 7.0.0 ships with the findings below open, each named here as a limit; a finding at P0 or P1 would stop the release, and none is open. Each row gives the id the finding carries, its stage, what it means in plain words, and where it is recorded. The findings register of this release (`audit_artifacts/findings_register_361.json`, version 7.0.0) carries the first nineteen as open; `scripts/findings_register.py` reported 0 open P0/P1 over its 55 entries at the head of the last fixes of this release.
+
+| Id | Stage | In plain words | Recorded in |
+|---|---|---|---|
+| N14 | P2 | A build host could in principle still reach a signing key: the receipt signer in the tree is defused, not removed, until a separate signing principal exists. | RESTRISIKO_600.md line 151 |
+| N15 | P2 | The source archive (sdist) has the same content on every build but is not byte for byte the same, because each build writes the clock time into the archive. | RESTRISIKO_600.md line 152 |
+| N17 | P2 | The Rust parity gate skips a source file it cannot read instead of failing, so it could pass over fewer files than it should; on the measured candidate every file was read. | RESTRISIKO_600.md line 181 |
+| N18 | P2 | An install without the test extras runs one test red instead of skipping it, while the package description promises clean skips. | RESTRISIKO_600.md line 182 |
+| N19 | P3 | The mutation gate sees only the tests that unittest finds, so its results cover part of the test suite. | RESTRISIKO_600.md line 182 |
+| N20 | P3 | One mutation operator removes a memory limit, and its run was stopped before a result; it counts neither as caught nor as missed. | RESTRISIKO_600.md line 182 |
+| N21 | P3 | A release check turns red on 2027-09-07 by design, when the anchor key expires, unless the key is rotated before. | RESTRISIKO_600.md line 206 |
+| SHIPPED-TOOL-VERDICT-NOT-RE-RUN-01 | P3 | The package description says that several versions of mypy and ruff pass; only the number of files is checked again, not the result of each tool. | RESTRISIKO_610.md line 148 |
+| ZAHL-IM-TEXT-STATT-PLATZHALTER-VERALTET-STILL-01 | P3 | A number written into a text goes stale when a later commit changes what it counts; only two such numbers are recomputed by a test. | RESTRISIKO_600.md line 336 |
+| R640-B10-1 | P3 | Started without `python -I`, a startup file of a uv environment can run code before the third-party receipt verifier; with the documented command it did not. | RESTRISIKO_640.md line 17 |
+| BUILD-PATH-TEST-READS-WORKFLOW-TEXT-01 | P3 | The test that every build path pins its build backend reads the text of the workflows and recognizes only some build commands. | RESTRISIKO_640.md line 22 |
+| LOCAL-BUILD-COMMANDS-WITHOUT-PIN-01 | P3 | The local commands that check two builds for equality do not pin the build tools, so their result alone does not speak for the release candidate. | RESTRISIKO_640.md line 23 |
+| EXPIRED-RECEIPT-OUTSIDE-POLICY-EXITS-3-01 | P3 | An expired receipt that also fails the policy ends with the policy's exit code 3, so exit 3 does not mean that the receipt is fresh. | RESTRISIKO_650.md line 19 |
+| RUST-SDJWT-ISSUER-ES256-REFUSED-01 | P3 | The Rust verifier refuses an SD-JWT issuer signature with ES256 that the Python verifier accepts. | RESTRISIKO_661.md line 50 |
+| RUST-TRUST-PACK-PQ-ROOT-NOT-COUNTED-01 | P3 | The Rust verifier does not count a post-quantum root key of a Trust Pack, which the Python verifier counts. | RESTRISIKO_661.md line 44 |
+| KBJWT-DISCLOSURE-HASHED-BEFORE-LENGTH-BOUND-01 | P2 | While it looks for a key-binding disclosure, the verifier can hash an overlong presented segment before it bounds its length; this costs work and gives no wrong result. | RESTRISIKO_661.md line 26 |
+| KB-CHECK-DETAIL-NAMES-A-BOUND-KEY-WHERE-NONE-IS-READ-01 | P2 | The message of a failed key-binding check can name a bound holder key where none is read; the result of the check is right. | RESTRISIKO_661.md line 26 |
+| KB-POLICY-TEST-DOCSTRING-SAYS-NO-CNF-IS-READ-01 | P3 | A sentence in a test describes the key-binding rule as it was before a fix; the test itself checks what the code does now. | RESTRISIKO_661.md line 26 |
+| PIN-CASE-RED-FROM-TAG-UNTIL-PIN-COMMIT-04 | P3 | Once the tag v7.0.0 exists, one repository test fails until a later pull request moves the plugins' pins to 7.0.0. | this record, line 72 |
+| C700E-FX-01 | P2 | For a value of a caller's own type with the wrong form of a predicate, the command line ends with exit 1 instead of 2; whether 2 is owed is a question of the contract, left as it is. The stage follows from its kind, a wrong exit code, and was not set by a measurement. | the adversarial review of this release, before its fixes; no other file of this tree |
+| TLOG-PROOF-STEP-OF-ANY-LENGTH-01 | P3 | The Python and the Rust verifier both accept a step of a tlog-proof inclusion path of any length, while building such a proof asks for 32 bytes. | named in this record |
+| TLOG-PROOF-INDEX-TO-2-64-01 | P3 | The index of a tlog-proof may go up to 2^64−1 here and up to 2^63−1 in the reference implementation; the specification names no bound. | named in this record |
+| FIXES-AFTER-THE-LAST-REVIEW-NOT-RE-READ-01 | P3 | The last fixes of this release, to the part of CommonMark the release page is held to, to the paragraph on what `render_safe` writes and to the guard of sentences on character classes, passed the test suite but were not read again by a reviewer. | CHANGELOG.md is unchanged by them; `scripts/render_release.py`, `src/proofbundle/budget.py` and their tests |
+| RELEASE-PAGE-ORACLE-IS-MARKDOWN-IT-01 | P3 | The rule for the release page is compared with markdown-it, not with the renderer GitHub runs, and with GitHub's links without angle brackets only where linkify-it-py is installed. | tests/test_the_page_part_is_written_positively_c700ed14.py, docstring, paragraph LIMITS |
+| N13 | P3 | A test of the review gate's waiting rule was recorded as depending on state outside the tree; whether it still does is not measured. Its review gate lives outside this repository. | RESTRISIKO_600.md line 150 |
+| N12 | P3 | The fixed time window of the pre-sweep that N12 names is gone since 2026-09-10, when the deadline began to grow with the number of tests replayed; the family of findings whose verdict depends on the load of the machine stays open. Both live outside this repository. | RESTRISIKO_600.md line 149 |
+
+The items that the 6.6.1 record names for this release and that are not closed in it (line 17 above: RESTRISIKO_661.md lines 26, 37 to 40, 50 and 74 to 83) stay open with the stage that record gives them; those of the 6.6.0 record (RESTRISIKO_660.md lines 43, 57, 70 and 82) as well, and so do the two findings of the second re-reading of 6.6.1 above (lines 65 and 66, P3 each). They are not measured again here.
 
 ## What 7.0.0 does not claim
 
