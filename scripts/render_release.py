@@ -622,8 +622,8 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #:   brackets (_NACKTER_AUTOLINK: the start http://, https://, ftp://, www., mailto: or xmpp:, in any case, and a bare
 #:   email address).
 #: - A text of paragraphs (`absaetze`) is such lines, one paragraph each, separated by exactly one blank line. The text of a
-#:   highlight and an entry line (`einzeilig`) are one such line. Each line starts with a letter, (, [, a backtick, or ** that
-#:   no third * follows.
+#:   highlight and an entry line (`einzeilig`) are one such line. Each line starts with an ASCII letter, (, [, a backtick, or **
+#:   that no third * follows; a line that starts with another letter, such as É, lies outside the part.
 #: - The kern of a highlight and the text of a further link (`klartext`) hold no backtick, bracket, angle bracket,
 #:   backslash, pipe, * or line ending, and no start of such an autolink.
 #: - The url of a further link (`url`) is https:// and then a run of the characters a target may hold.
@@ -683,10 +683,10 @@ _TEIL_NACH_KLEINER = r"[A-Za-z/!?]|" + _LOKALER_TEIL + r"+@"
 #: address, characters of its local part (a letter, a digit, ., -, _ or +), an @ and a domain of letters, digits, -, _
 #: and periods with a period before a letter or a digit (the second reading of that fix; the third added a domain that
 #: starts with a period or holds two in a row, which GitHub's scan of an address takes as well). In any ASCII case, as
-#: GitHub compares the scheme without case and reads the letters of an address as ASCII: re.ASCII with re.IGNORECASE, since
-#: the case fold of re alone also reads the dotless ı, the dotted capital İ, the long ſ and the Kelvin sign K as letters of
-#: [A-Za-z] and of the schemes, and refused a plain text such as the Kelvin sign before @.5 (the fourth reading of the
-#: fix). The address is refused a little more often than GitHub links it: also where its last character is - or _.
+#: GitHub compares the scheme without case and reads the letters of an address as ASCII: re.ASCII with re.IGNORECASE. The
+#: case fold of re alone also matches the dotted capital İ and the dotless ı as i, the long ſ as s and the Kelvin sign
+#: (U+212A) as k in [A-Za-z]; in the schemes above, the folds for i and s apply where those letters occur. It refused a
+#: plain text such as the Kelvin sign before @.5 (the fourth reading of the fix). The address is refused a little more often than GitHub links it: also where its last character is - or _.
 #: Refused in the plain text of a line of the part, outside a code span and the target of a link.
 _NACKTER_AUTOLINK = re.compile(r"(?:https?|ftp)://|www\.|mailto:|xmpp:|[A-Za-z0-9._+-]@[A-Za-z0-9._-]*\.[A-Za-z0-9]",
                                re.ASCII | re.IGNORECASE)
@@ -703,7 +703,8 @@ _TEIL_STUECK = re.compile(r"`[^`\r\n]+`"
                           r"|<(?!" + _TEIL_NACH_KLEINER + r")"
                           r"|\\[*_]"
                           r"|[^`\[\]<\\|\r\n]")
-#: How a line of the part starts: a letter, (, [, a backtick, or ** that no third * follows.
+#: How a line of the part starts: an ASCII letter, (, [, a backtick, or ** that no third * follows (the fifth reading of the
+#: fixes of the fifteenth delta reading: this comment said a letter, and a line that starts with É is refused).
 _TEIL_ANFANG = re.compile(r"[A-Za-z(\[`]|\*\*(?!\*)")
 _TEIL_KLARTEXT = re.compile(r"[^`\[\]<>\\|*\r\n]+")
 _TEIL_URL = re.compile(r"https://" + _TEIL_ZIELZEICHEN + r"+")

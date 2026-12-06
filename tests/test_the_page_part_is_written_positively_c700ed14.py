@@ -357,8 +357,11 @@ def test_a_bare_link_is_read_in_ascii_case_alone():
     the letters of an address and of a scheme as ASCII. Each letter the fold adds, where it stands for a letter of an
     address or a scheme, leaves the line in the part, and the ASCII forms beside it stay refused."""
     for ch in FALTUNG:
-        for text in (f"Read {ch}@.5 here", f"Read {ch}@b.co here"):
+        # in the local part, as the first character of the domain and after its final period (the fifth reading)
+        for text in (f"Read {ch}@.5 here", f"Read {ch}@b.co here", f"Read a@{ch}.co here", f"Read a@b.{ch}o here"):
             assert _rr._ausserhalb_des_teils(text, "einzeilig") == [], (hex(ord(ch)), text)
+    for text in ("Read a@s.co here", "Read a@b.so here", "Read a@i.co here", "Read a@b.ko here"):
+        assert _rr._ausserhalb_des_teils(text, "einzeilig"), text
     for text in ("Read http\u017f://a.co here", "Read ma\u0131lto:x here", "Read MA\u0130LTO:x here"):
         assert _rr._ausserhalb_des_teils(text, "einzeilig") == [], text
     for text in ("Read k@.5 here", "Read K@b.co here", "Read https://a.co here", "Read MAILTO:x here"):
