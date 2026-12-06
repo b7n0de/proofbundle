@@ -27,10 +27,14 @@ or exclamation mark right after i.e, e.g or cf written so, in lower case and wit
 that rest refuse the field: the word line, lines or ll as a word of its own, in any case as the re module folds case
 (so the dotless ı and the dotted capital İ count as i, and the long ſ as s), with or without a dot after it, and an
 apostrophe bounds a word, so the ll of "we'll" counts; an L
-directly followed by a number; and a colon or # with a number right after the path or right after the backticks that
-close it, one or more, as CommonMark closes a code span with a backtick string of the length that opened it (fourth
-delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed; ninth, finding C700ED9-L3-02:
-"``src/proofbundle/renewal.py``:901" passed).
+directly followed by a number; and a colon or # with a number right after the path, or right after the backtick string
+that closes the code span the path stands in, as CommonMark reads a code span: a backtick string of any length opens it,
+the next backtick string of the same length closes it, and what stands between, spaces and line breaks included, is its
+content (fourth delta reading, finding C700ED4-L3-04: "`src/proofbundle/renewal.py`:901" passed; ninth, finding
+C700ED9-L3-02: "``src/proofbundle/renewal.py``:901" passed; eleventh, finding C700ED11-L3-03:
+"`` src/proofbundle/renewal.py ``:901" passed). A colon after white space that follows the closing string is not read,
+nor one after a backtick string that closes no code span ("`` src/proofbundle/renewal.py `` :901",
+"`` src/proofbundle/renewal.py `:901").
 
 THE FOURTH DELTA READING of deep gate E for 7.0.0 found the rule short of its own sentences (findings L6E4-07 and
 L6E4-08): the sentence ended at "i.e." before a capital, so "i.e. Line 901" passed, and the suffix list had no .txt or
@@ -88,15 +92,22 @@ SENTENCE_END = re.compile(r"(?<!\bi\.e)(?<!\be\.g)(?<!\bcf)[.!?](?=\s+[A-Z(`\[]|
 #: dot, also after an apostrophe (L6E6-03), L with a number, or a colon or # with a number right after the path or right
 #: after the backticks that close it, one or more (C700ED9-L3-02).
 LINE_MARK = re.compile(r"\b(?:lines?|ll)\b|\bL\d+|^`*[:#]L?\d", re.IGNORECASE)
+#: A code span as CommonMark reads it (CommonMark 0.31.2, section 6.1): a backtick string that no backtick precedes or follows,
+#: then any text, line breaks included, then the next backtick string of the same length (C700ED11-L3-03).
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.S)
+#: A mark of a line right after the backtick string that closes the code span a path stands in.
+SPAN_MARK = re.compile(r"[:#]L?\d", re.IGNORECASE)
 
 
 def _line_references(text: str) -> list:
     """Each path of `text` with the rest of its sentence, where that rest carries a mark of a line."""
     found = []
+    spans = [(s.start(), s.end(), len(s.group(1))) for s in CODE_SPAN.finditer(text)]
     for m in PATH.finditer(text):
         end = SENTENCE_END.search(text, m.end())
         stop = end.start() if end else len(text)
-        if LINE_MARK.search(PATH.sub(" ", text[m.end():stop])):
+        in_span = any(a + n <= m.start() and m.end() <= e - n and SPAN_MARK.match(text, e) for a, e, n in spans)
+        if in_span or LINE_MARK.search(PATH.sub(" ", text[m.end():stop])):
             found.append(text[m.start():stop])
     return found
 
@@ -401,6 +412,37 @@ def test_RED_a_path_that_ends_on_an_abbreviation_runs_its_sentence_on_and_the_co
     for words in ("(docs/cf, tools/i.e, examples/e.g)", "the path included, so the sentence runs on"):
         assert words in kommentar, words
     assert "so the full stop after it still ends the sentence." not in kommentar
+
+
+#: Eleventh delta reading of deep gate E for 7.0.0, finding C700ED11-L3-03: a code span padded inside before its closing string.
+POLSTER = (("", ""), (" ", " "), ("  ", "  "), ("\n", " "), (" ", "\n"), ("\t", ""), ("", " x"), ("see ", ""))
+
+
+def test_RED_a_mark_right_after_the_code_span_a_path_stands_in_is_refused():
+    """C700ED11-L3-03, by a generator over backtick strings of one to three, the padding inside the span before and after the
+    path, the four paths and four marks: the mark stands right after the backtick string that closes the span the path
+    stands in, so it refuses the field. The oracle is the text as built here, where that closing string is known."""
+    missed, checked = [], 0
+    for n in (1, 2, 3):
+        for vor, nach in POLSTER:
+            for path in PATHS:
+                for mark in (":", "#", ":L", "#L"):
+                    text = "It was read in " + "`" * n + vor + path + nach + "`" * n + mark + "901."
+                    source = _source()
+                    source["warum_diese_datei"] += " " + text
+                    if not _problems(source):
+                        missed.append(text)
+                    checked += 1
+    assert checked == 3 * len(POLSTER) * len(PATHS) * 4 and missed == [], missed[:4]
+
+
+@pytest.mark.parametrize("planted", ["It was read in `` src/proofbundle/renewal.py `` :901.",
+                                     "It was read in `` src/proofbundle/renewal.py `:901."])
+def test_a_colon_after_a_space_or_after_a_string_that_closes_no_span_passes_and_the_docstring_names_it(planted):
+    source = _source()
+    source["warum_diese_datei"] += " " + planted
+    assert not _problems(source)
+    assert planted[len("It was read in "):-1] in " ".join(__doc__.split())
 
 
 def test_control_a_copied_changelog_entry_keeps_its_own_wording():
