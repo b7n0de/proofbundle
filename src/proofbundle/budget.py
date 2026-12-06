@@ -52,19 +52,34 @@ class _BoundedRepr(_reprlib.Repr):
     set, frozenset, deque, array and a view of a dict (``keys()``, ``values()``, ``items()``, a
     ``types.MappingProxyType``) are walked within the bounds below, so an int past the magnitude budget
     (``int_bits``) nested three levels deep is described as ``<int, N bits>``, exactly like a top-level
-    one. Any other object, an object of a dataclass of this package among them, is written by its own
-    ``repr()`` cut to 256 characters, and an int it holds as that ``repr()`` writes it (eleventh delta
-    reading of deep gate E for 7.0.0, findings L6E11-01, L6E11-02, C700ED11-L1-01 and -02). An int within that budget
-    that the interpreter cannot write in decimal under a lowered limit is not described here, and neither is a
-    value whose own ``repr()`` raises, such an object holding such an int among them: the walk raises, and
-    :func:`render_safe` names the value it was passed by its type, the outermost container when the value is
-    held in one and the walk reaches it, at most 8 items of a container and 4 levels deep; a value beyond those
-    bounds is left out unshown, nothing raises, and the container is shown with its other items (seventh delta
-    reading of deep gate E for 7.0.0, finding L6E7-01; eighth, L6E8-03; ninth, L6E9-01). ``reprlib`` writes such
-    an object as ``<X instance at 0x...>``, the address of the object in memory, and raises nothing; the walk
-    writes every object itself (``repr_instance`` below) and adds no address of its own, while an object whose
-    own ``repr()`` writes one, such as ``object()`` or a ``memoryview``, keeps it (twelfth delta reading,
-    findings L6E12-02, C700ED12-L1-01 and C700ED12-L2-02).
+    one. Any other object the walk reaches is written by its own ``repr()`` cut to 256 characters, and an int it
+    holds as that ``repr()`` writes it (eleventh delta reading of deep gate E for 7.0.0, findings L6E11-01,
+    L6E11-02, C700ED11-L1-01 and -02).
+
+    WHAT THE WALK REACHES IS THE READING'S COPY, NOT THE CALLER'S VALUE (thirteenth delta reading, findings
+    L6E13-01, C700ED13-L1-01, -02 and -03). :func:`render_safe` reads its argument at the call
+    (``canonical._ein_stand``), and its body and this walk see what that reading hands on
+    (``canonical._art_des_blatts``): an object of the interpreter, of the standard library or of this package,
+    a ``memoryview`` and a dataclass of this package among them, as it is, written by its own ``repr()``; a
+    subclass of ``str``, ``bytes``, ``int`` or ``float`` as the value it stores; a subclass of ``list``,
+    ``dict``, ``tuple`` or ``deque`` as a copy of that base type, named by the base type; and an object of
+    any other class, a class, a callable, an object with ``__fspath__``, a ``datetime`` or ``time`` with
+    the caller's ``tzinfo``, and an ``object()``, as the stand-in the reading puts in its place
+    (``_membership.Fremdkoerper``). A stand-in holds nothing of the caller and is written by the ``repr()``
+    of ``object``, ``<proofbundle.canonical.NAME object at 0x...>``: the name of the caller's type and the
+    address of the stand-in. The caller's own ``repr()`` is never called, so it cannot raise here.
+
+    An int within that budget that the interpreter cannot write in decimal under a lowered limit is not
+    described here, and neither is a value of the copy whose own ``repr()`` raises, an object of a class of this
+    package holding such an int among them: the walk raises, and :func:`render_safe` names the value its body
+    was handed by its type, the outermost container when the value is held in one and the walk reaches it, at
+    most 8 items of a container and 4 levels deep; a value beyond those bounds is left out unshown, nothing
+    raises, and the container is shown with its other items (seventh delta reading of deep gate E for 7.0.0,
+    finding L6E7-01; eighth, L6E8-03; ninth, L6E9-01). ``reprlib`` writes such an object as
+    ``<X instance at 0x...>``, the address of the object in memory, and raises nothing; the walk writes every
+    object itself (``repr_instance`` below) and adds no address to the text an object's own ``repr()``
+    writes, while a ``repr()`` that writes one keeps it, that of a ``memoryview`` and that of a stand-in
+    among them (twelfth delta reading, findings L6E12-02, C700ED12-L1-01 and C700ED12-L2-02).
     """
 
     def __init__(self, budget: "VerificationBudget | None"):
@@ -179,13 +194,17 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     Beyond the magnitude budget (``int_bits``, 8192 bits by default) the value is described rather than
     printed: ``<int, 16610 bits>``. That is honest (it names what it is and how big) and it is exactly
     what a reader needs — nobody diagnoses anything from 5000 decimal digits. An int within that budget
-    that a lowered interpreter limit does not let ``str()`` write is not written either, nor a value whose own
-    ``repr()`` raises (an object holding such an int among them): the value passed
-    is named by its type, the value itself when it is passed on its own (``<unrenderable int>``), and the
-    outermost container when it is held in one and the bounded walk reaches it, at most 8 items of a container
-    and 4 levels deep (``<unrenderable list>``), whose other items are then not shown; a value beyond those
-    bounds is left out unshown and the container is shown with its other items, as the contract below allows
-    (findings L6E7-01, L6E8-03 and L6E9-01; twelfth delta reading, L6E12-02, C700ED12-L1-01 and C700ED12-L2-02).
+    that a lowered interpreter limit does not let ``str()`` write is not written either, nor a value of the
+    reading's copy whose own ``repr()`` raises (an object of this package holding such an int among them):
+    the value this body was handed is named by its type, the value itself when it is passed on its own
+    (``<unrenderable int>``), and the outermost container when it is held in one and the bounded walk reaches
+    it, at most 8 items of a container and 4 levels deep (``<unrenderable list>``), whose other items are then
+    not shown; a value beyond those bounds is left out unshown and the container is shown with its other items,
+    as the contract below allows (findings L6E7-01, L6E8-03 and L6E9-01; twelfth delta reading, L6E12-02,
+    C700ED12-L1-01 and C700ED12-L2-02). The body is handed the reading's copy, not the caller's value, so the type
+    that names a value is its type in that copy, and the caller's own ``repr()`` is never called; what the copy holds
+    for each kind of value is said at ``_BoundedRepr`` above (thirteenth delta reading, findings L6E13-01,
+    C700ED13-L1-01 and -03: this sentence named the value as passed by the caller).
 
     THE THIRD HALF, deep gate 2026-09-05 (L2-BDOS-RENDER-NEIGHBOURS-01, L3-600-01, L3-600-03): the
     rejection text of ``verify_bundle``, ``anchors.verify_anchor`` and ``hashalg.verify_dual_hash``

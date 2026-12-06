@@ -209,5 +209,103 @@ class EveryKindTheReadingHandsOnHasACase(unittest.TestCase):
         self.assertRegex(text, r"^\[<Check instance at 0x[0-9a-f]+>\]$")
 
 
+#: The leaf kinds of `canonical._art_des_blatts`, sorted by what the body of render_safe is handed for each (thirteenth delta
+#: reading of deep gate E for 7.0.0, finding C700ED13-L1-02: the vocabulary above read only the first items of the tuples
+#: `_lies` returns, not the None answer behind which these are handed on, and stayed green while a stand-in was written with
+#: an address; L6E13-01, C700ED13-L1-01 and -03: the sentences said the value passed is written by its own repr() or named
+#: by its type). The kinds are read from the syntax tree of `_art_des_blatts`, a kind in a conditional expression included,
+#: so a kind it adds later fails here until it is sorted and has a case.
+BLATT_EIGEN = {"atom"}
+BLATT_WERT = {"text", "roh", "zahl", "komma"}
+BLATT_STELLVERTRETER = {"zeit", "klasse", "pfadartig", "aufrufbar", "fremd"}
+BLATT_VERWEIGERT = {"iterator"}
+
+
+def _blattarten():
+    import ast
+    import inspect
+    from proofbundle import canonical
+    arten = set()
+    for k in ast.walk(ast.parse(inspect.getsource(canonical._art_des_blatts).lstrip())):
+        if isinstance(k, ast.Return):
+            arten |= {c.value for c in ast.walk(k.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+    return arten
+
+
+class EveryLeafKindTheReadingHandsOnHasACase(unittest.TestCase):
+
+    def test_every_leaf_kind_of_the_reading_is_sorted_here(self):
+        gruppen = (BLATT_EIGEN, BLATT_WERT, BLATT_STELLVERTRETER, BLATT_VERWEIGERT)
+        self.assertEqual(_blattarten(), set().union(*gruppen))
+        self.assertEqual(sum(len(g) for g in gruppen), len(set().union(*gruppen)), "each kind in one group")
+
+    def test_RED_each_leaf_kind_is_written_as_the_sentences_say(self):
+        import datetime
+        import decimal
+        from proofbundle.errors import ProofBundleError
+
+        class Zone(datetime.tzinfo):
+            def utcoffset(self, d):
+                return datetime.timedelta(0)
+
+        class Pfad:
+            def __fspath__(self):
+                return "/x"
+
+        class Ruf:
+            def __call__(self):
+                return 1
+
+        class Wirft:
+            def __repr__(self):
+                raise RuntimeError("the repr of the caller raises")
+
+        class Punkt:
+            def __repr__(self):
+                return "Punkt(1, 2)"
+
+        stellvertreter = {"zeit": (datetime.time(1, 2, tzinfo=Zone()), "time"), "klasse": (Punkt, "type"),
+                          "pfadartig": (Pfad(), "Pfad"), "aufrufbar": (Ruf(), "Ruf"), "fremd": (Wirft(), "Wirft"),
+                          "fremd, own repr writes": (Punkt(), "Punkt"), "fremd, object()": (object(), "object")}
+        for art, (wert, name) in stellvertreter.items():
+            with self.subTest(kind=art):
+                text = render_safe(wert)
+                self.assertRegex(text, r"^<proofbundle\.canonical\.%s object at 0x[0-9a-f]+>$" % name)
+                self.assertNotIn("Punkt(1, 2)", text)
+                self.assertRegex(render_safe([wert]), r"^\[<proofbundle\.canonical\.%s object at 0x[0-9a-f]+>\]$" % name)
+        for wert, eigen in ((type("S", (str,), {})("t"), "'t'"), (type("B", (bytes,), {})(b"b"), "b'b'"),
+                            (type("I", (int,), {})(5), "5"), (type("F", (float,), {})(1.5), "1.5")):
+            with self.subTest(kind=type(wert).__name__):
+                self.assertEqual(render_safe(wert), eigen)
+        self.assertEqual(render_safe(decimal.Decimal("1.5")), "Decimal('1.5')")
+        with self.assertRaises(ProofBundleError):
+            render_safe(iter([1]))
+
+    def test_RED_a_copied_container_is_named_by_its_base_type_and_an_int_by_its_own_name(self):
+        """C700ED13-L1-03, under a limit of 640 digits: a caller's subclass of list, dict, tuple or deque reaches the body
+        as a copy of its base type and is named by it; a caller's subclass of int keeps its own name."""
+        alt = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(640)
+        try:
+            v = 10 ** 700
+            for basis, wert in ((list, [v]), (dict, {"k": v}), (tuple, (v,)), (collections.deque, collections.deque([v]))):
+                with self.subTest(base=basis.__name__):
+                    unter = type("Zeilen", (basis,), {})(wert)
+                    self.assertEqual(render_safe(unter), "<unrenderable %s>" % basis.__name__)
+            self.assertEqual(render_safe(type("Level", (int,), {})(v)), "<unrenderable Level>")
+        finally:
+            sys.set_int_max_str_digits(alt)
+
+    def test_the_sentences_say_what_the_body_is_handed(self):
+        doc = " ".join(((budget._BoundedRepr.__doc__ or "") + " " + (budget.render_safe.__doc__ or "")).split())
+        for worte in ("WHAT THE WALK REACHES IS THE READING'S COPY, NOT THE CALLER'S VALUE",
+                      "The caller's own ``repr()`` is never called, so it cannot raise here.",
+                      "a subclass of ``list``, ``dict``, ``tuple`` or ``deque`` as a copy of that base type, named by the base type",
+                      "so the type that names a value is its type in that copy",
+                      "``<proofbundle.canonical.NAME object at 0x...>``"):
+            self.assertIn(worte, doc)
+        self.assertNotIn("the value passed is named by its type", doc)
+
+
 if __name__ == "__main__":
     unittest.main()

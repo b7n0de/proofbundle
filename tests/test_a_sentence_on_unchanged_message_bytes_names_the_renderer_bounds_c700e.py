@@ -603,7 +603,9 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
     #: reaches, the outermost container is named instead and its other items are not shown. Every sentence in src/ that names an int by its type
     #: says so, over comment and docstring lines joined. A sentence counts when it names an int that cannot be written in decimal;
     #: the sentence of the contract that leaves the form of every other value open names no such int and is not read.
-    NACH_TYP = re.compile(r"\bname[sd]?\s+(?:the\s+value\s+(?:it\s+was\s+passed\s+)?)?by\s+its\s+type")
+    #: Thirteenth delta reading: the wording "names the value its body was handed by its type" escaped the pattern, which
+    #: read "it was passed" alone between the value and its type; up to six words may stand there now.
+    NACH_TYP = re.compile(r"\bname[sd]?\s+(?:the\s+value\s+(?:[\w`]+\s+){0,6}?)?by\s+its\s+type")
     UNSCHREIBBAR = re.compile(r"(?:cannot|does\s+not\s+let\s+``str\(\)``)\s+(?:be\s+)?writ(?:e|ten)")
 
     def test_RED_a_sentence_that_names_an_unwritable_int_by_its_type_names_the_container(self):
@@ -708,7 +710,10 @@ class EveryPromiseOfReprBytesInTheSourceNamesThePlainValue(unittest.TestCase):
                     "    (``<unrenderable int>``), as the contract below allows (finding L6E7-01).",
                     "    levels deep is described as ``<int, N bits>``, exactly like a top-level one. An int within that budget\n"
                     "    that the interpreter cannot write in decimal under a lowered limit is not described here: the walk\n"
-                    "    raises, and :func:`render_safe` names the value by its type (seventh delta reading of deep gate E for"):
+                    "    raises, and :func:`render_safe` names the value by its type (seventh delta reading of deep gate E for",
+                    # the wording of the thirteenth delta reading's first fix, without the container
+                    "    An int within that budget that the interpreter cannot write in decimal: the walk raises, and\n"
+                    "    :func:`render_safe` names the value its body was handed by its type (thirteenth delta reading)."):
             with self.subTest(alt=alt[-40:]):
                 text = self.ZEILENUMBRUCH.sub(" ", alt)
                 m = self.NACH_TYP.search(text)
