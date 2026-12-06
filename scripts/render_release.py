@@ -680,11 +680,12 @@ _TEIL_NACH_KLEINER = r"[A-Za-z/!?]|" + _LOKALER_TEIL + r"+@"
 #: The autolinks that GitHub's Markdown reads without angle brackets (GFM 0.29-gfm section 6.9, autolinks extension, and
 #: the protocols mailto: and xmpp: of it): the start of a link, which runs to the next white space or <, a backtick
 #: included, so a code span or a link after it is read otherwise (fifteenth delta reading, L6E15-02); and a bare email
-#: address, characters of its local part (a letter, a digit, ., -, _ or +), an @ and a domain with a period (the second
-#: reading of that fix). In any case, as GitHub compares the scheme without case. The address is refused a little more
-#: often than GitHub links it: also where its last character is - or _. Refused in the plain text of a line of the part,
-#: outside a code span and outside the target of a link.
-_NACKTER_AUTOLINK = re.compile(r"(?:https?|ftp)://|www\.|mailto:|xmpp:|[A-Za-z0-9._+-]@[A-Za-z0-9_-]+\.[A-Za-z0-9_-]",
+#: address, characters of its local part (a letter, a digit, ., -, _ or +), an @ and a domain of letters, digits, -, _
+#: and periods with a period before a letter or a digit (the second reading of that fix; the third added a domain that
+#: starts with a period or holds two in a row, which GitHub's scan of an address takes as well). In any case, as GitHub
+#: compares the scheme without case. The address is refused a little more often than GitHub links it: also where its last
+#: character is - or _. Refused in the plain text of a line of the part, outside a code span and the target of a link.
+_NACKTER_AUTOLINK = re.compile(r"(?:https?|ftp)://|www\.|mailto:|xmpp:|[A-Za-z0-9._+-]@[A-Za-z0-9._-]*\.[A-Za-z0-9]",
                                re.IGNORECASE)
 #: The pieces of a line of the part (see THE PART IS WRITTEN AS WHAT IT HOLDS above), in this order: a code span, a link, a
 #: pair of brackets that no (, [ or : follows, a < before which no autolink or tag may begin, an escaped * or _, and any

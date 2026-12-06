@@ -330,7 +330,7 @@ def test_an_unknown_kind_of_text_is_refused():
 #: mailto: and xmpp:), and a bare email address, which it links as well (the second reading of the fix of L6E15-02),
 #: written as an independent list here, not read from the rule.
 GFM_STARTS = ("http://a.co/x", "https://a.co/x", "ftp://a.co/x", "www.a.co", "mailto:a@b.co", "xmpp:a@b.co", "a@b.co",
-              "x.y+z@a-b.c_d.co")
+              "x.y+z@a-b.c_d.co", "x@.example", "x@b..example")
 
 
 @pytest.mark.parametrize("start", GFM_STARTS)
@@ -350,19 +350,32 @@ TAG_ODER_URI = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/!?")
 LOKALER_TEIL = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!#$%&'*+/=?^_`{|}~-"
 
 
-def test_a_less_than_sign_lies_in_the_part_only_where_no_autolink_or_tag_can_begin():
+def test_a_less_than_sign_lies_in_the_part_only_where_no_autolink_or_tag_can_begin(monkeypatch):
     """L6E15-01 and the second reading of its fix, by rule: a < before a letter, /, ! or ? refuses the line, and so does a <
     before a run of local part characters that an @ ends; a < before any other printable ASCII character, with no @ after
-    it, leaves the line in the part, Python<->Rust among them (refused by the first fix, a regression)."""
+    it, leaves the line in the part, Python<->Rust among them (refused by the first fix, a regression).
+
+    Each character of the local part is measured where only the look-ahead of the email autolink can refuse it: after a
+    digit, which no tag and no URI begins with, and before an @ with a domain without a period, which the rule of the bare
+    email address does not take (the third reading: a run that began with a letter was refused by the letter alone). The
+    same line lies in the part once that look-ahead is taken out, so the refusal is its. A backtick is measured as a pair,
+    since a single one leaves the part by itself; a pipe leaves it by itself in any case (a table of GitHub's Markdown), so
+    for a pipe only the refusal is measured."""
     for c in map(chr, range(0x20, 0x7F)):
         if c in "`[]\\|<":
             continue
         abgelehnt = bool(_rr._ausserhalb_des_teils(f"a <{c} b", "einzeilig"))
         assert abgelehnt is (c in TAG_ODER_URI), (c, abgelehnt)
+    ohne_mail = re.compile(_rr._TEIL_STUECK.pattern.replace(r"<(?!" + _rr._TEIL_NACH_KLEINER + r")", r"<(?![A-Za-z/!?])", 1))
+    assert ohne_mail.pattern != _rr._TEIL_STUECK.pattern
     for c in LOKALER_TEIL:
-        # a domain without a period, so the rule of the bare email address does not decide this line
-        assert _rr._ausserhalb_des_teils(f"a <{c}x@b> b", "einzeilig"), c
-        assert _rr._ausserhalb_des_teils(f"a <x{c}y@b> b", "einzeilig"), c
+        text = "a <1`z@b> b` d" if c == "`" else f"a <1{c}z@b> b"
+        assert _rr._ausserhalb_des_teils(text, "einzeilig"), c
+        if c == "|":
+            continue
+        with monkeypatch.context() as m:
+            m.setattr(_rr, "_TEIL_STUECK", ohne_mail)
+            assert _rr._ausserhalb_des_teils(text, "einzeilig") == [], (c, "refused for another reason")
     for text in ("Python<->Rust compared", "a <- b", "a <1> b", "a < b", "a <2 and 3> 4", "a <-1 is no address> b",
                  "a <1 @ b> c"):
         assert _rr._ausserhalb_des_teils(text, "einzeilig") == [], text
