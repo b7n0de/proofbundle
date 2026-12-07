@@ -270,6 +270,18 @@ def _draft_patterns(text: str | None = None) -> tuple:
     return tuple(p.strip() for zeile in wert.splitlines() for p in zeile.split(",") if p.strip())
 
 
+_GH_BEFEHL = ('gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH" '
+              '--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"')
+
+
+def _ein_befehl(run: str) -> bool:
+    """True iff one command line of ``run``, after joining only the lines a backslash continues, carries the whole gh
+    call with its two bindings (Codex round 16). A line break without a backslash ends the command, and the bindings
+    after it would not reach gh."""
+    fortgesetzt = run.replace("\\\n", " ")
+    return any(_GH_BEFEHL in " ".join(zeile.split()) for zeile in fortgesetzt.splitlines())
+
+
 def test_the_check_selects_the_files_the_draft_uploads():
     """The whole `files:` value of the draft step is the script's DRAFT_GLOBS, pattern for pattern and in order (Codex
     round 12, finding 1, and round 13): a pattern changed or added on one side only would let a file out unchecked."""
@@ -303,9 +315,17 @@ def test_release_yml_runs_the_check_and_verifies_the_same_bundle_before_the_draf
                               "SDIST_SHA256": "${{ steps.digests.outputs.sdist }}",
                               "BUNDLE_PATH": "${{ steps.provenance.outputs.bundle-path }}"}
     assert zweiter["env"] == {"BUNDLE_PATH": "${{ steps.provenance.outputs.bundle-path }}"}
-    befehl = " ".join(zweiter["run"].replace("\\\n", " ").split())
-    assert ('gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH" '
-            '--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"') in befehl
+    assert _ein_befehl(zweiter["run"]), zweiter["run"]
     assert "for f in dist/*.whl dist/*.tar.gz; do" in zweiter["run"] and "exit 1" in zweiter["run"]
     for s in (schritt, zweiter):
         assert "GH_TOKEN" not in repr(s) and "github.token" not in repr(s)
+
+
+
+def test_a_gh_call_split_without_a_backslash_is_seen():
+    """The counter-check of the gh command (Codex round 16): without the backslash after `--bundle "$BUNDLE_PATH"` the
+    shell runs two commands and gh gets neither binding, and the check must say so."""
+    _, zweiter = _step(_build_job_steps(), "The attestation output verifies for the wheel and the sdist")
+    alt = ' --bundle "$BUNDLE_PATH" \\\n'
+    assert zweiter["run"].count(alt) == 1, zweiter["run"]
+    assert not _ein_befehl(zweiter["run"].replace(alt, ' --bundle "$BUNDLE_PATH"\n'))
