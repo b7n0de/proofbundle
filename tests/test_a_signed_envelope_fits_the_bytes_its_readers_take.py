@@ -39,6 +39,7 @@ for _p in (str(REPO / "src"), str(REPO / "tests")):
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
 from proofbundle import dsse  # noqa: E402
+from proofbundle import intoto  # noqa: E402
 from proofbundle._strict_json import loads_strict  # noqa: E402
 from proofbundle.budget import DEFAULT_BUDGET  # noqa: E402
 from proofbundle.errors import BundleFormatError, ProofBundleError  # noqa: E402
@@ -426,19 +427,23 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
             for art, befehl in (("<decision>", "decision"), ("<outcome>", "outcome"), ("<relation>", "relation-statement")):
                 felder[art] = ort / f"{befehl}.json"
                 self.assertEqual(_cli(befehl, "init", "--out", felder[art]), 0, f"CONTROL: {befehl} init")
-            for name, argv in _BEFEHLE.items():
-                with self.subTest(name):
-                    soll = erwartet[name](felder)
-                    self.assertEqual(soll, erwartet[name](felder), "CONTROL: the producer signs deterministically")
-                    ziel = ort / f"{name}.json"
-                    signiert.clear()
-                    with mock.patch.object(dsse, "sign_envelope", aufzeichnen):
-                        rc = _cli(*[felder.get(a, a) for a in argv], "--out", ziel)
-                    self.assertEqual(rc, 0, "the command wrote")
-                    self.assertEqual(signiert, [soll], "the command signed exactly the envelope of its input, once")
-                    geschrieben = ziel.read_bytes()
-                    self.assertEqual(geschrieben, im_format_der_cli(soll))
-                    self.assertIs(dsse.verify_envelope(loads_strict(geschrieben.decode("ascii")), _PUB), True)
+            # DIE UHR STEHT (CI von Hand an 76bc0511, Lauf 47747027549, crypto-floor 1 von 5): `svr` schreibt `timeCreated` von
+            # der Uhr (`intoto._now_rfc3339z`), und das Orakel bildete seine Erwartung in einer anderen Sekunde als der Befehl:
+            # gemessen 3:57Z gegen 3:58Z im Rumpf. Beide lesen jetzt dieselbe stehende Zeit; jeder andere Unterschied bleibt rot.
+            with mock.patch.object(intoto, "_now_rfc3339z", return_value="2026-07-05T12:00:00Z"):
+                for name, argv in _BEFEHLE.items():
+                    with self.subTest(name):
+                        soll = erwartet[name](felder)
+                        self.assertEqual(soll, erwartet[name](felder), "CONTROL: the producer signs deterministically")
+                        ziel = ort / f"{name}.json"
+                        signiert.clear()
+                        with mock.patch.object(dsse, "sign_envelope", aufzeichnen):
+                            rc = _cli(*[felder.get(a, a) for a in argv], "--out", ziel)
+                        self.assertEqual(rc, 0, "the command wrote")
+                        self.assertEqual(signiert, [soll], "the command signed exactly the envelope of its input, once")
+                        geschrieben = ziel.read_bytes()
+                        self.assertEqual(geschrieben, im_format_der_cli(soll))
+                        self.assertIs(dsse.verify_envelope(loads_strict(geschrieben.decode("ascii")), _PUB), True)
 
     def test_every_cli_function_that_obtains_an_envelope_writes_it_through_the_one_writer(self) -> None:
         quelle = (REPO / "src" / "proofbundle" / "cli.py").read_text(encoding="utf-8")
