@@ -442,8 +442,8 @@ jobs:
         # pattern matches exactly one file, that the wheel and the sdist carry the recorded digests, that
         # SHA256SUMS names exactly those, that the copy is byte for byte the file the attestation step wrote, and
         # that this file holds one statement whose subjects are exactly the wheel and the sdist with those
-        # digests. The script holds the four patterns in DRAFT_GLOBS, and a test holds them equal to the `files:`
-        # list of the draft step below. The next step verifies the signature over that same file. A failure in
+        # digests. The script holds the four patterns in DRAFT_GLOBS, and a test reads the whole `files:` value of the
+        # draft step below as YAML gives it to the action and holds it equal to them. The next step verifies the signature over that same file. A failure in
         # either ends the job before the draft: nothing is attached to a draft or published to PyPI. The artifact
         # upload for the publish job and the attestation stay; they come before this step. No token; it reads
         # files only.

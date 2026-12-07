@@ -253,18 +253,37 @@ def _one(steps: dict, teil: str) -> str:
     return treffer[0]
 
 
+def _draft_patterns(text: str) -> tuple:
+    """Every pattern the `files:` input of the draft step hands the action, read from the whole value as YAML parses it.
+
+    The value is a literal block, so a line that begins with `#` inside it is content, not a comment, and the action
+    globs it like any other line (Codex round 13). Lines are split on line breaks and, to be safe, also on commas;
+    empty pieces fall away. A comma inside a pattern therefore shows here as two patterns and makes the comparison
+    fail, which is the safe side."""
+    yaml = pytest.importorskip("yaml")
+    jobs = yaml.safe_load(text)["jobs"]
+    treffer = [s for s in jobs["build-and-attest"]["steps"] if str(s.get("name", "")).startswith("Create the GitHub Release as a DRAFT")]
+    assert len(treffer) == 1, treffer
+    wert = treffer[0]["with"]["files"]
+    return tuple(p.strip() for zeile in wert.splitlines() for p in zeile.split(",") if p.strip())
+
+
 def test_the_check_selects_the_files_the_draft_uploads():
-    """The `files:` list of the draft step is the script's DRAFT_GLOBS, pattern for pattern and in order (Codex
-    round 12, finding 1): a pattern changed on one side only would let a file out unchecked."""
-    steps = _steps()
-    entwurf = steps[_one(steps, "Create the GitHub Release as a DRAFT")]
-    block = entwurf.split("          files: |\n", 1)[1]
-    muster = []
-    for zeile in block.split("\n"):
-        if not zeile.startswith("            ") or zeile.strip().startswith("#"):
-            break
-        muster.append(zeile.strip())
-    assert tuple(muster) == tuple(g for _, g in _mod().DRAFT_GLOBS), muster
+    """The whole `files:` value of the draft step is the script's DRAFT_GLOBS, pattern for pattern and in order (Codex
+    round 12, finding 1, and round 13): a pattern changed or added on one side only would let a file out unchecked."""
+    assert _draft_patterns(WORKFLOW.read_text(encoding="utf-8")) == tuple(g for _, g in _mod().DRAFT_GLOBS)
+
+
+def test_a_pattern_after_a_hash_line_in_the_files_block_is_seen():
+    """The counter-check of the case above (Codex round 13): a line beginning with `#` inside the literal block and a
+    pattern after it both reach the action, and both must make the comparison fail."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    alt = "            release-assets/*-provenance.intoto.jsonl\n"
+    assert text.count(alt) == 1
+    neu = text.replace(alt, alt + "            # a note\n            release-assets/extra.bin\n")
+    gelesen = _draft_patterns(neu)
+    assert gelesen[-2:] == ("# a note", "release-assets/extra.bin"), gelesen
+    assert gelesen != tuple(g for _, g in _mod().DRAFT_GLOBS)
 
 
 def test_release_yml_runs_the_check_and_verifies_the_same_bundle_before_the_draft():
