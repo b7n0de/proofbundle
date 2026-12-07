@@ -1,16 +1,17 @@
-"""The four files a tag run attaches to the draft release are the attested ones, checked right before the draft.
+"""The files a tag run attaches to the draft release are exactly the attested ones, checked right before the draft.
 
 Owner answer B on card OA-969bbef1b7 (reading of the 7.0.0 release plan, round 30): the core rule asks that each
 artifact made after the signing GO is checked before it is published and that its SHA-256 stands in the log of the
-run. `scripts/release_page_files_match_attested.py` is that check for the wheel, the sdist, SHA256SUMS and the copy
-of the provenance; `release.yml` runs it, and `gh attestation verify` beside it, before the draft.
+run. `scripts/release_page_files_match_attested.py` is that check for every file the draft step uploads;
+`release.yml` runs it and then `gh attestation verify --bundle` on the same attestation output, before the draft.
 
 Each case below changes one thing in a set of files that passes, and the check must refuse it for that reason. The
 passing set was also measured against the real files of release v6.6.1 (wheel, sdist, SHA256SUMS and the
-provenance asset): every check held there.
+provenance asset): every check held there, and `gh attestation verify --bundle` passed for both files without a
+login and refused a bundle with one byte of its payload changed.
 
 LIMITS, said here. The bundles below are built by this file and carry no valid signature; the signature is the
-part `gh attestation verify` checks in the workflow, which no test of this file runs. The workflow case reads the
+part `gh attestation verify` checks in the workflow, which no test of this file runs. The workflow cases read the
 text of `release.yml`, not a run of it.
 """
 from __future__ import annotations
@@ -30,6 +31,7 @@ WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 VERSION = "9.8.7"
 WHEEL = f"proofbundle-{VERSION}-py3-none-any.whl"
 SDIST = f"proofbundle-{VERSION}.tar.gz"
+PROV = f"proofbundle-{VERSION}-provenance.intoto.jsonl"
 
 
 def _mod():
@@ -37,6 +39,10 @@ def _mod():
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
+
+
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
 def _bundle_line(subjects: list, *, payload_type: str = "application/vnd.in-toto+json",
@@ -48,6 +54,10 @@ def _bundle_line(subjects: list, *, payload_type: str = "application/vnd.in-toto
                        "dsseEnvelope": {"payload": body, "payloadType": payload_type, "signatures": []}})
 
 
+def _pair(s: dict) -> list:
+    return [{"name": WHEEL, "digest": {"sha256": s["wheel"]}}, {"name": SDIST, "digest": {"sha256": s["sdist"]}}]
+
+
 def _make(tmp_path: Path) -> dict:
     """A passing set: dist/ with a wheel and an sdist, release-assets/ with SHA256SUMS and the provenance copy,
     and the attestation output beside them."""
@@ -55,13 +65,17 @@ def _make(tmp_path: Path) -> dict:
     (tmp_path / "release-assets").mkdir()
     (tmp_path / "dist" / WHEEL).write_bytes(b"wheel bytes")
     (tmp_path / "dist" / SDIST).write_bytes(b"sdist bytes")
-    wh = hashlib.sha256(b"wheel bytes").hexdigest()
-    sd = hashlib.sha256(b"sdist bytes").hexdigest()
-    (tmp_path / "release-assets" / "SHA256SUMS").write_text(f"{wh}  {WHEEL}\n{sd}  {SDIST}\n", encoding="utf-8")
-    bundle = _bundle_line([{"name": WHEEL, "digest": {"sha256": wh}}, {"name": SDIST, "digest": {"sha256": sd}}]) + "\n"
-    (tmp_path / "bundle.jsonl").write_text(bundle, encoding="utf-8")
-    (tmp_path / "release-assets" / f"proofbundle-{VERSION}-provenance.intoto.jsonl").write_text(bundle, encoding="utf-8")
-    return {"wheel": wh, "sdist": sd, "bundle": tmp_path / "bundle.jsonl"}
+    s = {"wheel": hashlib.sha256(b"wheel bytes").hexdigest(), "sdist": hashlib.sha256(b"sdist bytes").hexdigest(),
+         "bundle": tmp_path / "bundle.jsonl"}
+    (tmp_path / "release-assets" / "SHA256SUMS").write_text(f"{s['wheel']}  {WHEEL}\n{s['sdist']}  {SDIST}\n",
+                                                            encoding="utf-8")
+    _write_both(tmp_path, _bundle_line(_pair(s)) + "\n")
+    return s
+
+
+def _write_both(tmp_path: Path, text: str) -> None:
+    (tmp_path / "bundle.jsonl").write_text(text, encoding="utf-8")
+    (tmp_path / "release-assets" / PROV).write_text(text, encoding="utf-8")
 
 
 def _run(tmp_path: Path, s: dict, capsys) -> tuple[int, str]:
@@ -70,17 +84,14 @@ def _run(tmp_path: Path, s: dict, capsys) -> tuple[int, str]:
     return rc, capsys.readouterr().out
 
 
-def _write_both(tmp_path: Path, text: str) -> None:
-    (tmp_path / "bundle.jsonl").write_text(text, encoding="utf-8")
-    (tmp_path / "release-assets" / f"proofbundle-{VERSION}-provenance.intoto.jsonl").write_text(text, encoding="utf-8")
-
-
-def test_the_attested_files_pass_and_their_digests_stand_in_the_log(tmp_path, capsys):
-    s = _make(tmp_path)
-    rc, out = _run(tmp_path, s, capsys)
-    assert rc == 0, out
-    assert len(re.findall(r"(?m)^sha256 [0-9a-f]{64}  ", out)) == 5
-    assert "OK: the four files for the release page are the attested ones" in out
+def _digest_lines(tmp_path: Path, s: dict) -> list:
+    """The lines the log must carry, each digest computed here from the bytes of its file."""
+    rel = {"wheel": f"dist/{WHEEL}", "sdist": f"dist/{SDIST}", "sums": "release-assets/SHA256SUMS",
+           "provenance": f"release-assets/{PROV}"}
+    lines = [f"sha256 {_sha(tmp_path / r)}  {role} {r}" for role, r in rel.items()]
+    if s["bundle"].exists():
+        lines.append(f"sha256 {_sha(s['bundle'])}  attestation output {s['bundle']}")
+    return lines
 
 
 def _refused(tmp_path, s, capsys, grund: str) -> str:
@@ -90,10 +101,57 @@ def _refused(tmp_path, s, capsys, grund: str) -> str:
     return out
 
 
+def test_the_attested_files_pass_and_each_digest_stands_in_the_log(tmp_path, capsys):
+    s = _make(tmp_path)
+    rc, out = _run(tmp_path, s, capsys)
+    assert rc == 0, out
+    assert out.splitlines()[:5] == _digest_lines(tmp_path, s), out
+    assert out.splitlines()[5] == "OK: the files for the release page are exactly the attested ones"
+
+
+def test_the_digests_stand_in_the_log_before_a_check_fails(tmp_path, capsys):
+    """A failing check comes after the five lines, also when the recorded digest is empty."""
+    s = _make(tmp_path)
+    p = tmp_path / "release-assets" / "SHA256SUMS"
+    p.write_text(p.read_text(encoding="utf-8").replace(s["wheel"], "5" * 64), encoding="utf-8")
+    out = _refused(tmp_path, s, capsys, "SHA256SUMS names")
+    assert out.splitlines()[:5] == _digest_lines(tmp_path, s), out
+    out = _refused(tmp_path, dict(s, wheel=""), capsys, "not a recorded sha256 digest")
+    assert out.splitlines()[:5] == _digest_lines(tmp_path, s), out
+
+
+def test_an_absent_attestation_output_is_said_after_the_four_digests(tmp_path, capsys):
+    s = _make(tmp_path)
+    s["bundle"].unlink()
+    out = _refused(tmp_path, s, capsys, "the attestation output")
+    assert out.splitlines()[:4] == _digest_lines(tmp_path, s)[:4], out
+    assert out.splitlines()[4] == f"absent attestation output {s['bundle']}", out
+
+
 def test_a_wheel_other_than_the_recorded_one_is_refused(tmp_path, capsys):
     s = _make(tmp_path)
     (tmp_path / "dist" / WHEEL).write_bytes(b"other wheel bytes")
-    _refused(tmp_path, s, capsys, "not the one the step `digests` recorded")
+    _refused(tmp_path, s, capsys, f"the wheel {WHEEL} is not the one the step `digests` recorded")
+
+
+@pytest.mark.parametrize("extra, muster", [
+    (f"release-assets/other-{PROV}", "release-assets/*-provenance.intoto.jsonl"),
+    ("release-assets/other-provenance.intoto.jsonl", "release-assets/*-provenance.intoto.jsonl"),
+    (f"dist/proofbundle-{VERSION}-py3-none-manylinux.whl", "dist/*.whl"),
+    ("dist/other.tar.gz", "dist/*.tar.gz"),
+])
+def test_a_second_file_the_draft_would_upload_is_refused_and_logged(tmp_path, capsys, extra, muster):
+    """The draft uploads what its patterns match; a file beside the checked one would go out unchecked."""
+    s = _make(tmp_path)
+    (tmp_path / extra).write_bytes(b"not checked")
+    out = _refused(tmp_path, s, capsys, f"the draft pattern {muster} matches 2 files")
+    assert f"sha256 {hashlib.sha256(b'not checked').hexdigest()}  " in out, out
+
+
+def test_a_file_of_another_version_is_refused(tmp_path, capsys):
+    s = _make(tmp_path)
+    (tmp_path / "release-assets" / PROV).rename(tmp_path / "release-assets" / "proofbundle-9.8.6-provenance.intoto.jsonl")
+    _refused(tmp_path, s, capsys, "is not the provenance of version 9.8.7")
 
 
 def test_a_changed_digest_in_sha256sums_is_refused(tmp_path, capsys):
@@ -119,87 +177,117 @@ def test_sha256sums_in_another_form_is_refused(tmp_path, capsys):
 
 def test_a_provenance_copy_that_differs_from_the_action_output_is_refused(tmp_path, capsys):
     s = _make(tmp_path)
-    p = tmp_path / "release-assets" / f"proofbundle-{VERSION}-provenance.intoto.jsonl"
+    p = tmp_path / "release-assets" / PROV
     p.write_text(p.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     _refused(tmp_path, s, capsys, "is not byte for byte the attestation output")
 
 
-def test_a_subject_with_another_digest_is_refused(tmp_path, capsys):
+def _subjects_refused(tmp_path, capsys, mach) -> None:
     s = _make(tmp_path)
-    _write_both(tmp_path, _bundle_line([{"name": WHEEL, "digest": {"sha256": s["wheel"]}},
-                                        {"name": SDIST, "digest": {"sha256": "2" * 64}}]) + "\n")
-    _refused(tmp_path, s, capsys, "the provenance attests")
+    _write_both(tmp_path, _bundle_line(mach(s)) + "\n")
+    _refused(tmp_path, s, capsys, "the statement names the subjects")
+
+
+def test_a_subject_with_another_digest_is_refused(tmp_path, capsys):
+    _subjects_refused(tmp_path, capsys, lambda s: [_pair(s)[0], {"name": SDIST, "digest": {"sha256": "2" * 64}}])
 
 
 def test_an_extra_subject_is_refused(tmp_path, capsys):
-    s = _make(tmp_path)
-    _write_both(tmp_path, _bundle_line([{"name": WHEEL, "digest": {"sha256": s["wheel"]}},
-                                        {"name": SDIST, "digest": {"sha256": s["sdist"]}},
-                                        {"name": "other.whl", "digest": {"sha256": "3" * 64}}]) + "\n")
-    _refused(tmp_path, s, capsys, "the provenance attests")
+    _subjects_refused(tmp_path, capsys, lambda s: _pair(s) + [{"name": "other.whl", "digest": {"sha256": "3" * 64}}])
 
 
 def test_a_missing_subject_is_refused(tmp_path, capsys):
+    _subjects_refused(tmp_path, capsys, lambda s: _pair(s)[:1])
+
+
+def test_a_repeated_subject_is_refused(tmp_path, capsys):
+    """The same wheel twice with the same digest is three entries, not the pair (Codex round 12, finding 2)."""
+    _subjects_refused(tmp_path, capsys, lambda s: _pair(s) + _pair(s)[:1])
+
+
+def test_the_pair_split_over_two_bundles_is_refused(tmp_path, capsys):
+    """One statement for the wheel and one for the sdist do not make one statement over the pair (Codex round 12,
+    finding 2); the file must hold exactly one bundle."""
     s = _make(tmp_path)
-    _write_both(tmp_path, _bundle_line([{"name": WHEEL, "digest": {"sha256": s["wheel"]}}]) + "\n")
-    _refused(tmp_path, s, capsys, "the provenance attests")
+    _write_both(tmp_path, _bundle_line(_pair(s)[:1]) + "\n" + _bundle_line(_pair(s)[1:]) + "\n")
+    _refused(tmp_path, s, capsys, "the provenance holds 2 bundles, expected exactly one")
 
 
 def test_a_subject_with_a_second_digest_algorithm_is_refused(tmp_path, capsys):
     s = _make(tmp_path)
     _write_both(tmp_path, _bundle_line([{"name": WHEEL, "digest": {"sha256": s["wheel"], "sha512": "4" * 128}},
-                                        {"name": SDIST, "digest": {"sha256": s["sdist"]}}]) + "\n")
+                                        _pair(s)[1]]) + "\n")
     _refused(tmp_path, s, capsys, "exactly one sha256 digest")
 
 
 @pytest.mark.parametrize("zeile, grund", [
-    ("", "holds no bundle"),
+    ("", "holds 0 bundles"),
     ('{"mediaType": "application/json"}', "not a Sigstore bundle"),
-    ("NICHT_BASE64", "not base64 text"),
+    ("NICHT_BASE64", "not canonical base64 text"),
+    ("NICHT_KANONISCH", "not canonical base64 text"),
     ("OTHER_PAYLOAD_TYPE", "carries no DSSE envelope"),
     ("STATEMENT_V01", "not an in-toto Statement v1"),
     ('{"mediaType": "a", "mediaType": "b"}', "not valid strict JSON"),
 ])
 def test_a_malformed_bundle_is_refused(tmp_path, capsys, zeile, grund):
     s = _make(tmp_path)
-    subjects = [{"name": WHEEL, "digest": {"sha256": s["wheel"]}}, {"name": SDIST, "digest": {"sha256": s["sdist"]}}]
-    text = {"NICHT_BASE64": _bundle_line(subjects, payload="nicht base64!"),
-            "OTHER_PAYLOAD_TYPE": _bundle_line(subjects, payload_type="application/json"),
-            "STATEMENT_V01": _bundle_line(subjects, statement_type="https://in-toto.io/Statement/v0.1")}.get(zeile, zeile)
+    kanonisch = base64.b64encode(json.dumps({"_type": "https://in-toto.io/Statement/v1", "subject": _pair(s)}).encode()).decode()
+    text = {"NICHT_BASE64": _bundle_line(_pair(s), payload="nicht base64!"),
+            "NICHT_KANONISCH": _bundle_line(_pair(s), payload=kanonisch + "\n"),
+            "OTHER_PAYLOAD_TYPE": _bundle_line(_pair(s), payload_type="application/json"),
+            "STATEMENT_V01": _bundle_line(_pair(s), statement_type="https://in-toto.io/Statement/v0.1")}.get(zeile, zeile)
     _write_both(tmp_path, text + ("\n" if text else ""))
     _refused(tmp_path, s, capsys, grund)
 
 
-def test_the_digests_stand_in_the_log_also_when_a_check_fails(tmp_path, capsys):
-    s = _make(tmp_path)
-    p = tmp_path / "release-assets" / "SHA256SUMS"
-    p.write_text(p.read_text(encoding="utf-8").replace(s["wheel"], "5" * 64), encoding="utf-8")
-    out = _refused(tmp_path, s, capsys, "SHA256SUMS names")
-    assert len(re.findall(r"(?m)^sha256 [0-9a-f]{64}  ", out)) == 5, out
-
-
-def test_release_yml_runs_the_check_and_gh_attestation_verify_before_the_draft():
-    """Both steps stand after the digests, the provenance and its copy, and before the draft; only the second has a token."""
+def _steps() -> dict:
+    """``{name: body}`` of the steps of release.yml at the indentation of its jobs' steps."""
     text = WORKFLOW.read_text(encoding="utf-8")
-    namen = re.findall(r"(?m)^      - name: (.+)$", text)
-    def stelle(teil: str) -> int:
-        treffer = [i for i, n in enumerate(namen) if teil in n]
-        assert len(treffer) == 1, (teil, treffer)
-        return treffer[0]
-    pruef = stelle("The files for the release page are the attested ones")
-    assert stelle("Record artifact digests") < pruef
-    assert stelle("Generate SLSA build provenance") < pruef
-    assert stelle("Also place the provenance next to the release assets") < pruef
-    verify = stelle("The attestation of the wheel and the sdist verifies against this repository")
-    assert pruef < verify < stelle("Create the GitHub Release as a DRAFT")
-    def koerper(name: str) -> str:
-        return text.split("      - name: " + name, 1)[1].split("\n      - ", 1)[0]
-    schritt = koerper("The files for the release page are the attested ones")
+    teile = re.split(r"(?m)^      - name: ", text)[1:]
+    return {t.split("\n", 1)[0]: t for t in teile}
+
+
+def _one(steps: dict, teil: str) -> str:
+    treffer = [n for n in steps if teil in n]
+    assert len(treffer) == 1, (teil, treffer)
+    return treffer[0]
+
+
+def test_the_check_selects_the_files_the_draft_uploads():
+    """The `files:` list of the draft step is the script's DRAFT_GLOBS, pattern for pattern and in order (Codex
+    round 12, finding 1): a pattern changed on one side only would let a file out unchecked."""
+    steps = _steps()
+    entwurf = steps[_one(steps, "Create the GitHub Release as a DRAFT")]
+    block = entwurf.split("          files: |\n", 1)[1]
+    muster = []
+    for zeile in block.split("\n"):
+        if not zeile.startswith("            ") or zeile.strip().startswith("#"):
+            break
+        muster.append(zeile.strip())
+    assert tuple(muster) == tuple(g for _, g in _mod().DRAFT_GLOBS), muster
+
+
+def test_release_yml_runs_the_check_and_verifies_the_same_bundle_before_the_draft():
+    """Both steps stand after the digests, the provenance and its copy, and before the draft; neither gets a token,
+    and gh verifies the bundle the check read (Codex round 12, finding 3), bound to this tag's release workflow."""
+    steps = _steps()
+    namen = list(steps)
+    pruef = _one(steps, "The files for the release page are the attested ones")
+    verify = _one(steps, "The attestation output verifies for the wheel and the sdist")
+    for vorher in ("Record artifact digests", "Generate SLSA build provenance",
+                   "Also place the provenance next to the release assets"):
+        assert namen.index(_one(steps, vorher)) < namen.index(pruef)
+    assert namen.index(pruef) < namen.index(verify) < namen.index(_one(steps, "Create the GitHub Release as a DRAFT"))
+    schritt = steps[pruef]
     assert "scripts/release_page_files_match_attested.py" in schritt
-    assert "steps.provenance.outputs.bundle-path" in schritt
-    assert "steps.digests.outputs.wheel" in schritt and "steps.digests.outputs.sdist" in schritt
-    assert "GH_TOKEN" not in schritt and "github.token" not in schritt
-    zweiter = koerper("The attestation of the wheel and the sdist verifies against this repository")
-    assert "GH_TOKEN: ${{ github.token }}" in zweiter
-    assert 'gh attestation verify "$f" --repo "$GITHUB_REPOSITORY"' in zweiter
+    assert "BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}" in schritt
+    assert "WHEEL_SHA256: ${{ steps.digests.outputs.wheel }}" in schritt
+    assert "SDIST_SHA256: ${{ steps.digests.outputs.sdist }}" in schritt
+    zweiter = steps[verify]
+    assert "BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}" in zweiter
+    assert ('gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH" \\\n'
+            '                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"'
+            ) in zweiter
     assert "for f in dist/*.whl dist/*.tar.gz; do" in zweiter and "exit 1" in zweiter
+    for body in (schritt, zweiter):
+        assert "GH_TOKEN" not in body and "github.token" not in body
