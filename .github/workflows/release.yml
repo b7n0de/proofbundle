@@ -433,6 +433,28 @@ jobs:
           test -s /tmp/release_notes.md
           sha256sum -c /tmp/release_notes.md.sha256
 
+      - name: The files for the release page are the attested ones, checked before the draft
+        # THE CORE RULE ASKS FOR IT (owner answer B on card OA-969bbef1b7, reading of the 7.0.0 release plan,
+        # round 30): each artifact made after the signing GO is checked before it is published, with its SHA-256
+        # in the log of the run. The steps above compared the built pair with the owner-signed candidate and
+        # attested it, then wrote SHA256SUMS and the copy of the provenance for the release page. This step prints
+        # the SHA-256 of the wheel, the sdist, SHA256SUMS and the provenance copy, and checks that SHA256SUMS names
+        # exactly the recorded digests, that the copy is byte for byte the file the attestation step wrote, and
+        # that its signed statement names exactly the wheel and the sdist with those digests; `gh attestation
+        # verify` then checks the attestation of each file against this repository. A failure ends the job before
+        # the draft: nothing is attached to a draft or published to PyPI. The artifact upload for the publish job
+        # and the attestation stay; they come before this step.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHEEL_SHA256: ${{ steps.digests.outputs.wheel }}
+          SDIST_SHA256: ${{ steps.digests.outputs.sdist }}
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          python scripts/release_page_files_match_attested.py --version "${GITHUB_REF_NAME#v}" \
+            --wheel-sha256 "$WHEEL_SHA256" --sdist-sha256 "$SDIST_SHA256" --bundle "$BUNDLE_PATH"
+          gh attestation verify dist/*.whl --repo "$GITHUB_REPOSITORY"
+          gh attestation verify dist/*.tar.gz --repo "$GITHUB_REPOSITORY"
+
       - name: Create the GitHub Release as a DRAFT (no DOI yet)
         id: draft
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
