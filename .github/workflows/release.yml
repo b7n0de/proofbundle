@@ -441,19 +441,34 @@ jobs:
         # the SHA-256 of the wheel, the sdist, SHA256SUMS and the provenance copy, and checks that SHA256SUMS names
         # exactly the recorded digests, that the copy is byte for byte the file the attestation step wrote, and
         # that its signed statement names exactly the wheel and the sdist with those digests; `gh attestation
-        # verify` then checks the attestation of each file against this repository. A failure ends the job before
-        # the draft: nothing is attached to a draft or published to PyPI. The artifact upload for the publish job
-        # and the attestation stay; they come before this step.
+        # verify` then checks the attestation of each file against this repository, in the next step. A failure
+        # in either ends the job before the draft: nothing is attached to a draft or published to PyPI. The
+        # artifact upload for the publish job and the attestation stay; they come before this step. This step
+        # gets no token; it reads files only.
         env:
-          GH_TOKEN: ${{ github.token }}
           WHEEL_SHA256: ${{ steps.digests.outputs.wheel }}
           SDIST_SHA256: ${{ steps.digests.outputs.sdist }}
           BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
         run: |
           python scripts/release_page_files_match_attested.py --version "${GITHUB_REF_NAME#v}" \
             --wheel-sha256 "$WHEEL_SHA256" --sdist-sha256 "$SDIST_SHA256" --bundle "$BUNDLE_PATH"
-          gh attestation verify dist/*.whl --repo "$GITHUB_REPOSITORY"
-          gh attestation verify dist/*.tar.gz --repo "$GITHUB_REPOSITORY"
+
+      - name: The attestation of the wheel and the sdist verifies against this repository, before the draft
+        # THE SIGNATURE, which the step above does not check. `gh attestation verify` fetches the attestations of
+        # each file by its digest and verifies them against the Sigstore trust root and the identity of a workflow
+        # of this repository. Measured on 2026-12-07 for the wheel and the sdist of 6.6.1 on the measuring
+        # machine: both passed. NOT MEASURED in this job: how soon after the attestation step the API serves it,
+        # hence up to three attempts per file, 15 seconds apart; each attempt is a full verification.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in dist/*.whl dist/*.tar.gz; do
+            n=1
+            until gh attestation verify "$f" --repo "$GITHUB_REPOSITORY"; do
+              if [ "$n" -ge 3 ]; then echo "the attestation of $f does not verify, attempt $n of 3"; exit 1; fi
+              n=$((n + 1)); sleep 15
+            done
+          done
 
       - name: Create the GitHub Release as a DRAFT (no DOI yet)
         id: draft

@@ -179,7 +179,7 @@ def test_the_digests_stand_in_the_log_also_when_a_check_fails(tmp_path, capsys):
 
 
 def test_release_yml_runs_the_check_and_gh_attestation_verify_before_the_draft():
-    """The step stands after the digests, the provenance and its copy, and before the draft; it runs both checks."""
+    """Both steps stand after the digests, the provenance and its copy, and before the draft; only the second has a token."""
     text = WORKFLOW.read_text(encoding="utf-8")
     namen = re.findall(r"(?m)^      - name: (.+)$", text)
     def stelle(teil: str) -> int:
@@ -190,9 +190,16 @@ def test_release_yml_runs_the_check_and_gh_attestation_verify_before_the_draft()
     assert stelle("Record artifact digests") < pruef
     assert stelle("Generate SLSA build provenance") < pruef
     assert stelle("Also place the provenance next to the release assets") < pruef
-    assert pruef < stelle("Create the GitHub Release as a DRAFT")
-    schritt = text.split("      - name: The files for the release page are the attested ones", 1)[1].split("\n      - ", 1)[0]
+    verify = stelle("The attestation of the wheel and the sdist verifies against this repository")
+    assert pruef < verify < stelle("Create the GitHub Release as a DRAFT")
+    def koerper(name: str) -> str:
+        return text.split("      - name: " + name, 1)[1].split("\n      - ", 1)[0]
+    schritt = koerper("The files for the release page are the attested ones")
     assert "scripts/release_page_files_match_attested.py" in schritt
     assert "steps.provenance.outputs.bundle-path" in schritt
     assert "steps.digests.outputs.wheel" in schritt and "steps.digests.outputs.sdist" in schritt
-    assert schritt.count("gh attestation verify") == 2
+    assert "GH_TOKEN" not in schritt and "github.token" not in schritt
+    zweiter = koerper("The attestation of the wheel and the sdist verifies against this repository")
+    assert "GH_TOKEN: ${{ github.token }}" in zweiter
+    assert 'gh attestation verify "$f" --repo "$GITHUB_REPOSITORY"' in zweiter
+    assert "for f in dist/*.whl dist/*.tar.gz; do" in zweiter and "exit 1" in zweiter
