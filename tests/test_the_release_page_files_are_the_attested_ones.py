@@ -20,7 +20,6 @@ import base64
 import hashlib
 import importlib.util
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -240,44 +239,41 @@ def test_a_malformed_bundle_is_refused(tmp_path, capsys, zeile, grund):
     _refused(tmp_path, s, capsys, grund)
 
 
-def _steps(text: str | None = None) -> dict:
-    """``{name: body}`` of the steps of release.yml (or of ``text``) at the indentation of its jobs' steps."""
+def _build_job_steps(text: str | None = None) -> list:
+    """The steps of the job build-and-attest of release.yml (or of ``text``), as YAML gives them to the runner.
+
+    PyYAML is imported here, inside the function and without a skip (Codex rounds 14 and 15): the cases below must fail,
+    not skip, where it is missing, and a reading of the YAML structure by hand took a step of another job or a key
+    outside `with:` for the one meant. Collection does not depend on PyYAML, as
+    `tests/test_bare_install_degrades_to_clean_skips.py` asks, and outside a checkout `tests/conftest.py` skips this
+    module, which reads `.github/`."""
+    import yaml  # noqa: PLC0415 - inside the function on purpose, see the docstring
+
     text = WORKFLOW.read_text(encoding="utf-8") if text is None else text
-    teile = re.split(r"(?m)^      - name: ", text)[1:]
-    return {t.split("\n", 1)[0]: t for t in teile}
+    return yaml.safe_load(text)["jobs"]["build-and-attest"]["steps"]
 
 
-def _one(steps: dict, teil: str) -> str:
-    treffer = [n for n in steps if teil in n]
-    assert len(treffer) == 1, (teil, treffer)
+def _step(steps: list, anfang: str) -> tuple:
+    """``(index, step)`` of the one step of the job whose name begins with ``anfang``."""
+    treffer = [(i, s) for i, s in enumerate(steps) if str(s.get("name", "")).startswith(anfang)]
+    assert len(treffer) == 1, (anfang, [s.get("name") for _, s in treffer])
     return treffer[0]
 
 
-def _draft_patterns(text: str) -> tuple:
-    """Every pattern the `files:` input of the draft step hands the action, read from the whole value.
-
-    The value is a literal block scalar (`files: |`). By the rule of such a block it holds every following line that is
-    empty or indented deeper than the key `files:`, and it ends at the first non-empty line indented no deeper; a line
-    beginning with `#` inside it is content, not a comment, and the action globs it like any other line (Codex round
-    13). This reading needs no YAML library, so the comparison below cannot be skipped where none is installed (Codex
-    round 14); a key in another form than `files: |` fails the reading. Commas and line breaks are treated as
-    separators before comparison; changing one into the other can leave the comparison unchanged."""
-    zeilen = _steps(text)[_one(_steps(text), "Create the GitHub Release as a DRAFT")].split("\n")
-    kopf = [n for n, z in enumerate(zeilen) if z.strip() == "files: |"]
-    assert len(kopf) == 1, kopf
-    einzug = len(zeilen[kopf[0]]) - len(zeilen[kopf[0]].lstrip(" "))
-    wert = []
-    for zeile in zeilen[kopf[0] + 1:]:
-        if zeile.strip() and len(zeile) - len(zeile.lstrip(" ")) <= einzug:
-            break
-        wert.append(zeile)
-    return tuple(p.strip() for zeile in wert for p in zeile.split(",") if p.strip())
+def _draft_patterns(text: str | None = None) -> tuple:
+    """Every pattern the `files:` input of the draft step hands the action: the whole value of `with.files` as YAML
+    parses it, split on line breaks and commas. A line beginning with `#` inside the literal block is content and stays
+    a pattern. Commas and line breaks are treated as separators before comparison; changing one into the other can
+    leave the comparison unchanged."""
+    _, schritt = _step(_build_job_steps(text), "Create the GitHub Release as a DRAFT")
+    wert = schritt["with"]["files"]
+    return tuple(p.strip() for zeile in wert.splitlines() for p in zeile.split(",") if p.strip())
 
 
 def test_the_check_selects_the_files_the_draft_uploads():
     """The whole `files:` value of the draft step is the script's DRAFT_GLOBS, pattern for pattern and in order (Codex
     round 12, finding 1, and round 13): a pattern changed or added on one side only would let a file out unchecked."""
-    assert _draft_patterns(WORKFLOW.read_text(encoding="utf-8")) == tuple(g for _, g in _mod().DRAFT_GLOBS)
+    assert _draft_patterns() == tuple(g for _, g in _mod().DRAFT_GLOBS)
 
 
 def test_a_pattern_after_a_hash_line_in_the_files_block_is_seen():
@@ -286,48 +282,30 @@ def test_a_pattern_after_a_hash_line_in_the_files_block_is_seen():
     text = WORKFLOW.read_text(encoding="utf-8")
     alt = "            release-assets/*-provenance.intoto.jsonl\n"
     assert text.count(alt) == 1
-    neu = text.replace(alt, alt + "            # a note\n            release-assets/extra.bin\n")
-    gelesen = _draft_patterns(neu)
+    gelesen = _draft_patterns(text.replace(alt, alt + "            # a note\n            release-assets/extra.bin\n"))
     assert gelesen[-2:] == ("# a note", "release-assets/extra.bin"), gelesen
     assert gelesen != tuple(g for _, g in _mod().DRAFT_GLOBS)
 
 
-def test_the_reading_of_the_files_block_agrees_with_a_yaml_parser():
-    """An independent oracle for the reading above, where PyYAML is installed: the value YAML gives the action, split the
-    same way, equals what the reading takes, for the workflow as it is and with a line beginning with `#` and a pattern
-    after it. The comparison above does not depend on this case and runs without PyYAML."""
-    yaml = pytest.importorskip("yaml")
-    text = WORKFLOW.read_text(encoding="utf-8")
-    alt = "            release-assets/*-provenance.intoto.jsonl\n"
-    for fassung in (text, text.replace(alt, alt + "            # a note\n            release-assets/extra.bin\n")):
-        schritte = [s for s in yaml.safe_load(fassung)["jobs"]["build-and-attest"]["steps"]
-                    if str(s.get("name", "")).startswith("Create the GitHub Release as a DRAFT")]
-        assert len(schritte) == 1, schritte
-        wert = schritte[0]["with"]["files"]
-        assert _draft_patterns(fassung) == tuple(p.strip() for z in wert.splitlines() for p in z.split(",") if p.strip())
-
-
 def test_release_yml_runs_the_check_and_verifies_the_same_bundle_before_the_draft():
-    """Both steps stand after the digests, the provenance and its copy, and before the draft; neither gets a token,
-    and gh verifies the bundle the check read (Codex round 12, finding 3), bound to this tag's release workflow."""
-    steps = _steps()
-    namen = list(steps)
-    pruef = _one(steps, "The files for the release page are the attested ones")
-    verify = _one(steps, "The attestation output verifies for the wheel and the sdist")
+    """Both steps of the job build-and-attest stand after the digests, the provenance and its copy, and before the draft;
+    neither gets a token, and gh verifies the bundle the check read (Codex round 12, finding 3), bound to this tag's
+    release workflow."""
+    steps = _build_job_steps()
+    pruef, schritt = _step(steps, "The files for the release page are the attested ones")
+    verify, zweiter = _step(steps, "The attestation output verifies for the wheel and the sdist")
     for vorher in ("Record artifact digests", "Generate SLSA build provenance",
                    "Also place the provenance next to the release assets"):
-        assert namen.index(_one(steps, vorher)) < namen.index(pruef)
-    assert namen.index(pruef) < namen.index(verify) < namen.index(_one(steps, "Create the GitHub Release as a DRAFT"))
-    schritt = steps[pruef]
-    assert "scripts/release_page_files_match_attested.py" in schritt
-    assert "BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}" in schritt
-    assert "WHEEL_SHA256: ${{ steps.digests.outputs.wheel }}" in schritt
-    assert "SDIST_SHA256: ${{ steps.digests.outputs.sdist }}" in schritt
-    zweiter = steps[verify]
-    assert "BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}" in zweiter
-    assert ('gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH" \\\n'
-            '                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"'
-            ) in zweiter
-    assert "for f in dist/*.whl dist/*.tar.gz; do" in zweiter and "exit 1" in zweiter
-    for body in (schritt, zweiter):
-        assert "GH_TOKEN" not in body and "github.token" not in body
+        assert _step(steps, vorher)[0] < pruef
+    assert pruef < verify < _step(steps, "Create the GitHub Release as a DRAFT")[0]
+    assert "python scripts/release_page_files_match_attested.py" in schritt["run"]
+    assert schritt["env"] == {"WHEEL_SHA256": "${{ steps.digests.outputs.wheel }}",
+                              "SDIST_SHA256": "${{ steps.digests.outputs.sdist }}",
+                              "BUNDLE_PATH": "${{ steps.provenance.outputs.bundle-path }}"}
+    assert zweiter["env"] == {"BUNDLE_PATH": "${{ steps.provenance.outputs.bundle-path }}"}
+    befehl = " ".join(zweiter["run"].replace("\\\n", " ").split())
+    assert ('gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH" '
+            '--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"') in befehl
+    assert "for f in dist/*.whl dist/*.tar.gz; do" in zweiter["run"] and "exit 1" in zweiter["run"]
+    for s in (schritt, zweiter):
+        assert "GH_TOKEN" not in repr(s) and "github.token" not in repr(s)
