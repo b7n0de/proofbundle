@@ -427,9 +427,9 @@ class TheCliWritesTheMeasuredBytes(unittest.TestCase):
             for art, befehl in (("<decision>", "decision"), ("<outcome>", "outcome"), ("<relation>", "relation-statement")):
                 felder[art] = ort / f"{befehl}.json"
                 self.assertEqual(_cli(befehl, "init", "--out", felder[art]), 0, f"CONTROL: {befehl} init")
-            # DIE UHR STEHT (CI von Hand an 76bc0511, Lauf 47747027549, crypto-floor 1 von 5): `svr` schreibt `timeCreated` von
-            # der Uhr (`intoto._now_rfc3339z`), und das Orakel bildete seine Erwartung in einer anderen Sekunde als der Befehl:
-            # gemessen 3:57Z gegen 3:58Z im Rumpf. Beide lesen jetzt dieselbe stehende Zeit; jeder andere Unterschied bleibt rot.
+            # THE CLOCK STANDS STILL (CI by hand at 76bc0511, run 47747027549, crypto-floor 1 of 5): `svr` writes `timeCreated`
+            # from the clock (`intoto._now_rfc3339z`), and the oracle built its expectation in another second than the command:
+            # measured 3:57Z against 3:58Z in the payload. Both now read one standing time; any other difference stays red.
             with mock.patch.object(intoto, "_now_rfc3339z", return_value="2026-07-05T12:00:00Z"):
                 for name, argv in _BEFEHLE.items():
                     with self.subTest(name):
