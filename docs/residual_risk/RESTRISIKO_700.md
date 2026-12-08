@@ -2,7 +2,7 @@
 
 This file records findings for the 7.0.0 release, prepared as 6.7.0, and their stated status. It does not claim that the release is free of defects. Earlier findings and their recorded status remain documented in [the residual-risk record of 6.6.1](RESTRISIKO_661.md) and the records before it, in this folder and, for 6.0.0 and 6.1.0, in the repository root.
 
-Where a finding names a source in the tree of this release, it names the file by its location; an entry of CHANGELOG.md is named by its title, the words in bold that open the entry, quoted in curly quotation marks, and a title does not move when entries are added above it; code is named by the name of its function. Not every finding names a source.
+Where a finding names a source in the tree of this release, it names the file by its location; an entry of CHANGELOG.md is named by its title, the words in bold that open the entry, quoted in curly quotation marks, and a title does not move when entries are added above it. Where a function is named as a source, code is named by the name of its function. Other code may be identified by its file and, where applicable, the name or location of the part concerned. Not every finding names a source.
 
 ## The record of 6.6.1 in this release
 
@@ -90,7 +90,7 @@ A gap in the mutation run or a red binding check stops the tag, with the excepti
 
 ## Named limits of 7.0.0
 
-By the owner's choice of 2026-12-06, 7.0.0 ships with the open limits named below. MUTATION-RUN-STOPPED-AT-TIME-LIMIT-01 was added by the owner's choice of 2026-12-08. N12 and N13 are included for context although the findings register carries both as closed. A finding at P0 or P1 would stop the release, and none is open. Each row gives the id the finding carries, its stage, what it means in plain words, and where it is recorded. The findings register of this release (`audit_artifacts/findings_register_361.json`, version 7.0.0) carries the first nineteen as open and N12 and N13 as closed, each at the stage given here; `scripts/findings_register.py` reported 0 open P0/P1 over its 55 entries at the head of the last fixes of this release.
+By the owner's choice of 2026-12-06, 7.0.0 ships with the open limits named below. MUTATION-RUN-STOPPED-AT-TIME-LIMIT-01 was added by the owner's choice of 2026-12-08. N12 and N13 are included for context although the findings register carries both as closed. A finding at P0 or P1 would stop the release, and none is open. Each row gives the id the finding carries, its stage and what it means in plain words. Where a source for the finding is named, the row also says where it is recorded; otherwise it may name the files and changes concerned. The findings register of this release (`audit_artifacts/findings_register_361.json`, version 7.0.0) carries the first nineteen as open and N12 and N13 as closed, each at the stage given here; `scripts/findings_register.py` reported 0 open P0/P1 over its 55 entries at the head of the last fixes of this release.
 
 | Id | Stage | In plain words | Recorded in |
 |---|---|---|---|
