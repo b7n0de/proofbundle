@@ -2,7 +2,7 @@
 
 This file records findings for the 7.0.0 release, prepared as 6.7.0, and their stated status. It does not claim that the release is free of defects. Earlier findings and their recorded status remain documented in [the residual-risk record of 6.6.1](RESTRISIKO_661.md) and the records before it, in this folder and, for 6.0.0 and 6.1.0, in the repository root.
 
-Each finding except FIXES-AFTER-THE-LAST-REVIEW-NOT-RE-READ-01 names where it comes from; that row names the files and changes concerned but does not identify a source for its account of the readings. Where the source is a file in the tree of this release, its location is identified; an entry of CHANGELOG.md is named by its title, the words in bold that open the entry, quoted in curly quotation marks, and a title does not move when entries are added above it; code is named by the name of its function.
+Where a finding names a source in the tree of this release, it names the file by its location; an entry of CHANGELOG.md is named by its title, the words in bold that open the entry, quoted in curly quotation marks, and a title does not move when entries are added above it; code is named by the name of its function. Not every finding names a source.
 
 ## The record of 6.6.1 in this release
 
