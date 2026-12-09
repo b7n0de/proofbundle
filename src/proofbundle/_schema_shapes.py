@@ -7,7 +7,8 @@ these schemas use (measured 2026-09-26 against node 22's RegExp, with and withou
 
 * `$` in Python matches before a trailing newline; in ECMA-262 without the multiline flag it matches
   only at the end of the input. `\\A..\\Z` is the Python spelling of what the schema says.
-* `\\d` in a Python str pattern matches every Unicode decimal digit (Arabic-Indic, fullwidth, ...);
+* `\\d` in a Python str pattern matches every decimal digit that the Unicode database
+  of the interpreter knows (Arabic-Indic, fullwidth, ...);
   in ECMA-262 it is `[0-9]`, with or without the `u` flag.
 
 And one difference of reading rather than of regex: `sha256Digest` is `additionalProperties: false`
@@ -17,7 +18,8 @@ in all five predicate schemas, and a check that reads only the `sha256` key acce
 MEASURED at 3562dc71 before this module existed: the digest checks of decision, outcome, run_ledger,
 verification_summary and trust_pack accepted a digest object with a second key; trust_pack still
 anchored with `^..$`, so a signed trust pack whose `expires` ended in a newline verified ok=True;
-every RFC3339 and 0.1.x pattern in eight modules took Unicode digits, so `validate_decision_predicate`
+every RFC3339 and 0.1.x pattern in eight modules took every decimal digit that the Unicode database of
+the interpreter knows, so `validate_decision_predicate`
 in strict mode accepted a fullwidth `decidedAt`, and on one signed relation statement whose edge
 `declaredAt` used them the Python verifier said ok (exit 0) where the Rust verifier said FAIL (exit 2).
 

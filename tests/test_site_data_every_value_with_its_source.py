@@ -870,7 +870,8 @@ class TestTheStageIsDerivedUnambiguouslyOrNotAtAll:
         assert d["audit_state"].get("not_measurable") is True, d["audit_state"]
 
     def test_a_folder_named_with_a_non_ascii_digit_is_no_stage(self, tmp_path, monkeypatch):
-        # `str.isdigit` accepts "²" and `int()` refuses it, so the numeric sort raised. Measured by a
+        # `str.isdigit` accepts "²", a digit in the Unicode database of the interpreter, and `int()`
+        # refuses it, so the numeric sort raised. Measured by a
         # review lens on main as well; the folder is ignored now and the real stage still counts.
         for name in ("²", "631"):
             (tmp_path / "audit_artifacts" / name).mkdir(parents=True)

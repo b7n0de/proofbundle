@@ -626,8 +626,8 @@ def audit_state_field(version_value) -> dict:
     # latent; it fires with the first four-digit stage. Found while reading the one function no
     # review lens had looked at.
     #
-    # ASCII DIGITS ONLY: `str.isdigit` accepts "²", which `int()` refuses, so a folder of that name
-    # made the sort raise (measured by a review lens, on main as well).
+    # ASCII DIGITS ONLY: `str.isdigit` accepts "²", a digit in the Unicode database of the
+    # interpreter, which `int()` refuses, so a folder of that name made the sort raise (measured by a review lens, on main as well).
     stages = [p.name for p in d.iterdir() if p.is_dir() and p.name.isascii() and p.name.isdigit()]
     stages.sort(key=int)
     expected, expected_gap = None, None

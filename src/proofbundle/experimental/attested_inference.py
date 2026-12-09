@@ -103,7 +103,9 @@ def _without_credentials(obj: Any, _depth: int = 0) -> Any:
             elif type(k) in _SKALAR_SCHLUESSEL:
                 # A key is judged by its text, and `str(k)` raised ValueError for a key of `10**5000` (the
                 # public-surface generator on main 570dd164 and five carried commits, 68 calls).
-                # `render_text` writes such an int bounded and any other scalar as `str()` did.
+                # `render_text` writes such an int bounded and any other of these plain scalars as `str()` did,
+                # within the bounds of the contract of `budget.render_safe` (third delta reading of deep gate E
+                # for 7.0.0, a neighbour of finding C700ED3-L1-05).
                 name = render_text(k)
             else:
                 raise TypeError(f"keys must be str, int, float, bool or None, not {type_name(k)}")

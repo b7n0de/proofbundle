@@ -72,7 +72,8 @@ EVAL_RESULT_V02_PREDICATE_TYPE = "https://b7n0de.com/attestation/eval-result/v0.
 EVAL_RESULT_PREDICATE_TYPES = (EVAL_RESULT_PREDICATE_TYPE, EVAL_RESULT_V02_PREDICATE_TYPE)
 # The type URI of the upstream draft (in-toto/attestation#575, mirrored in docs/upstream/eval-result.md). The CLI
 # does not accept it (it reads only the two types above); the library verifies it only when a caller asks for it
-# with `expected_predicate_type` or opts out of the type check, and then judges `passed` as the draft does.
+# with `expected_predicate_type` or opts out of the type check, and then judges `passed` as the draft does. It judges
+# `passed` so under every other type that is not one of the two above as well (`_judge_upstream_claim_passed`).
 _EVAL_RESULT_UPSTREAM_PREDICATE_TYPE = "https://in-toto.io/attestation/eval-result/v0.1"
 # DSSE payloadType for an in-toto Statement is the canonical Statement media type (in-toto spec v1
 # envelope.md), NOT a predicate-specific subtype. Pinned so sign and verify agree.
@@ -1025,14 +1026,34 @@ def _judge_upstream_claim_passed(res: dict) -> dict:
     verified ok True, because the claim rule judges our two types only and so judged none of them here. The draft
     writes `claims` as an array of one or more claim objects and `passed` as a boolean (docs/upstream/eval-result.md,
     the `claims` field). Each of these is now the first reason, in this order: the predicate, the array, each entry,
-    its `passed`. The other members of the draft are not judged for this type, as before."""
+    its `passed`. The other members of the draft are not judged for this type, as before.
+
+    EVERY TYPE THAT IS NOT OURS (deep gate E for 7.0.0, finding C700E-L3-01, confirmed by two of three jurors). The
+    rule hung on the exact text of the upstream URI. Measured at 310936a3: the same URI with a trailing slash, and
+    https://in-toto.io/attestation/eval-result/v0.2, returned ok True and `predicate_claim_ok` None for a claim
+    without `passed` or with `passed` "false", with the type expected or the check opted out, while
+    `proofbundle intoto --verify` refuses the statement with exit 1. A statement of a type this verifier does not
+    know has no contract that makes `passed` optional; only our v0.1 does. So the draft's claim rule now applies to
+    every type that is not one of `EVAL_RESULT_PREDICATE_TYPES` whose predicate carries `claims`, and a reason under
+    another type than the upstream URI names that type. A foreign statement without `claims` (an SVR, a test result,
+    a pre-tag attestation read with the check opted out) is judged as before: the opt-out reports a foreign type and
+    does not enforce it (WP-I1, tests/test_predicate_type_enforcement.py). A foreign statement whose every claim
+    carries a boolean `passed` verifies in the library as before; the CLI still refuses every foreign type."""
     statement = res.get("statement")
-    # The claim rule judges our two types only, so for this type `predicate_claim_ok` arrives as None (not judged);
-    # only an earlier refusal (False) keeps its reason first.
-    if res.get("predicate_claim_ok") is False or not (
-            isinstance(statement, dict) and statement.get("predicateType") == _EVAL_RESULT_UPSTREAM_PREDICATE_TYPE):
+    # The claim rule judges our two types only, so for a foreign type `predicate_claim_ok` arrives as None (not
+    # judged); only an earlier refusal (False) keeps its reason first. The type is compared as the text it is.
+    typ = statement.get("predicateType") if isinstance(statement, dict) else None
+    if res.get("predicate_claim_ok") is False or not isinstance(statement, dict) or (
+            type(typ) is str and typ in EVAL_RESULT_PREDICATE_TYPES):
         return res
     entwurf = f"by the upstream eval-result draft ({_EVAL_RESULT_UPSTREAM_PREDICATE_TYPE})"
+    if not (type(typ) is str and typ == _EVAL_RESULT_UPSTREAM_PREDICATE_TYPE):
+        # under another foreign type only a predicate that carries claims is an eval result to judge (WP-I1)
+        vorhanden = statement.get("predicate")
+        if not (isinstance(vorhanden, dict) and "claims" in vorhanden):
+            return res
+        entwurf += (f", which this verifier applies to the claims of every type that is not its own, "
+                    f"here {render_safe(typ)}")
     predicate = statement.get("predicate")
     grund = ""
     if not isinstance(predicate, dict):
@@ -1604,8 +1625,9 @@ def verify_eval_result_dsse(envelope: dict, public_key: bytes, *,
     Pass `expected_predicate_type=None` to opt out of the type check; the shape of a v0.2 statement is
     checked all the same. ``expected_predicate_type`` must be a string or None, and the envelope is read
     once, as for `verify_intoto_dsse`. A statement that declares the upstream type URI
-    (https://in-toto.io/attestation/eval-result/v0.1) must carry `passed` in every claim, as that draft
-    writes it and as the CLI demands (`_judge_upstream_claim_passed`)."""
+    (https://in-toto.io/attestation/eval-result/v0.1), or any other type that is not one of
+    `EVAL_RESULT_PREDICATE_TYPES` and whose predicate carries `claims`, must carry a boolean `passed` in every
+    claim, as that draft writes it and as the CLI demands (`_judge_upstream_claim_passed`)."""
     from . import dsse  # noqa: PLC0415
     from .errors import ProofBundleError  # noqa: PLC0415
 
@@ -1663,7 +1685,7 @@ def verify_eval_result_dsse(envelope: dict, public_key: bytes, *,
 # A URI with a scheme and no whitespace or control character (RFC 3986 shape, not a registry lookup).
 _URI_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9+.\-]*:[^\s\x00-\x1f\x7f]+\Z")
 # [0-9], not \d: RFC 3339 writes its digits as the ABNF DIGIT, %x30-39, and in a str pattern \d is every
-# Unicode decimal digit, which int() then reads as a number. Measured on main 570dd164: a signed v0.2
+# decimal digit that the Unicode database of the interpreter knows, which int() then reads as a number. Measured on main 570dd164: a signed v0.2
 # statement whose evaluatedAt had an Arabic-Indic year, fullwidth seconds or a Devanagari offset verified.
 _RFC3339_RE = re.compile(
     r"\A([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?"

@@ -530,7 +530,8 @@ class TestOriginQuorumHardening(unittest.TestCase):
 
     def test_f1_nbsp_and_zero_width_in_a_witness_name_are_rejected(self):
         # Re-gate neighbour of F-1: the cloak can sit in the WITNESS NAME, not only the origin line.
-        # A name carrying NBSP (Zs, isspace) or ZWSP (Cf) looks identical to the origin yet is
+        # A name carrying NBSP (Zs, and isspace in the Unicode database of the interpreter) or ZWSP (Cf)
+        # looks identical to the origin yet is
         # byte-different, so the name compare would miss it. _parse_witness_vkey now rejects such a
         # name (the emit path always did) — the vkey is malformed, so the line cannot count.
         log = generate_signer()

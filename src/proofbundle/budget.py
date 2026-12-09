@@ -28,7 +28,10 @@ a ``verify_*`` call is willing to walk before refusing.
 """
 from __future__ import annotations
 
+import array as _array
 import reprlib as _reprlib
+import types as _types
+from collections import deque as _deque
 from dataclasses import dataclass
 
 from .errors import ProofBundleError
@@ -43,9 +46,53 @@ class _BoundedRepr(_reprlib.Repr):
 
     ``reprlib`` bounds DEPTH and WIDTH (a self-referential or 10,000-element container renders as a
     short elided form), but its ``repr_int`` still calls ``repr()`` on the integer and would trip the
-    CVE-2020-10735 int->str cap from INSIDE the bounded walk. The magnitude rule is applied here, at
-    the one place every integer passes, so a huge int nested three levels deep is described exactly
-    like a top-level one.
+    CVE-2020-10735 int->str cap from INSIDE the bounded walk. The walk picks its method by the exact type
+    of a value, not by the name of the type as ``reprlib`` does, and every int it reaches goes through
+    ``repr_int``, a subclass of int in the copy of the reading at the call included: a dict, list, tuple,
+    set, frozenset, deque, array and a view of a dict (``keys()``, ``values()``, ``items()``, a
+    ``types.MappingProxyType``) are walked within the bounds below, so an int past the magnitude budget
+    (``int_bits``) nested three levels deep is described as ``<int, N bits>``, exactly like a top-level
+    one. Any other object the walk reaches is written by its own ``repr()`` cut to 256 characters, and an int it
+    holds as that ``repr()`` writes it (eleventh delta reading of deep gate E for 7.0.0, findings L6E11-01,
+    L6E11-02, C700ED11-L1-01 and -02).
+
+    WHAT THE WALK REACHES IS THE READING'S COPY, NOT THE CALLER'S VALUE (thirteenth delta reading, findings
+    L6E13-01, C700ED13-L1-01, -02 and -03). :func:`render_safe` reads its argument at the call
+    (``canonical._ein_stand``), and its body and this walk see what that reading hands on
+    (``canonical._art_des_blatts``). Two closed lists of ``canonical`` decide what that is, and this paragraph
+    names them rather than counting them again (fourteenth delta reading, findings L6E14-03, L6E14-04, C700ED14-L1-01
+    to -03: it counted them, and every object of the interpreter or the standard library was said to be handed on as
+    it is):
+    a container ``canonical._lies`` reads (a ``dict``, ``list``, ``tuple``, ``set``, ``bytearray``,
+    ``collections.deque`` or ``array.array``, or a subclass of one of them, a ``memoryview``, a dataclass of this
+    package, a view of a dict) is a copy, a subclass as a copy of its base type and named by the base type, a
+    ``memoryview`` as a new view over private bytes, a dataclass as a new object of its class whose fields are read
+    in turn; a leaf ``canonical._art_des_blatts`` calls an atom (an exact ``complex``, ``range``, ``Decimal``,
+    ``date`` or ``timedelta``, a ``datetime`` or ``time`` without the caller's ``tzinfo`` or with the standard
+    library's ``timezone``, a path of ``pathlib``, a frozenset that ``canonical._schluessel_von`` keeps as it is, an
+    object of a class of this package that is no subclass of ``str``, ``bytes``, ``int`` or ``float``, and a class of
+    this package given as a value) is handed on as it is and written by its own ``repr()``. Which frozenset that
+    function keeps is its own rule: a path, a ``datetime`` or ``time`` with any ``tzinfo`` and an object of this
+    package are atoms but no items it keeps, so a frozenset holding one is a stand-in (fifteenth delta reading, findings
+    L6E15-03 and -04: this sentence called every such frozenset an atom and left the class of this package out).
+    A subclass of ``str``, ``bytes``, ``int`` or ``float`` is held as the value it stores; and every
+    other value, an object of the interpreter or of the standard library that neither list names among them (a
+    ``Fraction``, a ``UUID``, ``timezone.utc``, ``Ellipsis``, a ``slice``), is the stand-in the reading puts in
+    its place (``_membership.Fremdkoerper``). A stand-in holds nothing of the caller and is written by the ``repr()``
+    of ``object``, ``<proofbundle.canonical.NAME object at 0x...>``: the name of the caller's type and the
+    address of the stand-in. The caller's own ``repr()`` is never called, so it cannot raise here.
+
+    An int within that budget that the interpreter cannot write in decimal under a lowered limit is not
+    described here, and neither is a value of the copy whose own ``repr()`` raises, an object of a class of this
+    package holding such an int among them: the walk raises, and :func:`render_safe` names the value its body
+    was handed by its type, the outermost container when the value is held in one and the walk reaches it, at
+    most 8 items of a container and 4 levels deep; a value beyond those bounds is left out unshown, nothing
+    raises, and the container is shown with its other items (seventh delta reading of deep gate E for 7.0.0,
+    finding L6E7-01; eighth, L6E8-03; ninth, L6E9-01). ``reprlib`` writes such an object as
+    ``<X instance at 0x...>``, the address of the object in memory, and raises nothing; the walk writes every
+    object itself (``repr_instance`` below) and adds no address to the text an object's own ``repr()``
+    writes, while a ``repr()`` that writes one keeps it, that of a ``memoryview`` and that of a stand-in
+    among them (twelfth delta reading, findings L6E12-02, C700ED12-L1-01 and C700ED12-L2-02).
     """
 
     def __init__(self, budget: "VerificationBudget | None"):
@@ -53,19 +100,85 @@ class _BoundedRepr(_reprlib.Repr):
         self._budget = budget
         self.maxlevel = 4
         self.maxdict = 8
-        self.maxlist = self.maxtuple = self.maxset = self.maxfrozenset = self.maxarray = 8
+        # Every container type the walk reads stops at 8 items, the deque included: reprlib leaves maxdeque at 6, and the
+        # sentences on the bounds of the walk name 8 (tenth delta reading of deep gate E for 7.0.0, finding L6E10-01).
+        self.maxlist = self.maxtuple = self.maxset = self.maxfrozenset = self.maxarray = self.maxdeque = 8
         self.maxstring = 256
         self.maxlong = 64
         self.maxother = 256
 
+    def repr1(self, x, level):
+        # reprlib picks the method by the NAME of the type: a view of a dict and a MappingProxyType, which the reading at
+        # the call hands on as such (`canonical._lies`), had none and went to repr_instance, 20 of 20 items and an int past
+        # int_bits as its digits; a subclass of int in the copy carries the name of the caller's type and missed repr_int,
+        # and one named after a container of reprlib was walked as that container (eleventh delta reading, L6E11-01).
+        if isinstance(x, bool):
+            return repr(x)
+        if isinstance(x, int):
+            return self.repr_int(x, level)
+        typ = type(x)
+        methode = next((m for t, m in _WALK if t is typ), None)   # by identity: no type is hashed
+        if methode is None:
+            return self.repr_instance(x, level)
+        # The method itself, not its name: a getattr with a computed name is a dynamic access the core-layer gate counts
+        # (scripts/core_layer_exceptions.json holds 2 for this module; this line made it 3 at c7c726ca, full suite of the
+        # twelfth delta reading).
+        return methode(self, x, level)
+
+    # A view of a dict is walked as the list or the dict it shows, within the same bounds.
+    def _repr_mappingproxy(self, x, level):
+        return "mappingproxy(" + self.repr_dict(dict(x), level) + ")"
+
+    def _repr_dict_keys(self, x, level):
+        return "dict_keys(" + self.repr_list(list(x), level) + ")"
+
+    def _repr_dict_values(self, x, level):
+        return "dict_values(" + self.repr_list(list(x), level) + ")"
+
+    def _repr_dict_items(self, x, level):
+        return "dict_items(" + self.repr_list(list(x), level) + ")"
+
     def repr_int(self, x, level):  # noqa: D401 - reprlib protocol name
-        if int_magnitude_ok(x, self._budget):
-            return _reprlib.Repr.repr_int(self, x, level)
-        return f"<int, {x.bit_length()} bits>"
+        if not int_magnitude_ok(x, self._budget):
+            return f"<int, {x.bit_length()} bits>"
+        # Written here and not by reprlib: from CPython 3.13.6 on its repr_int names an int it cannot write in decimal
+        # (CPython issue 135487) instead of raising, read from Lib/reprlib.py at the tags v3.13.0, v3.13.5 and v3.13.6, so
+        # the walk raised before 3.13.6 and not from it on. int's own repr raises for such an int on every version, as the
+        # sentences above say (eleventh delta reading; twelfth, finding C700ED12-L1-02: this said from Python 3.13 on).
+        s = int.__repr__(x)
+        if len(s) > self.maxlong:
+            i = max(0, (self.maxlong - 3) // 2)
+            j = max(0, self.maxlong - 3 - i)
+            s = s[:i] + "..." + s[len(s) - j:]
+        return s
+
+    def repr_instance(self, x, level):  # noqa: D401 - reprlib protocol name
+        # reprlib's own catches every exception of repr() and writes '<X instance at 0x...>', the address of the object:
+        # an object whose repr() raised, an int it held that the interpreter cannot write among them, did not make the
+        # walk raise, where the sentences above say it does (twelfth delta reading, findings L6E12-02, C700ED12-L1-01 and
+        # C700ED12-L2-02). Here repr() raises as it does, and render_safe names the value its body was handed, the reading's
+        # copy (fourteenth delta reading, L6E14-02: this said the value it was passed).
+        s = repr(x)
+        if len(s) > self.maxother:
+            i = max(0, (self.maxother - 3) // 2)
+            j = max(0, self.maxother - 3 - i)
+            s = s[:i] + "..." + s[len(s) - j:]
+        return s
 
     def repr_bool(self, x, level):  # a bool is an int subclass; keep it literal
         return repr(x)
 
+
+#: The method of the walk for each type it reads, by the type itself and not its name: every method of
+#: ``reprlib.Repr`` for a container or a text, and one for each view of a dict (``_BoundedRepr.repr1``). Pairs, compared
+#: by identity, so the walk hashes no type; each holds the method itself, so the walk calls it without a getattr.
+_WALK: "tuple[tuple[type, object], ...]" = (
+    (dict, _BoundedRepr.repr_dict), (list, _BoundedRepr.repr_list), (tuple, _BoundedRepr.repr_tuple),
+    (set, _BoundedRepr.repr_set), (frozenset, _BoundedRepr.repr_frozenset), (_deque, _BoundedRepr.repr_deque),
+    (_array.array, _BoundedRepr.repr_array), (str, _BoundedRepr.repr_str),
+    (_types.MappingProxyType, _BoundedRepr._repr_mappingproxy), (type({}.keys()), _BoundedRepr._repr_dict_keys),
+    (type({}.values()), _BoundedRepr._repr_dict_values), (type({}.items()), _BoundedRepr._repr_dict_items),
+)
 
 # Hard ceiling on one rendered value, applied AFTER the bounded walk: no combination of the per-type
 # widths above can produce an unbounded explanation.
@@ -92,9 +205,20 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     instance of the same class. A helper is remembered once — and the diagnostic keeps saying
     something useful about the value instead of refusing to mention it.
 
-    Beyond the ceiling the value is described rather than printed: ``<int, 16610 bits>``. That is
-    honest (it names what it is and how big) and it is exactly what a reader needs — nobody
-    diagnoses anything from 5000 decimal digits.
+    Beyond the magnitude budget (``int_bits``, 8192 bits by default) the value is described rather than
+    printed: ``<int, 16610 bits>``. That is honest (it names what it is and how big) and it is exactly
+    what a reader needs — nobody diagnoses anything from 5000 decimal digits. An int within that budget
+    that a lowered interpreter limit does not let ``str()`` write is not written either, nor a value of the
+    reading's copy whose own ``repr()`` raises (an object of this package holding such an int among them):
+    the value this body was handed is named by its type, the value itself when it is passed on its own
+    (``<unrenderable int>``), and the outermost container when it is held in one and the bounded walk reaches
+    it, at most 8 items of a container and 4 levels deep (``<unrenderable list>``), whose other items are then
+    not shown; a value beyond those bounds is left out unshown and the container is shown with its other items,
+    as the contract below allows (findings L6E7-01, L6E8-03 and L6E9-01; twelfth delta reading, L6E12-02,
+    C700ED12-L1-01 and C700ED12-L2-02). The body is handed the reading's copy, not the caller's value, so the type
+    that names a value is its type in that copy, and the caller's own ``repr()`` is never called; what the copy holds
+    for each kind of value is said at ``_BoundedRepr`` above (thirteenth delta reading, findings L6E13-01,
+    C700ED13-L1-01 and -03: this sentence named the value as passed by the caller).
 
     THE THIRD HALF, deep gate 2026-09-05 (L2-BDOS-RENDER-NEIGHBOURS-01, L3-600-01, L3-600-03): the
     rejection text of ``verify_bundle``, ``anchors.verify_anchor`` and ``hashalg.verify_dual_hash``
@@ -102,29 +226,43 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
     untrusted dict keys to name them. A huge int in ``schema``, a tuple holding one, or a mixed-type
     key set made the REJECTION fail harder than the check it explains — a raw ``ValueError`` /
     ``TypeError`` out of a typed-raise or never-raise surface. The renderer is now bounded in DEPTH
-    and WIDTH too (``reprlib``), never raises for any input (a hostile ``__repr__``, a
+    and WIDTH too (``reprlib``), its body never raises for any input (a hostile ``__repr__``, a
     self-referential container, a nested huge int), and it is the ONE renderer every message site
-    on those paths uses. For the ordinary cases — a short string, an int of at most ``int_bits``
-    bits, a short tuple — the output is byte-identical to ``repr()`` / ``str()``, so existing message
-    assertions keep their meaning.
+    on those paths uses. Like every public function of this package, it reads its argument at the
+    call, and a value that reading cannot take as one state is refused before the body with a
+    ``ProofBundleError`` (``canonical._ein_stand``, second delta reading of deep gate E for 7.0.0,
+    finding L6E2-07).
 
-    THE BOUND, stated as measured rather than as "ordinary". ``render_safe(v) == repr(v)`` holds
-    while every string in ``v`` has at most 254 characters (reprlib elides a longer one in the middle,
-    ``'aaa...aaa'``), every int nested in a container at most 64 digits, every container at most 8
-    items (``[0, 1, 2, 3, 4, 5, 6, 7, ...]``) and the nesting at most 4 levels, and the whole at most
-    512 characters (``_MAX_RENDER_CHARS``, then ``...``). With ``quote=False`` a top-level string is
-    itself up to 512 characters. A top-level int within the budget (8,192 bits) is written in full,
-    up to 2,467 digits, under the default int-to-str limit of 4,300 digits; it is the one rendering
-    longer than 512 characters. Under a limit a host has lowered (down to 640 digits), an int that
-    CPython cannot write there renders as ``<unrenderable int>``. A value past these bounds
-    is a long value, not a different one: its message is shorter than before, and says where it was
-    cut. Where the text is data rather than a diagnostic (a subject name, a key that is looked up),
+    THE CONTRACT, kept narrow on purpose (third delta reading of deep gate E for 7.0.0). Three readings
+    in a row refuted a longer statement of this bound sentence by sentence: it listed the types the
+    reading at the call hands on and how each is written, and each list was short by a case (findings
+    L6D-02, L3D-02, L6E2-01, L6E2-03, L6E3-02 to L6E3-04, C700ED3-L1-01, -02, -05, -08, -09). The
+    promise is made for one class of values now, and the tests measure it over generated values of that
+    class and of every other (tests/test_a_sentence_on_unchanged_message_bytes_names_the_renderer_bounds_c700e.py):
+
+    * A PLAIN VALUE is a ``str``, ``bytes``, ``int``, ``float`` or ``bool`` of exactly that type, or
+      None, or a ``list``, ``tuple`` or ``dict`` of exactly that type that holds only plain values, a
+      dict with ``str`` keys that stand in sorted order. For a plain value ``v`` within these bounds,
+      ``render_safe(v) == repr(v)``: ``repr()`` writes every text and bytes in it in at most 256
+      characters, quotes included, and every int inside a container in at most 64 characters, its sign
+      included; every container has at most 8 items; the nesting is at most 4 levels; and the whole
+      ``repr(v)`` has at most 512 characters. A top-level int of at most 8,192 bits is written in full,
+      as ``repr()`` writes it, wherever the interpreter can write it in decimal at all.
+    * EVERY OTHER VALUE, and a plain value past one of these bounds, is written as a text of at most
+      512 characters (a top-level int within the budget excepted), and the call does not raise beyond
+      the refusal before the body named above. The form of that text is not part of the contract: it
+      may be cut and marked with ``...``, reordered, described (``<int, 8193 bits>``) or named by its
+      type (``<unrenderable list>``), and it may change.
+
+    Where the text is data rather than a diagnostic (a subject name, a key that is looked up),
     :func:`render_text` keeps a ``str`` whole.
 
-    ``quote=True`` (default) is the bounded replacement for ``{value!r}``; ``quote=False`` is the
-    bounded replacement for a plain ``{value}`` — a ``str`` renders as itself (clipped), everything
-    else falls back to the bounded repr, because ``str()`` on a hostile object recurses exactly like
-    ``repr()`` does.
+    ``quote=True`` (default) is the bounded replacement for ``{value!r}``. ``quote=False`` is the bounded
+    replacement for a plain ``{value}``: a ``str`` is written as itself, up to 512 characters, and every
+    other value as with ``quote=True``. So the bytes of ``str()`` are promised for a plain value within
+    the bounds, whose ``str()`` and ``repr()`` agree but for a text, and not for any other value (finding
+    C700ED3-L1-05: a ``Decimal`` or a date is written as ``repr()`` writes it); ``str()`` on a hostile
+    object recurses exactly like ``repr()`` does.
     """
     try:
         if isinstance(value, bool):
@@ -138,7 +276,9 @@ def render_safe(value, budget: "VerificationBudget | None" = None, *, quote: boo
         return _clip_render(_BoundedRepr(budget).repr(value))
     except BaseException:  # noqa: BLE001 — a renderer on a never-raise path must not raise, ever
         try:
-            return f"<unrenderable {type(value).__name__}>"
+            # clipped like every other text: a class name has no bound of its own, and one of 5000 characters
+            # gave a text of 5020 (fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L1-01)
+            return _clip_render(f"<unrenderable {type(value).__name__}>")
         except BaseException:  # noqa: BLE001 — even type(...).__name__ can be booby-trapped
             return "<unrenderable>"
 
@@ -168,13 +308,31 @@ def render_keys_safe(keys) -> "list[str]":
 
 @_ein_stand
 def render_key_list(keys) -> str:
-    """The keys of an untrusted mapping as ONE list literal for a message, sorted and bounded.
+    """The keys of an untrusted mapping as ONE list literal for a message, each key bounded, its body never raising.
 
-    For string keys this is the text ``str(sorted(keys))`` gave (``['sha512']``), so a message that
-    named its keys that way keeps its bytes; unlike it, two keys of incomparable types or a key
-    that cannot be written in decimal do not raise (:func:`render_keys_safe` renders before it
-    sorts). The order is the order of the rendered keys, which for ordinary names is theirs."""
-    return "[" + ", ".join(render_keys_safe(keys)) + "]"
+    THE CONTRACT, narrow like that of :func:`render_safe` (third delta reading of deep gate E for 7.0.0,
+    findings L6E3-03 and C700ED3-L1-11). When every key is a plain text, a ``str`` of exactly that type,
+    and ``repr()`` writes each in at most 256 characters, quotes included, the result is the text
+    ``str(sorted(keys))`` gives (``['sha512']``), so a message that named its keys that way keeps its
+    bytes; a key of a subclass of ``str`` is no plain text. For any other keys the result is a list
+    literal, each key written by :func:`render_safe` and so bounded, so keys of incomparable types or a key
+    that cannot be written in decimal do not raise; the order and the form of that list are not part of the
+    contract, and this docstring does not describe them (fifth delta reading of deep gate E for 7.0.0,
+    findings L6E5-04 and C700ED5-L1-04: it gave the order of the written keys, and plain texts past 256
+    characters are sorted as they are). The length of the list is not bounded: it grows with the number of keys,
+    for plain texts as for any other keys (fourth delta reading of deep gate E for 7.0.0, finding
+    C700ED4-L1-03). A mapping the reading at the call cannot take as one state refuses the
+    call before this body runs, with ``_StandUnkopierbar``, a ``ProofBundleError``
+    (``canonical._ein_stand``): a key that reading does not keep (``canonical._schluessel_von``), and two
+    keys that meet as one in its copy (second delta reading of deep gate E for 7.0.0, finding L6E2-07;
+    third, finding C700ED3-L1-03)."""
+    try:
+        gelesen = list(keys)
+        if all(type(k) is str for k in gelesen):
+            return "[" + ", ".join(render_safe(k) for k in sorted(gelesen)) + "]"
+    except BaseException:  # noqa: BLE001 — a hostile __iter__ must not escape a renderer either
+        return "[<unrenderable keys>]"     # what render_keys_safe gives for keys it cannot read
+    return "[" + ", ".join(render_keys_safe(gelesen)) + "]"
 
 
 @_ein_stand

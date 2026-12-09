@@ -84,11 +84,172 @@ INTERNE_MARKEN = (
     (re.compile(r"\bZ\d{3}\b"), "an order line of the maintainer's process"),
     (re.compile(r"\bOA-[0-9a-f]{10}\b"), "an owner card"),
     (re.compile(r"\bCodex\b", re.IGNORECASE), "a named review tool"),
-    (re.compile(r"\b(?:R\d+[a-z]?|T\d|ZT|SI|CX|L\d-\d{3})-[0-9A-Za-z]+"), "a review finding id"),
+    (re.compile(r"\bjurors?\b|\bjury\b|\bdeep gate\b", re.IGNORECASE), "a juror or the review gate"),
     (re.compile(r"\breview rounds?\b|\brounds? of (?:the )?(?:external )?review\b"
                 r"|\bclass search(?:es)?\b|\bcounter-reading\b", re.IGNORECASE),
      "a review round or class search"),
 )
+
+#: THE SHAPE OF AN ID, READ THE OTHER WAY ROUND (third delta reading of deep gate E for 7.0.0, findings L6E3-01,
+#: C700ED3-L3-01, -02 and -03). Until this reading three branches of INTERNE_MARKEN told a review finding id from a
+#: technical term by its form, and three readings fixed them one form at a time: each found ids that passed (RT-04,
+#: R-B4, F-6, S120, L4 in earlier sections of the CHANGELOG) and terms that refused a page (the advisory
+#: ICSA-24-030-01, the ciphersuite P256-SHA256 and the SLSA range L1-L3 after the word finding). A pattern cannot tell
+#: an id from a term; there is no oracle for that. So the rule does not try any more: every word in the shape of an
+#: id refuses the page unless FACHWOERTER names it, with the source that defines it. A technical term that is not on
+#: the list refuses the page until it is named there. That strictness is the point, and it is said here.
+#:
+#: WHAT THE RULE PROMISES, AND NO MORE. Five counter-readings of this rule (PB584-SEITENREGEL-R1 to R5) each found new
+#: edges of a recognition by form, and an edge of a pattern is not closed by one more pattern. So the promise is cut to
+#: what the code does, and the regular expressions below decide: the sentences here and in THE CONTEXT OF A FINDING
+#: describe them with examples and do not replace them. The rule refuses a page for
+#:   1. each match of INTERNE_MARKEN;
+#:   2. each match of KENNUNGSFORM for which ist_kennungsform() holds and which FACHWOERTER does not name;
+#:   3. each such match that FACHWOERTER names, where im_fundkontext() holds, in the three forms and within the bounds
+#:      THE CONTEXT OF A FINDING below gives.
+#: It promises nothing beyond these, in either direction:
+#: - NOT EVERY ID IS CAUGHT. An id outside the shape passes, such as one of small letters only ("finding abc-1") or one
+#:   with five capitals or more before its digits ("finding ABCDE1"), and one without a dash whose capitals and digits
+#:   alternate ("finding L6E3"). Both forms of KENNUNGSFORM need a word boundary
+#:   of Python's re at their ends, so a word character right beside an id, such as an underscore or a letter outside
+#:   ASCII that the Unicode database of the interpreter running the rule knows (``unicodedata.unidata_version``),
+#:   keeps it from matching ("finding G5_extra", "finding éG5"); a letter that a later version of Unicode added is no
+#:   word character to that re, so the boundary stands and the id is caught: U+10D50, unassigned in the databases of
+#:   Python 3.10 to 3.13, right after G5 refuses the page for G5 (eleventh delta reading of deep gate E for 7.0.0,
+#:   finding C700ED11-L3-02). Beside an id of several parts such a word character can instead
+#:   leave a shorter run of its parts in the shape, which is then caught ("finding C700E-L1-01_x" refuses the page for
+#:   C700E-L1). The parts are joined by the ASCII hyphen-minus alone, so an id written with another dash, such as
+#:   U+2010 HYPHEN, U+2011 NON-BREAKING HYPHEN or U+2013 EN DASH, is not in the shape as a whole; each part between
+#:   such dashes is a word of its own, which passes or refuses the page by these rules alone ("finding RT‐04" passes,
+#:   "finding C700E‐L1‐01" refuses it for C700E and L1; fifth delta reading of deep gate E for 7.0.0, findings L6E5-02
+#:   and C700ED5-L3-01: this sentence said such an id passes).
+#:   An id with the letters of a listed term passes outside the three forms and their bounds, such as "finding 'G5'",
+#:   "finding #G5" and the second id of "findings G5 and F95".
+#: - NO SPELLING IS READ THAT THE PATTERNS DO NOT NAME. Each pattern reads its characters as they stand in it, and a
+#:   pattern compiled with re.IGNORECASE reads each letter in any case as Python's re module folds it: that fold also
+#:   reads the dotless ı and the dotted capital İ as i and the long ſ as s, so "the fındıng G5" and "(revıew of the
+#:   release, G5)" refuse the page (sixth delta reading of deep gate E for 7.0.0, finding C700ED6-L3-01). Another
+#:   apostrophe, other white space between two words of a pattern, another dash between the parts of an id is not
+#:   read as the one written there. So "the lens’s G5" with U+2019 is not in the form FUNDWORT_DAVOR, and "deep gate"
+#:   with U+00A0, two spaces or a line break between its words is neither a review word of INTERNE_MARKEN nor the
+#:   start of PRUEFKLAMMER_DAVOR, so "(deep gate E, G5)" written so passes the page whole (fifth delta reading,
+#:   findings C700ED5-L3-02 and -03). A capital in KENNUNGSFORM is a capital A to Z in both forms, so "finding É5"
+#:   passes; a digit is one of the digits 0 to 9 in the first form and, in the second, every decimal digit that the
+#:   Unicode database of the interpreter running the rule knows (\d of Python's re, category Nd), so "finding S١٢٠" refuses the page and "finding AB-١٢" passes (ninth delta
+#:   reading of deep gate E for 7.0.0, finding C700ED9-L3-03); a decimal digit that a later version of Unicode added is no
+#:   digit to the rule (eleventh delta reading, finding C700ED11-L3-01: this sentence said every decimal digit of
+#:   Unicode). The examples here are named, not the bound.
+#: - NOT EVERY ORDINARY WORD PASSES. A match can be the head of a longer word joined by dashes, so
+#:   "Ed25519-Key-based authentication" refuses the page for Ed25519-Key; and the letters of a review word can begin a
+#:   longer word, so "(reviewer prefers SHA-1)" refuses the page for SHA-1. Such a refusal is on the safe side. The
+#:   author can reword a sentence so that the unwanted match no longer occurs; for a listed term refused in a finding
+#:   context, the author can instead word it outside that context. An unlisted technical term outside that context can
+#:   be named in FACHWOERTER when a source defines it; listing a term does not exempt it in a finding context.
+#: The tests check the listed limit examples against fixed results and verify that those strings appear in the promise
+#: comment. They also exercise selected context cases; they do not check both sides of every stated bound or prove that
+#: the comments describe every edge correctly.
+#: The shape: a capital A to Z, then capitals, small letters a to z or digits 0 to 9, then one or more parts after a dash
+#: that each begin with a capital A to Z or a digit 0 to 9 (C700E-L1-01, RT-04, F-9, SHA-1, ML-DSA-65, L3-620v6-T15,
+#: R6b-1, Abc-1); or one to four capitals A to Z, then one or more decimal digits of any script that the
+#: interpreter's Unicode database knows, then one letter a to z
+#: or A to Z at most (S120, L4, R6b, ES256, OP17), in this order: a word
+#: without a dash that has a capital after its digits and digits after that capital is no match (NOT EVERY ID IS
+#: CAUGHT above, "finding L6E3"; fourth delta reading of deep gate E for 7.0.0, finding C700ED4-L3-01). A match with a
+#: dash counts
+#: only as ist_kennungsform() says: its first part is capitals and digits, or the word itself carries a digit. So
+#: URL-safe, Arabic-Indic, Public-Key and Ed25519-only are ordinary words, and SHA256SUMS has no shape at all. The
+#: digit is looked for in the matched word alone; the counter-reading of this rule found a look-ahead that missed Abc-1
+#: and saw a digit after Public-Key in "Public-Key-based-20". A match ends where the pattern ends, which can be inside a
+#: longer word joined by dashes (NOT EVERY ORDINARY WORD PASSES above).
+KENNUNGSFORM = re.compile(r"\b[A-Z][A-Za-z0-9]*(?:-[A-Z0-9][A-Za-z0-9]*)+\b|\b[A-Z]{1,4}\d+[A-Za-z]?\b")
+
+
+def ist_kennungsform(wort: str) -> bool:
+    """A match of KENNUNGSFORM has the shape of an id: it has no dash, or its first part is capitals and digits, or it
+    carries a digit."""
+    return ("-" not in wort or re.fullmatch(r"[A-Z][A-Z0-9]*", wort.split("-", 1)[0]) is not None
+            or any(z.isdigit() for z in wort))
+
+
+#: THE CONTEXT OF A FINDING, in these three forms and within these bounds, and in no other. The same letters can name a
+#: technical term and a finding, and the text around them says which. Where a word in the shape of an id stands in one
+#: of these forms, it refuses the page whether FACHWOERTER names it or not:
+#: - FUNDWORT_DAVOR: one of the words finding, findings, lens, lens's (with the apostrophe U+0027), lenses, register
+#:   row, juror, re-gate, probe, item, row, card or order, in any case as the re module folds it (see above) and as a
+#:   whole word, stands before it. After the word come, in this order:
+#:   optional white space, line breaks included, of any length; at most one colon or opening parenthesis; optional
+#:   white space; and at most one backtick right before the id ("finding G5", "finding: G5", "finding `G5",
+#:   "lens\nF95"). "finding ` G5" is not this form. The whole text before the word is read, not a window. Its end is
+#:   read with `$`, which also matches right before a final line break, so one line break may also stand between the
+#:   last of these characters and the id.
+#: - SCHWERE_DANACH: right after it come, in this order: at most one backtick, at most one comma, optional white space,
+#:   and an opening parenthesis followed by a severity P0, P1, P2 or P3, in capitals and bounded as a word. At most
+#:   40 characters may precede the severity after the opening parenthesis, and none of those characters may be a
+#:   closing parenthesis ("G5 (P1)", "G5, (as P2)", "G5`, (P3)"). "G5 , (P1)" is not this form.
+#: - PRUEFKLAMMER_DAVOR: it stands after an opening parenthesis that begins with the letters deep gate, review, lens,
+#:   delta reading or run, in any case as the re module folds it, the two words of deep gate and of delta reading
+#:   joined by one space U+0020,
+#:   with at most 80 characters between those letters and the word and no
+#:   parenthesis among them ("(review of the release, G5)"). The letters may begin a longer word. As above, `$` lets
+#:   one line break stand right before the word, outside the count of 80.
+#: The case over the release texts in tests/test_render_release.py reads ids with patterns of its own (KONTEXT); they
+#: overlap with these three forms and are not the same. Strict on purpose: "No finding SHA-1 collision is known."
+#: refuses the page; "No SHA-1 collision is known." does not.
+FUNDWORT_DAVOR = re.compile(r"\b(?:findings?|lens(?:'s)?|lenses|register row|juror|re-gate|probe|item|row|card|order)"
+                            r"\s*[:(]?\s*`?$", re.IGNORECASE)
+PRUEFKLAMMER_DAVOR = re.compile(r"\((?:deep gate|review|lens|delta reading|run)[^()]{0,80}$", re.IGNORECASE)
+SCHWERE_DANACH = re.compile(r"`?,?\s*\((?:P[0-3]|[^)]{0,40}\bP[0-3])\b")
+
+
+def im_fundkontext(text: str, treffer: "re.Match") -> bool:
+    """Whether the word of `treffer` stands in the context of a finding in `text`: in one of the three forms of THE
+    CONTEXT OF A FINDING above, within its bounds. The whole text before the word is read, not a window."""
+    davor = text[:treffer.start()]
+    return bool(FUNDWORT_DAVOR.search(davor) or PRUEFKLAMMER_DAVOR.search(davor) or SCHWERE_DANACH.match(text, treffer.end()))
+
+
+#: The technical terms a page may name although they have the shape of an id, each with the source that defines it.
+#: An entry stands here because the page of the source names the term, never only so that a test passes; a test holds
+#: that each entry is on the rendered page and has a source, and reads a source that names a vector of a test package
+#: against the cases of that package in interop/, by their ids and the draft each case names, its author included
+#: (fourth delta reading of deep gate E for 7.0.0, finding L6E4-01: OP17 and OP20 stood here with the test package of a
+#: draft that holds neither; fifth, finding C700ED5-L3-04: the author was not read).
+FACHWOERTER = {
+    "AVX-512": "Intel 64 and IA-32 Architectures Software Developer's Manual: the AVX-512 instruction set extensions",
+    "AVX2": "Intel 64 and IA-32 Architectures Software Developer's Manual: Intel Advanced Vector Extensions 2",
+    "ES256": "RFC 7518, section 3.1: ECDSA using P-256 and SHA-256",
+    "ES384": "RFC 7518, section 3.1: ECDSA using P-384 and SHA-384",
+    "F95": "draft-gruszka-audit-decision-receipts-07, its test package: vector F95",
+    "G5": "tools/scitt_ccf_external/SECTION4_WGLC.md of this repository: rule G5",
+    "I-JSON": "RFC 7493, The I-JSON Message Format",
+    "ML-DSA": "FIPS 204, Module-Lattice-Based Digital Signature Standard",
+    "ML-DSA-65": "FIPS 204, section 4: the parameter set ML-DSA-65",
+    "RUSTSEC-2023-0071": "RustSec Advisory Database: RUSTSEC-2023-0071 (rsa)",
+    "RUSTSEC-2026-0620": "RustSec Advisory Database: RUSTSEC-2026-0620 (curve25519-dalek)",
+    "SHA-1": "FIPS 180-4, Secure Hash Standard",
+}
+
+
+def interne_marken(text: str) -> List[tuple]:
+    """(what, word) for every internal marker in `text`, in this order: each match of INTERNE_MARKEN, then each word in
+    the shape of an id (KENNUNGSFORM and ist_kennungsform) that does not span exactly a match of INTERNE_MARKEN: one that
+    stands in the context of a finding (im_fundkontext), whether or not FACHWOERTER names it, and any other that
+    FACHWOERTER does not name. This is all it finds; WHAT THE RULE PROMISES, AND NO MORE above names what it does not.
+    An owner card or an order line is so named once, by what it is; a longer id that holds one is named as well (the
+    counter-reading found Z123-ABC named as Z123 alone)."""
+    funde, belegt = [], set()
+    for muster, was in INTERNE_MARKEN:
+        for m in muster.finditer(text):
+            funde.append((was, m.group(0)))
+            belegt.add(m.span())
+    for m in KENNUNGSFORM.finditer(text):
+        if m.span() in belegt or not ist_kennungsform(m.group(0)):
+            continue
+        if im_fundkontext(text, m):
+            funde.append(("a word in the shape of an id in the context of a finding", m.group(0)))
+        elif m.group(0) not in FACHWOERTER:
+            funde.append(("a word in the shape of an id that is not a named technical term", m.group(0)))
+    return funde
 
 
 class QuellenFehler(ValueError):
@@ -356,6 +517,13 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
                            f"RESTRISIKO_<digits>.md or {RISIKO_ORDNER}/RESTRISIKO_<digits>.md")
         elif frueher.rpartition("/")[2] == _restrisiko(daten).rpartition("/")[2]:
             befunde.append("frueherer_risikobericht names the record of this release")
+    # THE RECORD OF THIS RELEASE IS RENDERED INTO A LINK AS WELL (fourteenth delta reading, L6E14-08, a neighbour): its name
+    # went into the link as written, so it is held to the same form as the earlier one.
+    eigener = daten.get("restrisiko")
+    if eigener is not None and not (isinstance(eigener, str) and re.fullmatch(
+            r"(?:" + re.escape(RISIKO_ORDNER) + r"/)?RESTRISIKO_\d+\.md", eigener)):
+        befunde.append(f"restrisiko names {eigener!r}, not a residual-risk record RESTRISIKO_<digits>.md or "
+                       f"{RISIKO_ORDNER}/RESTRISIKO_<digits>.md")
     hl = daten.get("highlights")
     if not isinstance(hl, list) or not 3 <= len(hl) <= 4:
         befunde.append("the two-level source needs three or four highlights")
@@ -380,6 +548,14 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
             isinstance(x, dict) and _text(x, "text") and str(x.get("url", "")).startswith("https://")
             for x in links):
         befunde.append("weitere_links lists objects with a text and an https url")
+    # A CODE SPAN CAN BE READ ONE WAY ONLY (twelfth delta reading, L6E12-04; thirteenth, L6E13-03 and C700ED13-L3-01 to -06;
+    # fourteenth, L6E14-05 to -08): a text outside the part of CommonMark the page is held to could hide a link from the
+    # binding and the check, so it is refused. Every field the page renders is read, each as the kind it is rendered as, and
+    # the part is written as what it holds, so a form outside it is refused whether or not it has a name.
+    for wo, t, art in _seitenfelder(daten):
+        for rest in _ausserhalb_des_teils(str(t), art):
+            befunde.append(f"{wo} writes {rest!r}, outside the part of CommonMark this renderer reads, where CommonMark "
+                           f"may read a code span or a link otherwise, so a link beside it could stay unbound; reword it")
     # A LINK WITHOUT A TARGET POINTS NOWHERE, in every form (6.3.1, RR1).
     for t in _seitentexte(daten):
         for _s, _e, ziel in _link_ziele(str(t)):
@@ -393,9 +569,8 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
         # THE RULE IS MEASURED ON THE RENDERED PAGE, not on the fields one by one, so a marker in any
         # text of the source is found wherever it sits.
         seite = _rendere_zwei_ebenen({**daten, "release_commit": daten.get("release_commit") or ""})
-        for muster, was in INTERNE_MARKEN:
-            for m in muster.finditer(seite):
-                befunde.append(f"the page names {was}: {m.group(0)!r}")
+        for was, wort in interne_marken(seite):
+            befunde.append(f"the page names {was}: {wort!r}")
     return befunde
 
 
@@ -408,18 +583,297 @@ def _pruefe_zwei_ebenen(daten: Dict[str, Any]) -> List[str]:
 #: at the release page itself and a missing file passed the check. `_link_ziele` finds the target of each
 #: form and the span it is written in; `_binde` and `verlinkte_ziele` both read it, so what is bound is
 #: what is checked. A target that is a URL, a mail address or an anchor of the page is not a path.
+#:
+#: A CODE SPAN AS COMMONMARK READS IT (twelfth delta reading of deep gate E for 7.0.0, findings L6E12-04 and L6E12-01).
+#: `_CODE` reads a code span as CommonMark 0.31.2 section 6.1 does inside one paragraph: a backtick string that no backtick
+#: precedes or follows opens it, the next such string of the same length closes it, line breaks included. Until that reading
+#: it had no look-behind before the opener, so the second backtick of an unmatched `` opened a span, and it knew no escape:
+#: a link after such a string was blanked as code, left unbound and unchecked, while CommonMark renders it as a link.
+#:
+#: A SUBSET OF COMMONMARK, NOT ALL OF IT (thirteenth delta reading, findings L6E13-03, C700ED13-L3-01, -02, -03 and -06). Three
+#: readings in a row found a form where CommonMark reads a code span or a link otherwise than these expressions: an escape,
+#: a tag, a blank line; then a tag or comment with a > inside it, a line that starts a block, a blank line written with CR,
+#: a reference definition over two lines or inside a list item, a backtick in the title of a link. Each fix named one more
+#: form, and the next reading found the next. An expression cannot follow the whole grammar, so the texts of the page and of
+#: its source were held to a part of it instead, and `_zweideutig` names the forms outside it that these readings found:
+#: a carriage return; a line that begins with white space or starts a block (a heading, a block quote, a list item, a code
+#: fence, a thematic break or setext underline, an HTML block, a line that starts with a pipe); a backslash right before a
+#: backtick; a backtick after the start of raw HTML or an autolink outside a code span, or between a < and the next >; a
+#: backtick in the destination or title of a link or a reference definition; a label of a reference definition over a line
+#: break whose second line holds no [ before its ]:; and a code span over a blank line. tests/test_the_release_source_names_
+#: code_by_its_function.py refuses a field of the source that holds one of them.
+#:
+#: THE PART IS WRITTEN AS WHAT IT HOLDS, NOT AS WHAT IT LEAVES OUT (fourteenth delta reading of deep gate E for 7.0.0,
+#: findings L6E14-05 to -08). The thirteenth reading said `_zweideutig` names every form outside the part. The fourteenth
+#: found three it does not name, each with a link that rendered unbound and unchecked: a label over a line break with an
+#: escaped [ in its second line, a table of GitHub's Markdown without a leading pipe, and a > inside a quoted attribute of a
+#: tag. It also found three fields `pruefe` did not read at all: the kern of a highlight, and the text and the url of a
+#: further link. A list of the forms outside a part is one form short each time, as the list of the forms inside was. So
+#: `_ausserhalb_des_teils` accepts a text only where it is made of the pieces below and nothing else. Whatever is left is
+#: outside the part and refused, whether or not a form names it.
+#: - The pieces of a line: a code span of one backtick on each side, with no backtick and no line ending inside; a link
+#:   `[text](target)` whose text holds no bracket, parenthesis, backtick, angle bracket, backslash, pipe or line break and
+#:   whose target is printable ASCII without the space and without any of ()<>[]`'"\|&; a pair of brackets around the same
+#:   kind of text that no (, [ or : follows; a < at which no autolink, email autolink or raw HTML can begin
+#:   (_TEIL_NACH_KLEINER: not before a letter, /, ! or ?, and not before a run of the characters of the local part of an
+#:   email address that an @ ends); a backslash right before * or _; and any one character other than a backtick, a
+#:   bracket, a <, a backslash, a pipe or a line ending.
+#: - Outside a code span and the target of a link, a line holds no autolink that GitHub's Markdown reads without angle
+#:   brackets (_NACKTER_AUTOLINK: the start http://, https://, ftp://, www., mailto: or xmpp:, in any case, and a bare
+#:   email address).
+#: - A text of paragraphs (`absaetze`) is such lines, one paragraph each, separated by exactly one blank line. The text of a
+#:   highlight and an entry line (`einzeilig`) are one such line. Each line starts with an ASCII letter, (, [, a backtick, or **
+#:   that no third * follows; a line that starts with another letter, such as É, lies outside the part.
+#: - The kern of a highlight and the text of a further link (`klartext`) hold no backtick, bracket, angle bracket,
+#:   backslash, pipe, * or line ending, and no start of such an autolink.
+#: - The url of a further link (`url`) is https:// and then a run of the characters a target may hold.
+#: So the page holds no link title, no target in angle brackets, no reference definition and no raw HTML. RR1 of 6.3.1 bound
+#: and checked each of them; now each is refused, which keeps its promise that no link of the page stays unbound or
+#: unchecked. `_seitenfelder` names every field the two-level page renders and the kind it is held to. The release source of
+#: 7.0.0 lies in the part. tests/test_the_page_part_is_written_positively_c700ed14.py measures the reading of the part with
+#: markdown-it, with the CommonMark preset and with the tables of GitHub's Markdown, over a generator of hostile pieces, alone
+#: and as a highlight of the page, and with its linkify reading of bare links where linkify-it-py is installed. It also sets
+#: every string of the source to every form and requires that the page refuses it or does not render it. That is the measure
+#: of the promise; it promises nothing about a text the generator does not write, and GitHub's own renderer is not run.
+#:
+#: TWO READERS THE PART WAS NOT CLOSED AGAINST (fifteenth delta reading, findings L6E15-01 and -02). A < before a digit lay in
+#: the part, and `<1`a@b.co>` is an email autolink of CommonMark whose backtick paired with a later one, so a link after it
+#: was read as code by the rule and rendered unbound; the thirteenth reading's `_zweideutig` had refused that text. And a bare
+#: URL lay in the part, which GitHub's Markdown reads as a link up to the next white space, a backtick included. Both pieces
+#: are now written as what may follow a < and what a line may hold, and the generator writes each start of an autolink.
+#:
+#: THE SECOND READING OF THAT FIX (2026-12-06, two findings at P1 and their neighbours). The fix refused a < before any
+#: character of the local part of an email address, so a text as plain as Python<->Rust was refused where no autolink can
+#: begin, and the source of 7.0.0 had to be reworded. A < is now refused only where CommonMark can begin something at it: a
+#: URI autolink or raw HTML (a letter, /, ! or ?), or an email autolink, which needs a run of local part characters and an
+#: @. And a bare email address, which GitHub's Markdown links as it links a bare URL, is refused with the other bare links.
 _NICHT_IM_BAUM = re.compile(r"https?://|mailto:|#")
 _REFERENZ_DEFINITION = re.compile(r"^ {0,3}\[(?:[^\]\\\n]|\\.)+\]:[ \t]*(?:\n[ \t]*)?(?:<([^<>\n]*)>|(\S+))", re.M)
 _HTML_TAG = re.compile(r"<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?>")
 _HTML_ZIEL = re.compile(r"""\s(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", re.I)
-_CODE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+_CODE = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.S)
+#: Two forms outside the part (see above): a backslash right before a backtick, and a backtick between a < and the next >.
+_ZWEIDEUTIG = re.compile(r"\\`|<[^<>]*`[^<>]*>")
+#: A blank line, which ends a paragraph; a code span over one is outside the part.
+_LEERZEILE = re.compile(r"\n[ \t]*\n")
+#: A line outside the part: one that begins with white space, and one that CommonMark 0.31.2 may read as the start of a block
+#: (sections 4.1 to 4.7 and 5.1 to 5.3): an ATX heading, a block quote, a bullet or an ordered list item, a code fence, a
+#: thematic break or a setext underline, an HTML block, and a table row of the Markdown GitHub renders the page with.
+_BLOCKBEGINN = re.compile(r"^(?:[ \t]|#{1,6}(?:[ \t]|$)|>|[*+-](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|```|~~~"
+                          r"|(?:[*_-][ \t]*){3,}$|=+[ \t]*$|-+[ \t]*$|<|\|)", re.M)
+#: The start of what CommonMark may read as raw HTML or a URI autolink (sections 6.5 and 6.6): a < before a letter, a slash,
+#: an exclamation mark or a question mark. `_zweideutig` reads it. An email autolink may also start with a digit or another
+#: character of its local part (fifteenth delta reading, L6E15-01); the part refuses a < before a run of them that an @
+#: ends, see _TEIL_NACH_KLEINER below.
+_HTML_OEFFNER = re.compile(r"<[A-Za-z/!?]")
+#: The characters of the local part of an email autolink, CommonMark 0.31.2 section 6.5.
+_LOKALER_TEIL = r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]"
+#: What may not follow a < of the part, as a look-ahead: a character with which CommonMark 0.31.2 may begin a URI autolink
+#: (a letter) or raw HTML, a comment, declaration or processing instruction (a letter, /, ! or ?); or a run of the
+#: characters of the local part that an @ ends, with which an email autolink begins (section 6.5). A < passes before
+#: anything else: a space, a digit or - that no @ follows, as in Python<->Rust. The fifteenth delta reading found a < before
+#: a digit in the part (L6E15-01: `<1`a@b.co>` is an email autolink whose backtick paired with a later one); its first fix
+#: refused a < before every character of the local part, and the second reading of that fix found that it refused plain
+#: text where no autolink can begin. The look-ahead refuses a little more than CommonMark links: a run and an @ with no
+#: domain or no > after it.
+_TEIL_NACH_KLEINER = r"[A-Za-z/!?]|" + _LOKALER_TEIL + r"+@"
+#: The autolinks that GitHub's Markdown reads without angle brackets (GFM 0.29-gfm section 6.9, autolinks extension, and
+#: the protocols mailto: and xmpp: of it): the start of a link, which runs to the next white space or <, a backtick
+#: included, so a code span or a link after it is read otherwise (fifteenth delta reading, L6E15-02); and a bare email
+#: address, characters of its local part (a letter, a digit, ., -, _ or +), an @ and a domain of letters, digits, -, _
+#: and periods with a period before a letter or a digit (the second reading of that fix; the third added a domain that
+#: starts with a period or holds two in a row, which GitHub's scan of an address takes as well). In any ASCII case, as
+#: GitHub compares the scheme without case and reads the letters of an address as ASCII: re.ASCII with re.IGNORECASE. The
+#: case fold of re alone also matches the dotted capital İ and the dotless ı as i, the long ſ as s and the Kelvin sign
+#: (U+212A) as k in [A-Za-z]; in the schemes above, the folds for i and s apply where those letters occur. It refused a
+#: plain text such as the Kelvin sign before @.5 (the fourth reading of the fix). The address is refused a little more often than GitHub links it: also where its last character is - or _.
+#: Refused in the plain text of a line of the part, outside a code span and the target of a link.
+_NACKTER_AUTOLINK = re.compile(r"(?:https?|ftp)://|www\.|mailto:|xmpp:|[A-Za-z0-9._+-]@[A-Za-z0-9._-]*\.[A-Za-z0-9]",
+                               re.ASCII | re.IGNORECASE)
+#: The pieces of a line of the part (see THE PART IS WRITTEN AS WHAT IT HOLDS above), in this order: a code span, a link, a
+#: pair of brackets that no (, [ or : follows, a < before which no autolink or tag may begin, an escaped * or _, and any
+#: other single character.
+#: A link target and the rest of a url are printable ASCII without the space and without any of ()<>[]`'"\|&: no character
+#: whose kind depends on the Unicode database of the interpreter, so the rule ends a target where CommonMark does
+#: (fourteenth delta reading, C700ED14-L3-02: a target ended at any character str.isspace() reads, U+00A0 among them).
+_TEIL_ZIELZEICHEN = r"[!#$%*-;=?@A-Z^_a-z{}~]"
+_TEIL_STUECK = re.compile(r"`[^`\r\n]+`"
+                          r"|\[[^\[\]()`<>\\|\r\n]+\]\(" + _TEIL_ZIELZEICHEN + r"+\)"
+                          r"|\[[^\[\]()`<>\\|\r\n]*\](?![(\[:])"
+                          r"|<(?!" + _TEIL_NACH_KLEINER + r")"
+                          r"|\\[*_]"
+                          r"|[^`\[\]<\\|\r\n]")
+#: How a line of the part starts: an ASCII letter, (, [, a backtick, or ** that no third * follows (the fifth reading of the
+#: fixes of the fifteenth delta reading: this comment said a letter, and a line that starts with É is refused).
+_TEIL_ANFANG = re.compile(r"[A-Za-z(\[`]|\*\*(?!\*)")
+_TEIL_KLARTEXT = re.compile(r"[^`\[\]<>\\|*\r\n]+")
+_TEIL_URL = re.compile(r"https://" + _TEIL_ZIELZEICHEN + r"+")
+#: The kinds of text `_ausserhalb_des_teils` reads.
+TEXTARTEN = ("absaetze", "einzeilig", "klartext", "url")
+
+
+def _zweideutig(text: str) -> List[str]:
+    """Each form in `text` that the twelfth and thirteenth readings found where CommonMark may read a code span or a link
+    otherwise (see A SUBSET OF COMMONMARK above), as written or by the line it stands on: a carriage return, a line that
+    begins with white space or starts a block, a backslash right before a backtick, a backtick between a < and the next >, a
+    backtick after the start of raw HTML or an autolink outside a code span, a backtick in the destination or title of a link
+    or of a reference definition, a label of a reference definition over a line break whose second line holds no [ before
+    its ]:, and a code span over a blank line. These are not all the forms outside the part (fourteenth delta reading,
+    L6E14-05 to -07). The page is held to the part by `_ausserhalb_des_teils`, not by this list. Until the fifteenth delta
+    reading this docstring said the part refuses each of these forms as well; it let a backtick between a < and the next >
+    pass where the < began an email autolink (L6E15-01). The part now refuses every < before which an autolink or a tag may
+    begin; a backtick between a < before a space and the next > lies in it, where neither can begin."""
+    funde = ["a carriage return"] if "\r" in text else []
+    zeilen = text.split("\n")
+    funde += [zeilen[text.count("\n", 0, m.start())][:60] for m in _BLOCKBEGINN.finditer(text)]
+    funde += [m.group(0) for m in _ZWEIDEUTIG.finditer(text)]
+    spannen = [(m.start(), m.end()) for m in _CODE.finditer(text)]
+    funde += [text[m.start():m.start() + 60] for m in _HTML_OEFFNER.finditer(text)
+              if "`" in text[m.end():] and not any(a <= m.start() < e for a, e in spannen)]
+    funde += [text[a:e][:60] for a, e in _ziel_und_titel(text) if "`" in text[a:e]]
+    for n, zeile in enumerate(zeilen):
+        i = zeile.find("]:")
+        if i != -1 and "[" not in zeile[:i] and n > 0:
+            funde.append(zeile[:60])
+    funde += [m.group(0) for m in _CODE.finditer(text) if _LEERZEILE.search(m.group(0))]
+    return funde
+
+
+def _rest_der_zeile(zeile: str) -> str | None:
+    """None when `zeile` is made of the pieces of `_TEIL_STUECK` alone, read from the left; otherwise the text from the first
+    place no piece starts at."""
+    i = 0
+    while i < len(zeile):
+        m = _TEIL_STUECK.match(zeile, i)
+        if m is None:
+            return zeile[i:]
+        i = m.end()
+    return None
+
+
+def _klartext_der_zeile(zeile: str) -> str:
+    """The text of a line of the part that GitHub's Markdown reads as text, piece by piece: a code span and the target of a
+    link are left out, each replaced by a line feed, so no word of the text joins across them; the text of a link and every
+    other piece are kept. Read from the left, up to the first place no piece starts at."""
+    teile, i = [], 0
+    while i < len(zeile):
+        m = _TEIL_STUECK.match(zeile, i)
+        if m is None:
+            break
+        stueck = m.group(0)
+        if stueck.startswith("`"):
+            teile.append("\n")
+        elif stueck.startswith("[") and stueck.endswith(")") and "](" in stueck:
+            teile.append(stueck[:stueck.index("](") + 1] + "\n")
+        else:
+            teile.append(stueck)
+        i = m.end()
+    return "".join(teile)
+
+
+def _ausserhalb_des_teils(text: str, art: str) -> List[str]:
+    """What in `text`, read as the kind `art` (one of TEXTARTEN), lies outside the part of CommonMark the page is held to
+    (see THE PART IS WRITTEN AS WHAT IT HOLDS above): each line that does not start as a line of the part, or the rest of
+    it from the first place no piece of the part starts at; an empty paragraph; a carriage return. An empty list when the
+    whole text lies in the part."""
+    if art not in TEXTARTEN:
+        raise ValueError(f"no kind of text {art!r}; the kinds are {', '.join(TEXTARTEN)}")
+    if art == "klartext":
+        return [] if _TEIL_KLARTEXT.fullmatch(text) and not _NACKTER_AUTOLINK.search(text) else [text[:60]]
+    if art == "url":
+        return [] if _TEIL_URL.fullmatch(text) else [text[:60]]
+    funde = ["a carriage return"] if "\r" in text else []
+    for zeile in (text.split("\n\n") if art == "absaetze" else [text]):
+        if not zeile:
+            funde.append("an empty paragraph")
+        elif "\n" in zeile or not _TEIL_ANFANG.match(zeile):
+            funde.append(zeile[:60])
+        else:
+            rest = _rest_der_zeile(zeile)
+            if rest is not None:
+                funde.append(rest[:60])
+                continue
+            klar = _klartext_der_zeile(zeile)
+            funde += [klar[m.start():m.start() + 60] for m in _NACKTER_AUTOLINK.finditer(klar)]
+    return funde
+
+
+def _seitenfelder(daten: Dict[str, Any]) -> List[tuple]:
+    """(where, text, kind) for every field of a two-level source that the page renders as text, in page order, each with
+    the kind of `_ausserhalb_des_teils` it is held to. `_rendere_zwei_ebenen` writes no other field of the source as text;
+    the record names are held to their own form in `_pruefe_zwei_ebenen`, and `version` and `release_commit` to the
+    binding."""
+    felder: List[tuple] = [("kopfsatz", daten.get("kopfsatz", ""), "absaetze")]
+    for i, h in enumerate(daten.get("highlights") or [], 1):
+        if isinstance(h, dict):
+            felder += [(f"highlight {i} kern", h.get("kern", ""), "klartext"),
+                       (f"highlight {i} text", h.get("text", ""), "einzeilig")]
+    felder += [(feld, daten.get(feld, ""), "absaetze") for feld in ("selbst_pruefen", "nicht_bewiesen")]
+    if "referenzmessung" in daten:
+        felder.append(("referenzmessung", daten.get("referenzmessung", ""), "absaetze"))
+    felder += [("an entry line", z, "einzeilig") for z in _zeilen_der_quelle(daten)]
+    for i, x in enumerate(daten.get("weitere_links") or [], 1):
+        if isinstance(x, dict):
+            felder += [(f"further link {i} text", x.get("text", ""), "klartext"),
+                       (f"further link {i} url", x.get("url", ""), "url")]
+    felder.append(("schlusssatz", daten.get("schlusssatz", ""), "absaetze"))
+    return felder
+
+
+def _ziel_und_titel(text: str) -> List[tuple]:
+    """(start, end) of the destination and the title of every inline link `](...)` and every reference definition
+    `[label]: ...` in `text`, as CommonMark section 6.3 and 4.7 read them, or up to the end of the text where a title is not
+    closed: after `](` or `]:` optional white space with at most one line break, the destination in angle brackets or a run
+    without white space and with balanced parentheses, optional white space with at most one line break, and a title in
+    double or single quotes or in parentheses."""
+    teile: List[tuple] = []
+    for m in re.finditer(r"\]\(|\]:", text):
+        a = j = m.end()
+        while j < len(text) and text[j] in " \t":
+            j += 1
+        if text.startswith("\n", j):
+            j += 1
+            while j < len(text) and text[j] in " \t":
+                j += 1
+        if text.startswith("<", j):
+            k = text.find(">", j)
+            j = len(text) if k == -1 else k + 1
+        else:
+            tiefe = 0
+            while j < len(text) and not text[j].isspace():
+                if text[j] == "(":
+                    tiefe += 1
+                elif text[j] == ")":
+                    if tiefe == 0:
+                        break
+                    tiefe -= 1
+                j += 1
+        k = j
+        while k < len(text) and text[k] in " \t":
+            k += 1
+        if text.startswith("\n", k):
+            k += 1
+            while k < len(text) and text[k] in " \t":
+                k += 1
+        if k < len(text) and text[k] in "\"'(":
+            zu = ")" if text[k] == "(" else text[k]
+            e = text.find(zu, k + 1)
+            j = len(text) if e == -1 else e + 1
+        teile.append((a, j))
+    return teile
 
 
 def _link_ziele(text: str) -> List[tuple]:
     """(start, end, target) of every link target in `text`, in text order: an inline link or image,
     `[t](target)` or `[t](target "title")`, the target bare or in angle brackets; a reference definition
-    `[label]: target`, bare or in angle brackets; an HTML `href` or `src`, quoted or not. A link inside a
-    code span is code, not a link. An empty target is returned with an empty span, so it can be named."""
+    `[label]: target`, bare or in angle brackets; an HTML `href` or `src`, quoted or not, in a tag that `_HTML_TAG` reads,
+    which ends at the first >, also one inside a quoted value (fourteenth delta reading, L6E14-07). A link inside a code
+    span is code, not a link, a code span as `_CODE` reads it. `pruefe` refuses a page text outside the part
+    (`_ausserhalb_des_teils`), which holds no title, no angle brackets, no reference definition and no tag, so the reading
+    here that counts is the one of the part, measured against markdown-it on the texts the generators of
+    tests/test_the_page_reads_one_part_of_commonmark_c700ed13.py and tests/test_the_page_part_is_written_positively_c700ed14.py
+    write (see THE PART IS WRITTEN AS WHAT IT HOLDS above). An empty target is returned with an empty span, so it can be
+    named."""
     roh = _CODE.sub(lambda m: " " * len(m.group(0)), text)
     ziele: List[tuple] = []
     i = roh.find("](")
