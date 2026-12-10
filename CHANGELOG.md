@@ -8,7 +8,7 @@ _Editorial 2026-07-20: internal gate codename replaced by its external name thro
 
 ## [Unreleased]
 
-## [7.0.0] - 2026-12-10 (caller flags refused · MAJOR)
+## [7.0.0] - 2026-12-11 (caller flags refused · MAJOR)
 
 The break in one sentence: `svr_properties` and `export_svr_dsse` refuse `prereg_verified=True` and `anchor_verified=True` with a `BundleFormatError` that names the argument replacing them, so a caller passes the preregistration's bytes as `prereg_document` instead of the first and calls `export_svr_dsse` with `rp_trust` instead of the second, and under COMPATIBILITY.md that makes this a major release. 7.0.0 is a major release following 6.6.1. It was prepared as 6.7.0, and the owner set the number to 7.0.0 on 2026-11-30 because of the break above. `evaluate_public_transparency` reports CONSISTENCY as PASS only for a consistency proof it verified, `renewal.verify_sequence` can authenticate every ArchiveTimeStamp under a stamp policy, the DSSE verify commands end an envelope they cannot decode with exit 2, an eval-result statement may spell `subjectProfile` in snake_case, and a producer refuses an integral double outside the I-JSON range before signing. A signed SVR carries a property about the preregistration or the anchors only when the package checked it, `scitt match` checks a signature only under a protected header that names Ed25519, and every surface that promises a result answers for an integer that cannot be written in decimal.
 
