@@ -114,14 +114,30 @@ def test_control_a_foreign_test_key_fails(welt):  # noqa: F811
     assert verdict == m.FAIL
 
 
+# The relation vectors the committed differential report must hold, per report version: their number and the
+# sha256 of their sorted caseIds joined by newlines. The report is regenerated at each release (45 vectors for
+# 6.6.1, 84 for 7.0.0), so one pinned count broke the evidence commit of 7.0.0 (CI at 46f8bb8e, test part 7:
+# assert 84 == 45). The expectation stays independent of the report: a release adds its own line once its corpus
+# is frozen, before its evidence commit, and a report of a version without a line fails.
+_EXPECTED_VECTORS = {
+    "6.6.1": (45, "fce3419cb96a57493c4c791caabaed943ed2bc4266a2436396f41985f28fef12"),
+    "7.0.0": (84, "6766b7205f3bb50c09d95199a40d1dcfab21b55e7c4278dce034a71dad5013e2"),
+}
+
+
 def test_control_the_committed_report_holds_complete_agreeing_rows():
-    # The committed report is regenerated at each release: 45 rows from 6.5.0 to 6.6.1, 84 at 7.0.0. The row count
-    # is held to the count the report itself declares, and never below the 45 of 6.6.1, not to a pinned number that
-    # the next release's evidence commit breaks (CI at 46f8bb8e, test part 7: assert 84 == 45).
+    import hashlib
+
     report = json.loads((REPO / REL).read_text(encoding="utf-8"))
     rows = report["rows"]
-    assert len(rows) == report["total_relation_vectors"]
-    assert len(rows) >= 45
+    total = report["total_relation_vectors"]
+    assert type(total) is int and total == len(rows)
+    ids = [r["caseId"] for r in rows]
+    assert all(type(i) is str for i in ids) and len(set(ids)) == len(ids)
+    assert report["version"] in _EXPECTED_VECTORS, f"no expected vectors for report version {report['version']!r}"
+    count, digest = _EXPECTED_VECTORS[report["version"]]
+    assert len(rows) == count
+    assert hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest() == digest
     assert _matrix_modul()._differential_rows(copy.deepcopy(rows)) == ([], [], [])
 
 
