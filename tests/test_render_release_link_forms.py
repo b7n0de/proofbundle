@@ -1,4 +1,4 @@
-"""RR1 (6.3.1): scripts/render_release.py binds every link form to the described commit and checks its target.
+"""RR1 (6.3.1): scripts/render_release.py binds every link of the page to the described commit and checks its target, or refuses it.
 
 Until 6.3.1 one expression stood for all links on a two-level release page and saw only `[text](path)`. A link with a
 title, a target in angle brackets, a reference with its definition and an HTML `<a href>` were neither bound nor
@@ -10,6 +10,12 @@ target at all the source is refused, in every form. The plain form and a link in
 RED at 22aa954e for the four forms and for each link without a target. The plain form is green there and after.
 The code span is red at 22aa954e as well: that tree bound and checked a link written inside backticks, so it
 rewrote code on the page and refused a source that only showed link syntax.
+
+SINCE THE FOURTEENTH DELTA READING of deep gate E for 7.0.0 (findings L6E14-05 to -08, C700ED14-L3-01 to -04), the page is
+held to a part of CommonMark written as what it holds (THE PART IS WRITTEN AS WHAT IT HOLDS in scripts/render_release.py),
+and the part holds the plain form alone. So each of the four forms is refused now, with a present target as with a
+missing one, where 6.3.1 bound and checked it. The promise of RR1 stays: no link of the page stays unbound or unchecked.
+The plain form is bound and checked as before, in a page text and in an entry line, and the controls are unchanged.
 """
 from __future__ import annotations
 
@@ -45,12 +51,11 @@ def _render(text: str):
 
 
 @pytest.mark.parametrize("form", sorted(FORMEN))
-def test_RR1_a_present_target_is_bound_to_the_described_commit(form):
-    r, seite, commit = _render(FORMEN[form].format(ziel="RELEASE.md"))
-    assert r.returncode == 0, r.stderr
-    assert f"{BASIS}{commit}/RELEASE.md" in seite, seite
-    teil = seite.split("## Verify this release yourself", 1)[1].split("## What a receipt", 1)[0]
-    assert "RELEASE.md" not in teil.replace(f"{BASIS}{commit}/RELEASE.md", ""), teil
+def test_RR1_each_form_beside_the_plain_one_is_refused_with_a_present_target(form):
+    r, seite, _commit = _render(FORMEN[form].format(ziel="RELEASE.md"))
+    assert r.returncode == 2, r.stdout
+    assert "outside the part of CommonMark" in r.stderr, r.stderr
+    assert seite == ""
 
 
 @pytest.mark.parametrize("form", sorted(FORMEN))
@@ -83,8 +88,9 @@ def test_RR1_control_a_link_inside_a_code_span_is_code():
 
 
 def _render_eintrag(ziel: str):
-    """A fix line that links `ziel` in the form with a title, in the source and in the CHANGELOG line it must be."""
-    zeile = f"**A first input is refused.** See [the steps]({ziel} \"the steps\")."
+    """A fix line that links `ziel` in the plain form, in the source and in the CHANGELOG line it must be (the form with a
+    title until the fourteenth delta reading, which the part refuses now)."""
+    zeile = f"**A first input is refused.** See [the steps]({ziel})."
     q = base._zwei_ebenen()
     q["fixes"] = [zeile, q["fixes"][1]]
     changelog = base._CHANGELOG_999.replace("- **A first input is refused.** `first` refuses it.", f"- {zeile}")
@@ -101,7 +107,7 @@ def test_RR1_a_link_in_an_entry_line_is_bound_and_checked():
     kept every other case green)."""
     r, seite, commit = _render_eintrag("RELEASE.md")
     assert r.returncode == 0, r.stderr
-    assert f"({BASIS}{commit}/RELEASE.md \"the steps\")" in seite, seite
+    assert f"({BASIS}{commit}/RELEASE.md)" in seite, seite
     r, _seite, _commit = _render_eintrag("MISSING.md")
     assert r.returncode == 2 and "the page links MISSING.md" in r.stderr, r.stderr
 

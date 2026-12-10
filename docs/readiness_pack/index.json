@@ -297,6 +297,17 @@
         "mutation gate (PR 285, PR 289, PR 311): each mutant runs the test files that reach it, only a confirmed kill counts, the test child runs under a 6 GiB ceiling, and every operator names one live site",
         "RESTRISIKO_620.md: what stays open in 6.2.0 and why, in the tree before the closing round"
       ]
+    },
+    "7.0.0": {
+      "status": "filled",
+      "delivers": [
+        "docs/release_scope/7.0.0.md: nine pull requests under In and the preparation pull request; pull request 564 is in the package behind its switch and in no release scope, by owner decision",
+        "consistency (PR 559): under requireConsistencyProof, CONSISTENCY is PASS only for a consistency proof verified on that call",
+        "renewal (PR 560): with a stamp policy, every ArchiveTimeStamp of a sequence is authenticated under its key windows and hash horizons",
+        "DSSE (PR 563): an envelope refused before any signature check ends with exit 2 in the Python commands and in pb_verify_rs, and the conformance corpus holds that class for the Python<->Rust differential",
+        "JCS (PR 570): an integral double outside the I-JSON range is refused before signing, in canonicalize_statement and in pb_verify_rs content-root",
+        "records: docs/residual_risk/RESTRISIKO_700.md and audit_artifacts/700/README.md"
+      ]
     }
   },
   "navigation": {

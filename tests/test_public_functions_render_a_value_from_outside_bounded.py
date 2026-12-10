@@ -941,6 +941,24 @@ def _judge(rep: _Report, qual: str, wo: str, antwort, exc) -> None:
     rep.gaps.add((_site(exc), type(exc).__name__))
 
 
+def _kopie(wert):
+    """A copy of a seed value for one call, or the value itself where this interpreter cannot copy it.
+
+    A KEY OBJECT IS SHARED, NOT COPIED, WHERE IT CANNOT BE COPIED (fifth delta reading of deep gate E for 7.0.0, the
+    ceremony of its fixes). `cryptography` before 47 cannot deep-copy an Ed25519 private key ("cannot pickle"), so on
+    the house interpreter, with `cryptography` 46.0.5, the plant of a new key beside a signer raised TypeError in this
+    file and three cases were red there (sign_trust_pack, renew_hashtree, renew_timestamp) while they passed with
+    `cryptography` 49. A key object is immutable, so a call that gets the sibling's own key changes nothing another
+    call sees. Any other value that cannot be copied still raises here."""
+    try:
+        return copy.deepcopy(wert)
+    except TypeError:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        if isinstance(wert, Ed25519PrivateKey):
+            return wert
+        raise
+
+
 def _sweep(qual: str, tmp: Path, values: dict | None = None, keys: dict | None = None) -> _Report:
     values = _VALUES if values is None else values
     keys = _KEYS if keys is None else keys
@@ -958,7 +976,7 @@ def _sweep(qual: str, tmp: Path, values: dict | None = None, keys: dict | None =
             a, k, _m = _seed(qual, tmp, nummer)
             argumente = dict(sig.bind(*a, **k).arguments)
             if p is not None and p.name not in argumente and p.default is not p.empty:
-                argumente[p.name] = copy.deepcopy(p.default)   # never the function's own default
+                argumente[p.name] = _kopie(p.default)   # never the function's own default
             return argumente
 
         for p in params:
@@ -979,7 +997,7 @@ def _sweep(qual: str, tmp: Path, values: dict | None = None, keys: dict | None =
                     _at(argumente[p.name], pfad[:-1])[keys[label]()] = 1
                 elif pfad[-1] is _NEW_KEY_LIKE_A_SIBLING:
                     ziel = _at(argumente[p.name], pfad[:-1])
-                    ziel[keys[label]()] = copy.deepcopy(next(iter(ziel.values())))
+                    ziel[keys[label]()] = _kopie(next(iter(ziel.values())))
                 else:
                     _at(argumente[p.name], pfad[:-1])[pfad[-1]] = values[label]()
                 gebunden = inspect.BoundArguments(sig, {n: argumente[n] for n in sig.parameters
@@ -1250,7 +1268,9 @@ _WRONG_TYPE_GAPS: dict = {
         "subject_binding.py:nested_type_violations AttributeError",
         "subject_binding.py:nested_type_violations TypeError",
     },
-    "tlogproof.tlog_proof_for_bundle": {"tlogproof.py:tlog_proof_for_bundle TypeError"},
+    # `tlogproof.tlog_proof_for_bundle` stood here with a raw TypeError. Closed in the fifth delta reading of deep gate E
+    # for 7.0.0 (finding C700ED5-L1-01): the builder reads `leaf_index` and `inclusion_proof_b64` by the rules
+    # `verify_bundle` reads them with, and every refusal is a `ProofBundleError`.
     "trust_pack.sign_trust_pack": {"trust_pack.py:sign_trust_pack AttributeError"},
     "verification_summary.emit_verification_summary": {"dsse.py:sign_envelope AttributeError"},
     "verifier_block.measure_build": {"verifier_block.py:measure_build TypeError"},

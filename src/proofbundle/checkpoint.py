@@ -559,14 +559,14 @@ def _split_signed_note(signed_note: str, what: str = "signed note", *,
     #     errMalformedNote. Kryptografie laeuft hier NICHT: geprueft wird die FORM, nicht die Gueltigkeit.
     for line in lines:
         name, sep, payload_b64 = line[len(EM_DASH) + 1:].partition(" ")
-        # ``any(ch.isspace())`` ist die Entsprechung zu ``strings.IndexFunc(name, unicode.IsSpace)``
-        # (note.go:238). Der Schnitt am ASCII-Leerzeichen allein reicht NICHT: ein Name mit U+00A0,
-        # U+2003, U+3000 oder U+2028 traegt kein ASCII-Leerzeichen, kam hier durch, wurde als Zeile
-        # eines unbekannten Schluessels still uebersprungen — und die Note verifizierte mit ok=True,
-        # waehrend die Referenz die GANZE Note ablehnt. Gemessen mit lauffaehigem Gegenbeispiel;
-        # U+200B (ZWSP) ist die Negativkontrolle: kein unicode.IsSpace, beide Seiten nehmen an.
-        # Die Mengen fallen dort auseinander, wo Python U+001C..U+001F als space zaehlt und Go nicht —
-        # die liegen unter 0x20 und sind oben in (0) auf beiden Seiten schon weg.
+        # ``any(ch.isspace())``, with the Unicode database of the running interpreter, matches
+        # ``strings.IndexFunc(name, unicode.IsSpace)`` (note.go:238) except for the four characters the last
+        # sentence of this comment names. A cut at the ASCII space alone is NOT enough: a name with U+00A0,
+        # U+2003, U+3000 or U+2028 carries no ASCII space, passed here, was skipped silently as the line of
+        # an unknown key, and the note verified with ok=True while the reference refuses the WHOLE note.
+        # Measured with a runnable counterexample; U+200B (ZWSP) is the negative control: no unicode.IsSpace,
+        # both sides accept it. The sets differ where Python counts U+001C..U+001F as space and Go does not;
+        # those lie below 0x20 and are already gone on both sides in (0) above.
         if (not sep or not name or "+" in name or not payload_b64
                 or any(ch.isspace() for ch in name)):
             raise BundleFormatError(

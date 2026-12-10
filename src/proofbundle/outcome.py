@@ -1028,7 +1028,7 @@ def verify_outcome_receipt(envelope: dict, public_key: bytes, *, strict: bool = 
         crypto_ok, body = dsse._verify_and_load(envelope, schluessel, payload_type=INTOTO_STATEMENT_PAYLOAD_TYPE)
         r["crypto_ok"] = bool(crypto_ok)
         if not r["crypto_ok"]:
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         # Finding 15b: the input_bytes budget runs before any JSON parsing work, inside the ONE Statement
         # oracle, which since deep gate Z195 (L3-Z195-01) also refuses a `_type` that is not in-toto
         # Statement v1 (mirror of decision.py). It reads the bytes the signature covers.

@@ -188,7 +188,7 @@ class L8TrustPackPatternsHoldTheSchemaDialect(unittest.TestCase):
     """PROPERTY: the validator accepts nothing schemas/trust-pack-v0.1.schema.json refuses. The
     schema's patterns are ECMA-262, where `$` is the end of the input and `\\d` is [0-9];
     trust_pack.py compiles them for Python `re` with `^...$` and `\\d`, where `$` also matches before
-    a final newline and `\\d` matches every Unicode decimal digit. The sibling modules carry the
+    a final newline and `\\d` matches every decimal digit that the Unicode database of the interpreter knows. The sibling modules carry the
     `\\A..\\Z` fix (decision, outcome, run_ledger, relation, verification_summary, agent_review);
     trust_pack.py does not. P1: the validator's verdict is "valid" for a value the schema refuses."""
 
@@ -686,7 +686,8 @@ class L9ThePairFormRefusesADuplicateKeyInEitherOrder(unittest.TestCase):
 class L8TheTimestampParserHoldsTheSameDialect(unittest.TestCase):
     """PROPERTY (L8, the second pattern the lens named, trust_pack.py:98): `_parse_rfc3339_z` parses
     only what `_RFC3339_Z` accepts, in the schema's ECMA-262 meaning. At fa555f13 its own `^...$`
-    and `\\d` parsed a timestamp with a trailing newline and one with Arabic-Indic digits."""
+    and `\\d` parsed a timestamp with a trailing newline and one with Arabic-Indic digits, which `\\d`
+    reads by the Unicode database of the interpreter."""
 
     def test_the_parser_refuses_what_the_schema_refuses(self) -> None:
         from proofbundle.trust_pack import _parse_rfc3339_z  # noqa: PLC0415

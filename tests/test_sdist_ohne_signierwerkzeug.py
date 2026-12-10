@@ -429,6 +429,9 @@ AUSGESCHLOSSEN = {
     # tree nor the plugins. Their contract, tests/test_plugin_release_artifacts.py, skips where they are absent.
     "plugin_release_artifacts.py": "builds the plugin release from a git tree and plugins/; neither is in the package",
     "plugin_release_run_probe.sh": "drives plugin_release_artifacts.py over a git tree; neither is in the package",
+    # 2026-12-07, owner answer B on card OA-969bbef1b7: checks the files one tag run attaches to its draft
+    # release against the output of that run's attestation step. None of them exists in an installed package.
+    "release_page_files_match_attested.py": "checks dist/, release-assets/ and the attestation output of one tag run; none exists in an installed package",
 }
 
 #: Vom MANIFEST global ausgeschlossen (`global-exclude *.py[cod]`), also nie eine Entscheidung

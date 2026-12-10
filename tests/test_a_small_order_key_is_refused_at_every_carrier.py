@@ -2232,6 +2232,8 @@ _LENGTH_32 = {
     ("signature.py", "verify_ed25519"): (1, "the SPEC 4a verify profile"),
     ("signed_eval_receipt.py", "verify_signed_eval_receipt"): (1, "a key that is not 32 bytes is an input error of the draft's Section 5, and a 32-byte key then meets rules 1 and 2 of its profile, which refuse non-canonical and small-order keys before any arithmetic"),
     ("tlogproof.py", "format_tlog_proof"): (1, "a hash, no key"),
+    ("tlogproof.py", "tlog_proof_for_bundle"): (1, "the SHA-256 root of a checkpoint note, no key (fourth delta reading "
+                                                "of deep gate E for 7.0.0, L6E4-05)"),
     ("tlogproof.py", "parse_tlog_proof"): (1, "a hash, no key"),
 }
 

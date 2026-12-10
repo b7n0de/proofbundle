@@ -512,7 +512,8 @@ def _source_version(repo: Path) -> tuple[str | None, str]:
 
 def _changelog_headings(repo: Path) -> list[str]:
     # Every `## [x.y.z]` or `## [Unreleased]` heading, in file order. An ATX heading needs a space or a tab after its
-    # hashes; `\s` would also take U+2028 or a no-break space, and `*` no space at all (fifth reading of 2026-11-01).
+    # hashes; `\s` would also take U+2028 or a no-break space, white space in the Unicode database of the
+    # interpreter, and `*` no space at all (fifth reading of 2026-11-01).
     return re.findall(r"(?m)^##[ \t]+\[([^\]]+)\]", _read(repo / "CHANGELOG.md"))
 
 

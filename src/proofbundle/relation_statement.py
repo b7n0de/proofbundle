@@ -260,7 +260,8 @@ def verify_relation_statement(envelope: dict, public_key: bytes, *, strict: bool
                                                 payload_type=INTOTO_STATEMENT_PAYLOAD_TYPE)
         r["crypto_ok"] = bool(crypto_ok)
         if not r["crypto_ok"]:
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            # A sentence says a signature was checked only where one was (deep gate E for 7.0.0, L6-02).
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         # L4-01 (deep gate 2026-09-05): the ONE payload oracle shared with the --with-related resolver, so
         # "well-formed standalone" and "well-formed as an attached target" can never mean two things.
         # (input_bytes budget + strict parse + object check; canonicality is judged below, as before.)

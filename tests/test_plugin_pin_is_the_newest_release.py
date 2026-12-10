@@ -71,7 +71,8 @@ _ANY_PIN = re.compile(r"(?<![A-Za-z0-9._\\-])proofbundle(?:\s*\[[^\]]*\])?\s*(?P
 #: The starts of the HTML blocks of CommonMark 0.31.2, types 1 to 6, which may interrupt a paragraph; a block tag name of
 #: type 6 ends at a blank, a > or the pair /> (an eighth pre-run of the reading of the pin on main, Codex, P2). Lines inside
 #: such a block are no headings, and the reader does not model where a block ends, so a changelog that opens one stops
-#: the case. After a tag name `\s` takes more than the blank and tab the specification names, such as U+00A0, and so does
+#: the case. After a tag name `\s` takes more than the blank and tab the specification names, such as U+00A0, white
+#: space in the Unicode database of the interpreter, and so does
 #: markdown-it 4.2.0, which opens a block there and renders no heading after it: where the two disagree the case stops,
 #: since a reader that follows either one reads a heading the other does not render (a tenth and a thirteenth pre-run,
 #: Codex, P2, each noted).

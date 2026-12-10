@@ -70,8 +70,8 @@ _KENNUNG = r"[A-Z]\.?-?[A-Z]?\d+(?:[.\-][0-9a-z]+)*"
 #: THE SEPARATORS ARE PLAIN SPACES, not `\s`, and the title is ONE line. Both were measured on
 #: the first version of this expression, by running it rather than by reading it.
 #:
-#: `\s` in Python matches U+00A0 and U+2009 as well, so `[6.1.0<narrow space>A1] feat(x): y`
-#: passed. The landing card reads identifiers out of titles with its own reader, and two readers
+#: `\s` in Python matches U+00A0 and U+2009 as well, both white space in the Unicode database
+#: of the interpreter, so `[6.1.0<narrow space>A1] feat(x): y` passed. The landing card reads identifiers out of titles with its own reader, and two readers
 #: that disagree about what a space is will disagree about which line landed. A separator that
 #: looks like a space and is not one is exactly the kind of difference this gate exists to catch.
 #:

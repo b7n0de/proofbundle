@@ -859,7 +859,8 @@ def test_codex_runde_eins_p1_das_tor_hat_einen_aufrufer():
 
 # ---------------------------------------------------------------------------------------------
 # Found by running the first fix rather than by reading it, 2026-09-16. `\s` in Python matches
-# U+00A0 and U+2009 as readily as a space, and it matches a newline, so the anchored expression
+# U+00A0 and U+2009, white space in the Unicode database of the interpreter, as readily as a
+# space, and it matches a newline, so the anchored expression
 # bound the first line and said nothing about the rest.
 #
 # The first version of these very cases was toothless: the separators were typed as ordinary
@@ -1194,14 +1195,14 @@ def test_die_grenze_ein_zufallstreffer_des_stamms_irrt_zu_nicht_messbar(tmp_path
 #: measured with this reader: state measured, no branch, no rider, no line.
 #: 6.6.1.md opens the scope after the tag v6.6.0 as not started (2026-11-16), for the same reason;
 #: measured with this reader: state measured, no branch, no rider, no line.
-#: 6.7.0.md opens the scope after the tag v6.6.1 as not started (2026-11-25), for the same reason;
+#: 7.0.0.md (opened as 6.7.0.md) opens the scope after the tag v6.6.1 as not started (2026-11-25), same reason;
 #: measured with this reader: state measured, no branch, no rider, no line.
 _ZUSTAND_DER_ECHTEN = {"3.7.1.md": "kein einziger Zweig", "4.0.0.md": "kein einziger Zweig",
                        "5.0.0.md": "kein einziger Zweig", "6.0.0.md": "kein einziger Zweig",
                        "6.1.0.md": "gemessen", "6.2.0.md": "gemessen", "6.2.1.md": "gemessen",
                        "6.3.0.md": "gemessen", "6.3.1.md": "gemessen", "6.4.0.md": "gemessen",
                        "6.5.0.md": "gemessen", "6.6.0.md": "gemessen", "6.6.1.md": "gemessen",
-                       "6.7.0.md": "gemessen", "plugin-0.4.0.md": "gemessen"}
+                       "7.0.0.md": "gemessen", "plugin-0.4.0.md": "gemessen"}
 
 
 def test_GRUEN_die_echten_umfangsdateien_lesen_sich_wie_vorher():

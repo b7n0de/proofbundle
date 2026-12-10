@@ -525,7 +525,9 @@ def _art_des_blatts(wert: Any, typ: Any) -> str:
     * ``"atom"``: handed on as it is, because it cannot change and its methods are the interpreter's, the standard
       library's or this package's: an exact ``complex``, ``range``, ``Decimal``, ``date`` or ``timedelta``; an exact
       ``datetime`` or ``time`` without a ``tzinfo`` or with the standard library's ``timezone``; an exact path of
-      ``pathlib``; a frozenset of such values (`_schluessel_von`); an object of a class of this package (`_pakettyp`).
+      ``pathlib``; a frozenset that `_schluessel_von` returns as it is, whose elements follow that function's rule and
+      not this list (a path, or a ``datetime`` with the standard library's ``timezone``, is an atom here, and a
+      frozenset of it is not); an object or a class of this package (`_pakettyp`).
     * ``"text"``, ``"roh"``, ``"zahl"``, ``"komma"``: a subclass of ``str``, ``bytes``, ``int`` or ``float``, which the
       copy holds as what it stores, in a class of this package (`_FremderText`, `_FremdeBytes`, `_FremdeZahl`,
       `_FremdesKomma`).

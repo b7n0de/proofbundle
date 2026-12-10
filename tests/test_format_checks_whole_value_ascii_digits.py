@@ -1,7 +1,7 @@
 """Every format rule matches the whole value, and its digits are the ASCII digits 0 to 9.
 
 In a Python str pattern `$` also matches before a trailing line feed, and `\\d` matches the decimal
-digits of every script. Each check below is held to two counter-cases: the valid value with a
+digits of every script that the Unicode database of the interpreter knows. Each check below is held to two counter-cases: the valid value with a
 trailing line feed, and the valid value with one ASCII digit replaced by U+0661 ARABIC-INDIC DIGIT
 ONE. Measured on 19cadafc: every check listed here refuses both; this module pins that, and the
 last class runs the fields both verifiers read (`declaredAt` and the target digest of a relation

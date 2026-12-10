@@ -1145,7 +1145,14 @@ def _in_eigenem_interpreter(funktion: str) -> dict:
     process imported; the caller compares the two. This module puts the tree's ``src`` first on the path when it is
     imported, which is not where the package came from when another module imported it before, from an installation
     (hermetic-cleanroom of pull request 581 at 1c829b0b: the child loaded /tmp/sdisttree/src, the test process the
-    package installed in /tmp/clean)."""
+    package installed in /tmp/clean).
+
+    THE PROGRAM GOES ON STDIN, NOT AS AN ARGUMENT (delta reading of deep gate E for 7.0.0, full suite at
+    25849042). The program carries this process's ``sys.path``, and under pytest-xdist a worker's path grows with
+    every test that inserts into it; in one run it passed the 128 KiB the kernel allows a single argument, and
+    starting the child failed with ``OSError: [Errno 7] Argument list too long``, which said nothing about the
+    criterion. Read from stdin, its length meets no limit of the command line;
+    `TheChildInterpreterTakesAPathOfAnyLength` holds that."""
     import proofbundle
     ordner = str(Path(proofbundle.__file__).parent.parent)
     code = (f"import json, sys; sys.path[:] = {[ordner, *sys.path]!r}; import proofbundle; "
@@ -1153,11 +1160,37 @@ def _in_eigenem_interpreter(funktion: str) -> dict:
     schalter = ["-B"] if sys.dont_write_bytecode else []
     if sys.pycache_prefix:
         schalter += ["-X", f"pycache_prefix={sys.pycache_prefix}"]
-    lauf = subprocess.run([sys.executable, "-I", *schalter, "-c", code], cwd=REPO, capture_output=True, text=True,
-                          timeout=600, check=False)
+    lauf = subprocess.run([sys.executable, "-I", *schalter, "-"], input=code, cwd=REPO, capture_output=True,
+                          text=True, timeout=600, check=False)
     if lauf.returncode != 0:
         raise AssertionError((lauf.stdout + lauf.stderr)[-3000:])
     return json.loads(lauf.stdout.strip().splitlines()[-1])
+
+
+def _das_paket_des_kindes() -> dict:
+    """A cheap function for `_in_eigenem_interpreter`: the package the child imported and the length of its path."""
+    import proofbundle
+    return {"paket": proofbundle.__file__, "pfad": len(sys.path)}
+
+
+class TheChildInterpreterTakesAPathOfAnyLength(unittest.TestCase):
+    """The program of the child carries this process's ``sys.path`` (`_in_eigenem_interpreter`). A path grown past
+    the 128 KiB the kernel allows one argument stopped the child before it ran, as an ``OSError`` of the test
+    harness; here the path is grown past that on purpose, and the child still runs and imports the package this
+    process imported."""
+
+    def test_a_path_longer_than_one_argument_may_be_still_starts_the_child(self) -> None:
+        import proofbundle
+        lang = [f"/nonexistent/{i:05d}/" + "x" * 80 for i in range(2000)]
+        self.assertGreater(len(repr(lang)), 131072, "CONTROL: the path must be longer than one argument may be")
+        alt = list(sys.path)
+        sys.path.extend(lang)
+        try:
+            m = _in_eigenem_interpreter("_das_paket_des_kindes")
+        finally:
+            sys.path[:] = alt
+        self.assertEqual(os.path.realpath(m["paket"]), os.path.realpath(proofbundle.__file__))
+        self.assertGreater(m["pfad"], len(lang), "the child did not get the long path")
 
 
 def _zeitschreibung_als_erste_spur() -> dict:
