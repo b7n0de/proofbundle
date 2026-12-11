@@ -1,0 +1,341 @@
+"""The release page holds the form of the README, and the release workflow refuses a page that does not.
+
+WHY THIS FILE EXISTS. The owner asked three times that every text for human readers on GitHub reads in the form of the
+README (2026-11-06, 2026-11-28, 2026-12-11). The page of 7.0.0 went out in the old form all the same: a lead paragraph
+of 1664 characters and no head like the README. No check of the release chain held the page to the form of the README,
+so the old page passed them all. `release_text_hygiene.py --house-form` is that check, and the release workflow runs it
+on the rendered notes before the draft exists.
+
+THE CASES. The old page of 7.0.0 (`release_notes/RELEASE_NOTES_v7.0.0.md`, the text the release went out with) is red;
+the new page (`release_notes/RELEASE_NOTES_v7.0.0_house_form.md`) is green. Each refusal the check can give is then
+provoked on the green page alone, one at a time, and exactly that finding must appear: a check that only knows the two
+pages above could pass both by accident. The cases are the ones listed in FAELLE and the tests below; they do not prove
+that the check reads every possible page the way the rules mean.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+ALT = REPO / "release_notes" / "RELEASE_NOTES_v7.0.0.md"
+NEU = REPO / "release_notes" / "RELEASE_NOTES_v7.0.0_house_form.md"
+#: The sha256 of the new page as its review released it. The file is that text, not a later edit of it.
+NEU_SHA256 = "4c802bfc014187407ee463517c5019e0e07c99a52e7a82f517497f46c6aea55c"
+
+
+def _modul():
+    spec = importlib.util.spec_from_file_location("_rth_house_form", str(REPO / "scripts" / "release_text_hygiene.py"))
+    m = importlib.util.module_from_spec(spec)
+    sys.modules["_rth_house_form"] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+M = _modul()
+README = (REPO / "README.md").read_text(encoding="utf-8")
+ALT_TEXT = ALT.read_bytes().decode("utf-8")
+
+
+def _neu() -> str:
+    return NEU.read_bytes().decode("utf-8")
+
+
+def _befunde(text: str, version: str = "7.0.0", readme: "str | None" = README, technical: "str | None" = ALT_TEXT,
+             breaking: bool = False) -> "list[str]":
+    return M.hausform_befunde(text, version, readme, technical, breaking)
+
+
+def test_the_new_page_is_the_text_its_review_released():
+    assert hashlib.sha256(NEU.read_bytes()).hexdigest() == NEU_SHA256
+
+
+def test_the_new_page_holds_the_house_form():
+    assert _befunde(_neu()) == []
+
+
+def test_the_old_page_of_7_0_0_is_refused():
+    befunde = _befunde(ALT_TEXT)
+    assert 'the page does not open with the head of the README (<div align="center"> ... </div>)' in befunde
+    assert "the page has no section '## Technical details'" in befunde
+    assert any(b.startswith("a paragraph, list item or table cell of the head has 1664 characters") for b in befunde)
+
+
+# THE THREE CONTRACTS OF THE FULL FILE (external review of 2026-12-11, finding 01).
+
+def test_the_old_block_keeps_its_own_digest_inside_the_closed_shell():
+    block = M.technischer_block(_neu())
+    assert block is not None
+    assert hashlib.sha256(block.encode("utf-8")).hexdigest() == hashlib.sha256(ALT.read_bytes()).hexdigest()
+
+
+def test_another_technical_block_or_foot_gives_another_digest_and_is_refused():
+    neu = _neu()
+    anders = neu.replace("Assisted by little helpers.\n\n</details>", "Assisted by little helpers!\n\n</details>", 1)
+    assert anders != neu and hashlib.sha256(anders.encode()).hexdigest() != NEU_SHA256
+    assert "the collapsed technical text is not the technical text byte for byte" in _befunde(anders)
+    fuss = neu[: -len("Assisted by little helpers.\n")] + "Assisted by helpers.\n"
+    assert hashlib.sha256(fuss.encode()).hexdigest() != NEU_SHA256
+    assert "the last line is not 'Assisted by little helpers.'" in _befunde(fuss)
+
+
+def test_the_disclosure_is_the_last_line_after_the_closed_details():
+    neu = _neu()
+    assert neu.endswith("\n</details>\n\nAssisted by little helpers.\n")
+    innen = neu.replace("\n</details>\n\nAssisted by little helpers.\n", "\nAssisted by little helpers.\n</details>\n")
+    assert any(b.startswith("Technical details is not the heading") for b in _befunde(innen))
+    sichtbar = neu.replace("\n</details>\n\nAssisted", "\n</details>\n\nVisible text.\n\nAssisted")
+    assert any(b.startswith("Technical details is not the heading") for b in _befunde(sichtbar))
+
+
+def _ersetze(alt: str, neu: str, anzahl: int = 1):
+    def f(t: str) -> str:
+        assert t.count(alt) >= anzahl, f"the green page no longer carries {alt[:60]!r}; the case must be rewritten"
+        return t.replace(alt, neu, anzahl)
+    return f
+
+
+def _kopf_auf(laenge: int):
+    """Pads the Install paragraph so that the head has exactly `laenge` characters, without a new sentence."""
+    def f(t: str) -> str:
+        kopf = t[: t.index("\n## Technical details\n") + 1]
+        fehlt = laenge - len(kopf)
+        assert fehlt >= 0
+        return t.replace("Python 3.10 or newer.", "Python 3.10 or newer" + "x" * fehlt + ".", 1)
+    return f
+
+
+_HL = "- **Python and Rust.** Our Python and Rust checkers now agree in more cases.\n"
+_ZELLE = "`prereg_document`, the preregistration's exact bytes"
+
+#: Each refusal provoked alone on the green page: (name, edit, the finding it must give).
+FAELLE = [
+    ("no centred head", _ersetze('<div align="center">\n', "<div>\n"), "the page does not open with the head of the README"),
+    ("no image", lambda t: re.sub(r'<img [^>]*>\n', "", t, count=1), "the head carries no image of the repository"),
+    ("image on main", _ersetze("proofbundle/v7.0.0/assets/", "proofbundle/main/assets/"),
+     "the image of the head points at main, not at the tag v7.0.0"),
+    ("another image", _ersetze("proofbundle-hase-pluesch-kopf-512.png", "other.png"),
+     "the image of the head is not the image of the README"),
+    ("title without version", _ersetze("<h1>proofbundle 7.0.0</h1>", "<h1>proofbundle</h1>"), "the head carries no title"),
+    ("title of another release", _ersetze("<h1>proofbundle 7.0.0</h1>", "<h1>proofbundle 6.6.1</h1>"),
+     "the title names 6.6.1, the release is 7.0.0"),
+    ("no PyPI badge", lambda t: re.sub(r"\[!\[PyPI 7\.0\.0\][^ ]* ", "", t, count=1), "the head carries no PyPI badge"),
+    ("badge shows and links differ", _ersetze("badge/PyPI-7.0.0-", "badge/PyPI-6.6.1-"),
+     "the PyPI badge shows 6.6.1 and links 7.0.0"),
+    ("badge of another release", lambda t: t.replace("badge/PyPI-7.0.0-", "badge/PyPI-6.6.1-", 1)
+     .replace("pypi.org/project/proofbundle/7.0.0/", "pypi.org/project/proofbundle/6.6.1/", 1),
+     "the PyPI badge names 6.6.1, the release is 7.0.0"),
+    ("no DOI badge", lambda t: re.sub(r" \[!\[DOI\][^\n]*", "", t, count=1), "the head carries no DOI badge"),
+    ("DOI badge and link differ", _ersetze("doi.org/10.5281/zenodo.25092755", "doi.org/10.5281/zenodo.1"),
+     "the DOI badge shows zenodo.25092755 and links zenodo.1"),
+    ("no tagline", _ersetze("**Portable evidence for AI work, verifiable offline. Integrity, not truth**\n", ""),
+     "the head carries no tagline"),
+    ("another tagline", _ersetze("Integrity, not truth**\n", "Integrity first**\n"),
+     "the tagline of the head is not the tagline of the README"),
+    ("no intro", _ersetze("7.0.0 is a major release following 6.6.1, with more checks you can rely on. Two caller flags "
+                          "are refused, and a signed SVR property is checked by the package.\n\n", ""),
+     "the head has no intro paragraph after the centred block"),
+    ("intro of three sentences", _ersetze("checked by the package.\n", "checked by the package. One more.\n"),
+     "the intro has 3 sentences, at most 2"),
+    ("a second intro paragraph", _ersetze("checked by the package.\n", "checked by the package.\n\nOne. Two.\n"),
+     "the intro has 4 sentences, at most 2"),
+    ("no box", _ersetze("> [!IMPORTANT]\n", "> [!NOTE]\n"),
+     "the release breaks existing use, and the head has no box > [!IMPORTANT]"),
+    ("no section Before you upgrade", _ersetze("## Before you upgrade\n", "## Before upgrading\n"),
+     "the release breaks existing use, and the head has no section '## Before you upgrade'"),
+    ("Before you upgrade after Install",
+     lambda t: re.sub(r"(## Before you upgrade\n\n(?:\|[^\n]*\n)+\n[^\n]+\n\n)(## Install\n\n```sh\n[^\n]+\n```\n\n[^\n]+\n\n)",
+                      r"\2\1", t, count=1),
+     "the section '## Before you upgrade' stands after Install; it belongs before Install"),
+    ("box after Install", lambda t: re.sub(r"(> \[!IMPORTANT\]\n> [^\n]+\n\n)((?:.|\n)*?## Install\n\n```sh\n[^\n]+\n```\n\n)",
+                                           r"\2\1", t, count=1),
+     "the box > [!IMPORTANT] stands after Install; it belongs before Install"),
+    ("a table with two columns", _ersetze("| If your code | In 7.0.0 | Use instead |\n|---|---|---|",
+                                          "| If your code | In 7.0.0 |\n|---|---|"),
+     "the section 'Before you upgrade' carries no table of three columns"),
+    ("an empty cell", _ersetze(_ZELLE, " "), "a row of the table 'Before you upgrade' has an empty or a missing cell"),
+    ("no Install", _ersetze("## Install\n", "## Installation\n"), "the page has no section '## Install'"),
+    ("Install twice", _ersetze("## What is new\n", "## Install\n\n## What is new\n"),
+     "the page has the section '## Install' more than once"),
+    ("a heading in a code block is no section", _ersetze("## Install\n", "```\n## Install\n```\n"),
+     "the page has no section '## Install'"),
+    ("no pip command", _ersetze("```sh\npython -m pip install --upgrade proofbundle==7.0.0\n```\n", "Use pip.\n"),
+     "the section Install carries no fenced pip command"),
+    ("pip of another release", _ersetze("proofbundle==7.0.0\n```", "proofbundle==6.6.1\n```"),
+     "the pip command installs 6.6.1, the release is 7.0.0"),
+    ("sections out of order",
+     lambda t: t.replace("## Check it yourself\n", "## TMP\n", 1).replace("## What is new\n", "## Check it yourself\n", 1)
+     .replace("## TMP\n", "## What is new\n", 1),
+     "the sections are not in the order"),
+    ("no highlights list", _ersetze("### Highlights in short\n", "### Highlights\n"),
+     "the section What is new has no '### Highlights in short'"),
+    ("six highlights", _ersetze(_HL, _HL + _HL), "Highlights in short lists 6 items, one to five"),
+    ("a sixth highlight after a blank line", _ersetze(_HL, _HL + "\n" + _HL), "Highlights in short lists 6 items, one to five"),
+    ("a highlight without a bold keyword", _ersetze("- **Renewal.** Older", "- Renewal. Older"),
+     "highlight 3 does not open with a bold keyword"),
+    ("a highlight of two sentences", _ersetze("now agree in more cases.\n", "now agree in more cases. And more.\n"),
+     "highlight 5 has 2 sentences after its keyword, one"),
+    ("no limit of a signature", _ersetze(" It does not make a reported result true.\n\n[CHANGELOG]", "\n\n[CHANGELOG]"),
+     "the section Check it yourself does not state the limit of a signature"),
+    ("Check it yourself without a link at the tag",
+     lambda t: t[:t.index("## Check it yourself\n")] + t[t.index("## Check it yourself\n"):].replace(
+         "https://github.com/b7n0de/proofbundle/blob/v7.0.0/", "https://proofbundle.dev/", 3),
+     "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
+    ("a link of the head on a commit",
+     _ersetze("blob/v7.0.0/RELEASE.md", "blob/faf7ca69acca4937f4cfa6326322fcc31b5c9fef/RELEASE.md"),
+     "a link of the head points at faf7ca69acca4937f4cfa6326322fcc31b5c9fef, not at the tag v7.0.0"),
+    ("a link of the head on tree/main", _ersetze("[proofbundle.dev](https://proofbundle.dev)\n\n## Technical",
+                                                 "[proofbundle.dev](https://proofbundle.dev) [src](https://github.com/b7n0de/proofbundle/tree/main)\n\n## Technical"),
+     "a link of the head points at main, not at the tag v7.0.0"),
+    ("an HTML comment in the head", _ersetze("## Install\n", "<!-- hidden -->\n## Install\n"),
+     "the head holds an HTML comment"),
+    ("technical details not collapsed",
+     _ersetze("## Technical details\n\n<details>\n<summary>", "## Technical details\n\n<div>\n<summary>"),
+     "Technical details is not the heading"),
+    ("details not closed", _ersetze("\n</details>\n\nAssisted by little helpers.\n", "\n\nAssisted by little helpers.\n"),
+     "Technical details is not the heading"),
+    ("disclosure not the last line", lambda t: t.rstrip("\n") + "\n\nThanks.\n", "the last line is not 'Assisted by little helpers.'"),
+    ("a head of 3501 characters", _kopf_auf(3501), "the head has 3501 characters, at most 3500"),
+    ("a cell of 401 characters", _ersetze(_ZELLE, "y" * 401),
+     "a paragraph, list item or table cell of the head has 401 characters, at most 400"),
+    ("a carriage return", _ersetze("## Install\n", "## Install\r\n"), "the page holds a carriage return"),
+]
+
+
+@pytest.mark.parametrize("name,aendern,erwartet", FAELLE, ids=[f[0] for f in FAELLE])
+def test_each_refusal_provoked_alone_gives_its_finding(name, aendern, erwartet):
+    text = aendern(_neu())
+    assert text != _neu(), f"{name}: the edit did not change the page"
+    befunde = _befunde(text)
+    assert any(erwartet in b for b in befunde), f"{name}: expected {erwartet!r}, got {befunde}"
+
+
+#: Pages that hold the form although they differ from the green page: none may be refused.
+GUELTIG = [
+    ("a head of exactly 3500 characters", _kopf_auf(3500)),
+    ("trailing blanks on a heading and on the box", lambda t: t.replace("## Install\n", "## Install  \n", 1)
+     .replace("> [!IMPORTANT]\n", "> [!IMPORTANT] \n", 1)),
+    ("an abbreviation in the intro", _ersetze("checked by the package.\n", "checked, e.g. by the package.\n")),
+    ("the limit of a signature in the words of the README",
+     _ersetze("A valid signature binds the signed content to the signing key. It does not make a reported result true.",
+              "A valid signature does not make a reported result true.")),
+    ("highlights with * bullets", lambda t: t.replace("\n- **", "\n* **", 5)),
+    ("a fenced pip command with a prompt", _ersetze("python -m pip install --upgrade proofbundle==7.0.0",
+                                                    "$ python -m pip install --upgrade proofbundle==7.0.0")),
+]
+
+
+@pytest.mark.parametrize("name,aendern", GUELTIG, ids=[g[0] for g in GUELTIG])
+def test_a_page_that_holds_the_form_in_another_way_passes(name, aendern):
+    text = aendern(_neu())
+    assert text != _neu()
+    assert _befunde(text) == [], name
+
+
+def test_the_collapsed_text_is_read_on_its_own():
+    """Three refusals of the collapsed block, each provoked without the byte comparison, which would hide them."""
+    neu = _neu()
+    leer = neu[: neu.index("</summary>\n\n") + len("</summary>\n\n")] + "\n</details>\n\nAssisted by little helpers.\n"
+    assert "the collapsed technical text is empty" in _befunde(leer, technical=None)
+    offen = neu.replace("\n\n</details>\n\n[Full changelog]", "\n\n[Full changelog]", 1)
+    assert offen != neu
+    assert "the collapsed technical text leaves a <details> open or closes one too many" in _befunde(offen, technical=None)
+    assert "the page has no technical text to compare" in _befunde(ALT_TEXT)
+
+
+def test_the_limit_of_400_holds_at_400_and_refuses_401():
+    """A cell of exactly 400 characters passes the limit of 400 and one of 401 does not. The head grows past 3500 with
+    such a cell, so only the finding of the paragraph limit is read here."""
+    for laenge, soll in ((400, False), (401, True)):
+        befunde = _befunde(_neu().replace(_ZELLE, "y" * laenge, 1))
+        assert any(b.startswith(f"a paragraph, list item or table cell of the head has {laenge} ") for b in befunde) is soll
+
+
+def test_a_minor_release_without_a_break_needs_neither_box_nor_table():
+    """The box and the section belong to a break. A page of a minor release without them holds the form, and so does
+    one with a voluntary box alone."""
+    t = _neu().replace("7.0.0", "7.1.0")
+    ohne_tabelle = re.sub(r"## Before you upgrade\n\n(?:\|[^\n]*\n)+\n[^\n]+\n\n", "", t, count=1)
+    assert "Before you upgrade" not in ohne_tabelle.split("## Technical details")[0].replace("[Before you upgrade]", "")
+    ohne_tabelle = ohne_tabelle.replace("Check [Before you upgrade](#before-you-upgrade) and", "Check", 1)
+    technisch = ALT_TEXT.replace("7.0.0", "7.1.0")
+    assert _befunde(ohne_tabelle, "7.1.0", technical=technisch) == []
+    ohne_beides = re.sub(r"> \[!IMPORTANT\]\n> [^\n]+\n\n", "", ohne_tabelle, count=1)
+    assert _befunde(ohne_beides, "7.1.0", technical=technisch) == []
+    assert any("no box" in b for b in _befunde(ohne_beides, "7.1.0", technical=technisch, breaking=True))
+
+
+@pytest.mark.parametrize("version", ["8.0.0", "8.0.0rc1", "8.0.0.post1"])
+def test_a_major_release_in_any_spelling_is_a_break(version):
+    t = re.sub(r"> \[!IMPORTANT\]\n> [^\n]+\n\n", "", _neu(), count=1)
+    assert any("no box" in b for b in M.hausform_befunde(t, version, README, None))
+
+
+def test_a_readme_without_a_centred_head_is_named():
+    assert "the README carries no centred image and tagline to compare the head with" in _befunde(_neu(), readme="# r\n")
+
+
+def test_the_check_runs_through_main(monkeypatch, capsys, tmp_path):
+    """The way a caller uses it, through main() and the switches the workflow passes, for each page on its own."""
+    technisch = tmp_path / "technical.md"
+    technisch.write_bytes(ALT.read_bytes())
+    for pfad, rc_soll in ((NEU, 0), (ALT, 1)):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(pfad.read_bytes().decode("utf-8")))
+        rc = M.main(["--stdin", "--label", pfad.name, "--house-form", "--version", "7.0.0",
+                     "--readme", str(REPO / "README.md"), "--technical-text", str(technisch)])
+        ausgabe = capsys.readouterr().out
+        assert rc == rc_soll, ausgabe
+        if rc_soll:
+            assert "house form: the page does not open with the head of the README" in ausgabe
+        else:
+            assert "house form 0 finding(s)" in ausgabe
+
+
+def test_a_technical_text_that_cannot_be_read_is_a_finding(capsys, tmp_path):
+    rc = M.main(["--text-file", str(NEU), "--house-form", "--version", "7.0.0", "--readme", str(REPO / "README.md"),
+                 "--technical-text", str(tmp_path / "missing.md")])
+    assert rc == 1
+    assert "cannot be read" in capsys.readouterr().out
+
+
+def test_without_the_flag_the_tag_text_is_not_held_to_the_page_form(monkeypatch, capsys):
+    """The same tool checks the tag text, which is no page. Without --house-form it reads the words alone, as before."""
+    monkeypatch.setattr(sys, "stdin", io.StringIO(ALT_TEXT))
+    assert M.main(["--stdin", "--label", "old page, words only"]) == 0
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("argumente", [
+    ["--version", "7.0.0"], ["--readme", "README.md"], ["--technical-text", "x.md"], ["--breaking"],
+    ["--house-form"], ["--house-form", "--version", "7.0.0"], ["--house-form", "--readme", "README.md"],
+])
+def test_the_switches_go_together(argumente):
+    with pytest.raises(SystemExit) as fehler:
+        M.main(["--text-file", str(NEU), *argumente])
+    assert fehler.value.code == 2
+
+
+def test_the_release_workflow_runs_the_check_before_the_draft():
+    """The check is wired where the notes are rendered, on the file the draft publishes, before the draft step, and its
+    step can neither be skipped nor fail softly."""
+    wf = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    aufruf = re.search(r"python scripts/release_text_hygiene\.py --text-file /tmp/release_notes\.md \\\n"
+                       r"\s+--label \"release-notes \$GITHUB_REF_NAME\" --house-form \\\n"
+                       r"\s+--version \"\$\{GITHUB_REF_NAME#v\}\" --readme README\.md\n", wf)
+    assert aufruf, "release.yml does not hold the rendered notes to the house form"
+    rendern = wf.index("python scripts/render_release.py --version")
+    entwurf = wf.index("- name: Create the GitHub Release as a DRAFT")
+    assert rendern < aufruf.start() < entwurf
+    schritt_anfang = wf.rindex("\n      - name: ", 0, aufruf.start())
+    schritt_ende = wf.index("\n      - name: ", aufruf.start())
+    schritt = wf[schritt_anfang:schritt_ende]
+    assert not re.search(r"^\s+(?:continue-on-error|if):", schritt, re.M), "the step can be skipped or fail softly"
+    entwurf_schritt = wf[entwurf:wf.index("\n      - name: ", entwurf + 1)]
+    assert re.search(r"^\s+body_path: /tmp/release_notes\.md\s*$", entwurf_schritt, re.M), \
+        "the draft does not publish the file the check read"

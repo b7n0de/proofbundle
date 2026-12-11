@@ -240,8 +240,13 @@ jobs:
             --aus /tmp/release_notes.md
           # LEER IST KEIN BESTEHEN — das Werkzeug bricht bei leerem Text selbst ab, und `-eo pipefail`
           # (defaults-Block oben) laesst einen fehlgeschlagenen Aufruf nicht durchrutschen.
+          # THE PAGE IN THE FORM OF THE README (2026-12-11). The page of 7.0.0 went out in the old form although the
+          # owner had asked three times for the form of the README; every check here read its words and none its form.
+          # `--house-form` holds the rendered notes to that form (head of the README, sections, the limits 3500 and 400),
+          # so a page in another form stops the release here, before the draft. Cases: tests/test_release_page_house_form.py.
           python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
-            --label "release-notes $GITHUB_REF_NAME"
+            --label "release-notes $GITHUB_REF_NAME" --house-form \
+            --version "${GITHUB_REF_NAME#v}" --readme README.md
           # DER DIGEST WIRD FESTGEHALTEN — und weiter unten GEGENGEPRUEFT. Die erste Fassung
           # schrieb ihn nur und nannte das einen Nachweis; eine Gegenlesung hat das zu Recht als
           # beruhigende Zeile ohne Pruefung bezeichnet. Ein Digest, den niemand vergleicht, belegt
