@@ -62,9 +62,9 @@ def test_the_new_page_holds_the_house_form():
 
 def test_the_old_page_of_7_0_0_is_refused():
     befunde = _befunde(ALT_TEXT)
-    assert 'the page does not open with the head of the README (<div align="center"> ... </div>)' in befunde
-    assert "the page has no section '## Technical details'" in befunde
-    assert any(b.startswith("a paragraph, list item or table cell of the head has 1664 characters") for b in befunde)
+    assert "the page has no line '## Technical details'" in befunde
+    assert any(b.startswith("line 1 of the head is not the opening of the centred block") for b in befunde), befunde
+    assert any(b.startswith("the head has 72542 characters") for b in befunde), befunde
 
 
 # THE THREE CONTRACTS OF THE FULL FILE (external review of 2026-12-11, finding 01).
@@ -116,35 +116,35 @@ _ZELLE = "`prereg_document`, the preregistration's exact bytes"
 
 #: Each refusal provoked alone on the green page: (name, edit, the finding it must give).
 FAELLE = [
-    ("no centred head", _ersetze('<div align="center">\n', "<div>\n"), "the page does not open with the head of the README"),
-    ("no image", lambda t: re.sub(r'<img [^>]*>\n', "", t, count=1), "the head carries no image of the repository"),
+    ("no centred head", _ersetze('<div align="center">\n', "<div>\n"), "line 1 of the head is not the opening of the centred block"),
+    ("no image", lambda t: re.sub(r'<img [^>]*>\n', "", t, count=1), "is not the image of the repository"),
     ("image on main", _ersetze("proofbundle/v7.0.0/assets/", "proofbundle/main/assets/"),
      "the image of the head points at main, not at the tag v7.0.0"),
     ("another image", _ersetze("proofbundle-hase-pluesch-kopf-512.png", "other.png"),
      "the image of the head is not the image of the README"),
-    ("title without version", _ersetze("<h1>proofbundle 7.0.0</h1>", "<h1>proofbundle</h1>"), "the head carries no title"),
+    ("title without version", _ersetze("<h1>proofbundle 7.0.0</h1>", "<h1>proofbundle</h1>"), "is not the title <h1>proofbundle <version></h1>"),
     ("title of another release", _ersetze("<h1>proofbundle 7.0.0</h1>", "<h1>proofbundle 6.6.1</h1>"),
      "the title names 6.6.1, the release is 7.0.0"),
-    ("no PyPI badge", lambda t: re.sub(r"\[!\[PyPI 7\.0\.0\][^ ]* ", "", t, count=1), "the head carries no PyPI badge"),
+    ("no PyPI badge", lambda t: re.sub(r"\[!\[PyPI 7\.0\.0\][^ ]* ", "", t, count=1), "is not the line of the badges PyPI and DOI"),
     ("badge shows and links differ", _ersetze("badge/PyPI-7.0.0-", "badge/PyPI-6.6.1-"),
-     "the PyPI badge shows 6.6.1 and links 7.0.0"),
+     "the PyPI badge names 7.0.0, shows 6.6.1 and links 7.0.0"),
     ("badge of another release", lambda t: t.replace("badge/PyPI-7.0.0-", "badge/PyPI-6.6.1-", 1)
-     .replace("pypi.org/project/proofbundle/7.0.0/", "pypi.org/project/proofbundle/6.6.1/", 1),
+     .replace("pypi.org/project/proofbundle/7.0.0/", "pypi.org/project/proofbundle/6.6.1/", 1).replace("[![PyPI 7.0.0]", "[![PyPI 6.6.1]", 1),
      "the PyPI badge names 6.6.1, the release is 7.0.0"),
-    ("no DOI badge", lambda t: re.sub(r" \[!\[DOI\][^\n]*", "", t, count=1), "the head carries no DOI badge"),
+    ("no DOI badge", lambda t: re.sub(r" \[!\[DOI\][^\n]*", "", t, count=1), "is not the line of the badges PyPI and DOI"),
     ("DOI badge and link differ", _ersetze("doi.org/10.5281/zenodo.25092755", "doi.org/10.5281/zenodo.1"),
      "the DOI badge shows zenodo.25092755 and links zenodo.1"),
     ("no tagline", _ersetze("**Portable evidence for AI work, verifiable offline. Integrity, not truth**\n", ""),
-     "the head carries no tagline"),
+     "is not the tagline"),
     ("another tagline", _ersetze("Integrity, not truth**\n", "Integrity first**\n"),
      "the tagline of the head is not the tagline of the README"),
     ("no intro", _ersetze("7.0.0 is a major release following 6.6.1, with more checks you can rely on. Two caller flags "
                           "are refused, and a signed SVR property is checked by the package.\n\n", ""),
-     "the head has no intro paragraph after the centred block"),
+     "is not the intro, one line of text"),
     ("intro of three sentences", _ersetze("checked by the package.\n", "checked by the package. One more.\n"),
      "the intro has 3 sentences, at most 2"),
     ("a second intro paragraph", _ersetze("checked by the package.\n", "checked by the package.\n\nOne. Two.\n"),
-     "the intro has 4 sentences, at most 2"),
+     "is not the section ## Install"),
     ("no box", _ersetze("> [!IMPORTANT]\n", "> [!NOTE]\n"),
      "the release breaks existing use, and the head has no box > [!IMPORTANT]"),
     ("no section Before you upgrade", _ersetze("## Before you upgrade\n", "## Before upgrading\n"),
@@ -152,33 +152,33 @@ FAELLE = [
     ("Before you upgrade after Install",
      lambda t: re.sub(r"(## Before you upgrade\n\n(?:\|[^\n]*\n)+\n[^\n]+\n\n)(## Install\n\n```sh\n[^\n]+\n```\n\n[^\n]+\n\n)",
                       r"\2\1", t, count=1),
-     "the section '## Before you upgrade' stands after Install; it belongs before Install"),
+     "the release breaks existing use, and the head has no section '## Before you upgrade'"),
     ("box after Install", lambda t: re.sub(r"(> \[!IMPORTANT\]\n> [^\n]+\n\n)((?:.|\n)*?## Install\n\n```sh\n[^\n]+\n```\n\n)",
                                            r"\2\1", t, count=1),
-     "the box > [!IMPORTANT] stands after Install; it belongs before Install"),
+     "the release breaks existing use, and the head has no box > [!IMPORTANT]"),
     ("a table with two columns", _ersetze("| If your code | In 7.0.0 | Use instead |\n|---|---|---|",
                                           "| If your code | In 7.0.0 |\n|---|---|"),
-     "the section 'Before you upgrade' carries no table of three columns"),
-    ("an empty cell", _ersetze(_ZELLE, " "), "a row of the table 'Before you upgrade' has an empty or a missing cell"),
-    ("no Install", _ersetze("## Install\n", "## Installation\n"), "the page has no section '## Install'"),
+     "is not the header | If your code | In 7.0.0 | Use instead |"),
+    ("an empty cell", _ersetze(_ZELLE, " "), "is not a row of three cells that are not empty"),
+    ("no Install", _ersetze("## Install\n", "## Installation\n"), "is not the section ## Install"),
     ("Install twice", _ersetze("## What is new\n", "## Install\n\n## What is new\n"),
-     "the page has the section '## Install' more than once"),
+     "is not the section ## What is new"),
     ("a heading in a code block is no section", _ersetze("## Install\n", "```\n## Install\n```\n"),
-     "the page has no section '## Install'"),
+     "is not the section ## Install"),
     ("no pip command", _ersetze("```sh\npython -m pip install --upgrade proofbundle==7.0.0\n```\n", "Use pip.\n"),
-     "the section Install carries no fenced pip command"),
+     "is not the opening of the fence ```sh"),
     ("pip of another release", _ersetze("proofbundle==7.0.0\n```", "proofbundle==6.6.1\n```"),
-     "the pip command installs 6.6.1, the release is 7.0.0"),
+     "is not the house command python -m pip install --upgrade proofbundle==7.0.0"),
     ("sections out of order",
      lambda t: t.replace("## Check it yourself\n", "## TMP\n", 1).replace("## What is new\n", "## Check it yourself\n", 1)
      .replace("## TMP\n", "## What is new\n", 1),
-     "the sections are not in the order"),
+     "is not the section ## What is new"),
     ("no highlights list", _ersetze("### Highlights in short\n", "### Highlights\n"),
-     "the section What is new has no '### Highlights in short'"),
+     "is not the heading ### Highlights in short"),
     ("six highlights", _ersetze(_HL, _HL + _HL), "Highlights in short lists 6 items, one to five"),
-    ("a sixth highlight after a blank line", _ersetze(_HL, _HL + "\n" + _HL), "Highlights in short lists 6 items, one to five"),
+    ("a sixth highlight after a blank line", _ersetze(_HL, _HL + "\n" + _HL), "is not the section ## Check it yourself"),
     ("a highlight without a bold keyword", _ersetze("- **Renewal.** Older", "- Renewal. Older"),
-     "highlight 3 does not open with a bold keyword"),
+     "is not a highlight - **<keyword>** <one sentence>"),
     ("a highlight of two sentences", _ersetze("now agree in more cases.\n", "now agree in more cases. And more.\n"),
      "highlight 5 has 2 sentences after its keyword, one"),
     ("no limit of a signature", _ersetze(" It does not make a reported result true.\n\n[CHANGELOG]", "\n\n[CHANGELOG]"),
@@ -189,12 +189,12 @@ FAELLE = [
      "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
     ("a link of the head on a commit",
      _ersetze("blob/v7.0.0/RELEASE.md", "blob/faf7ca69acca4937f4cfa6326322fcc31b5c9fef/RELEASE.md"),
-     "a link of the head points at faf7ca69acca4937f4cfa6326322fcc31b5c9fef, not at the tag v7.0.0"),
+     "a link of the head into the repository does not carry the tag v7.0.0: https://github.com/b7n0de/proofbundle/blob/faf7"),
     ("a link of the head on tree/main", _ersetze("[proofbundle.dev](https://proofbundle.dev)\n\n## Technical",
                                                  "[proofbundle.dev](https://proofbundle.dev) [src](https://github.com/b7n0de/proofbundle/tree/main)\n\n## Technical"),
-     "a link of the head points at main, not at the tag v7.0.0"),
+     "a link of the head into the repository does not carry the tag v7.0.0: https://github.com/b7n0de/proofbundle/tree/main"),
     ("an HTML comment in the head", _ersetze("## Install\n", "<!-- hidden -->\n## Install\n"),
-     "the head holds an HTML comment"),
+     "is not the section ## Install"),
     ("technical details not collapsed",
      _ersetze("## Technical details\n\n<details>\n<summary>", "## Technical details\n\n<div>\n<summary>"),
      "Technical details is not the heading"),
@@ -205,6 +205,26 @@ FAELLE = [
     ("a cell of 401 characters", _ersetze(_ZELLE, "y" * 401),
      "a paragraph, list item or table cell of the head has 401 characters, at most 400"),
     ("a carriage return", _ersetze("## Install\n", "## Install\r\n"), "the page holds a carriage return"),
+    ("a raw link of the head on main", _ersetze("[proofbundle.dev](https://proofbundle.dev)\n\n## Technical",
+                                                "[proofbundle.dev](https://proofbundle.dev) [r](https://raw.githubusercontent.com/b7n0de/proofbundle/main/README.md)\n\n## Technical"),
+     "does not carry the tag v7.0.0: https://raw.githubusercontent.com/b7n0de/proofbundle/main/README.md"),
+    ("a highlight continued on a second line", _ersetze(_HL, _HL[:-1] + "\n  And one more sentence.\n"),
+     "is not a blank line: '  And one more sentence.'"),
+    ("a separator of one column", _ersetze("|---|---|---|", "|---|"), "is not the separator of a table of three columns"),
+    ("a limit of a signature with another subject", _ersetze("A valid signature binds the signed content to the signing key. "
+                                                             "It does not make a reported result true.",
+                                                             "A signature is a mark. A banana does not make a reported result true."),
+     "does not state the limit of a signature"),
+    ("a pip command with a prompt", _ersetze("python -m pip install --upgrade proofbundle==7.0.0",
+                                             "$ python -m pip install --upgrade proofbundle==7.0.0"),
+     "is not the house command"),
+    ("a table without rows", lambda t: re.sub(r"(\|---\|---\|---\|\n)(?:\|[^\n]*\n)+", r"\1", t, count=1),
+     "is not a row of the table"),
+    ("more after Check it yourself", _ersetze("[proofbundle.dev](https://proofbundle.dev)\n\n## Technical",
+                                              "[proofbundle.dev](https://proofbundle.dev)\n\n## More\n\nText.\n\n## Technical"),
+     "is not the end of the head before ## Technical details"),
+    ("a box with two lines", _ersetze("> [!IMPORTANT]\n> ", "> [!IMPORTANT]\n> One more line.\n> "),
+     "is not a blank line"),
 ]
 
 
@@ -226,8 +246,6 @@ GUELTIG = [
      _ersetze("A valid signature binds the signed content to the signing key. It does not make a reported result true.",
               "A valid signature does not make a reported result true.")),
     ("highlights with * bullets", lambda t: t.replace("\n- **", "\n* **", 5)),
-    ("a fenced pip command with a prompt", _ersetze("python -m pip install --upgrade proofbundle==7.0.0",
-                                                    "$ python -m pip install --upgrade proofbundle==7.0.0")),
 ]
 
 
@@ -271,8 +289,8 @@ def test_a_minor_release_without_a_break_needs_neither_box_nor_table():
     assert any("no box" in b for b in _befunde(ohne_beides, "7.1.0", technical=technisch, breaking=True))
 
 
-@pytest.mark.parametrize("version", ["8.0.0", "8.0.0rc1", "8.0.0.post1"])
-def test_a_major_release_in_any_spelling_is_a_break(version):
+@pytest.mark.parametrize("version", ["8.0.0", "8.0.0rc1", "8.0.0.post1", "8.0.0.dev2", "8.0.0-rc.1", "8.0.0+build.5"])
+def test_a_major_release_in_the_semver_and_pep440_spellings_named_here_is_a_break(version):
     t = re.sub(r"> \[!IMPORTANT\]\n> [^\n]+\n\n", "", _neu(), count=1)
     assert any("no box" in b for b in M.hausform_befunde(t, version, README, None))
 
@@ -292,7 +310,7 @@ def test_the_check_runs_through_main(monkeypatch, capsys, tmp_path):
         ausgabe = capsys.readouterr().out
         assert rc == rc_soll, ausgabe
         if rc_soll:
-            assert "house form: the page does not open with the head of the README" in ausgabe
+            assert "house form: line 1 of the head is not the opening of the centred block" in ausgabe
         else:
             assert "house form 0 finding(s)" in ausgabe
 
@@ -314,6 +332,7 @@ def test_without_the_flag_the_tag_text_is_not_held_to_the_page_form(monkeypatch,
 @pytest.mark.parametrize("argumente", [
     ["--version", "7.0.0"], ["--readme", "README.md"], ["--technical-text", "x.md"], ["--breaking"],
     ["--house-form"], ["--house-form", "--version", "7.0.0"], ["--house-form", "--readme", "README.md"],
+    ["--house-form", "--version", "7.0.0", "--readme", "README.md"],
 ])
 def test_the_switches_go_together(argumente):
     with pytest.raises(SystemExit) as fehler:
@@ -327,9 +346,10 @@ def test_the_release_workflow_runs_the_check_before_the_draft():
     wf = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     aufruf = re.search(r"python scripts/release_text_hygiene\.py --text-file /tmp/release_notes\.md \\\n"
                        r"\s+--label \"release-notes \$GITHUB_REF_NAME\" --house-form \\\n"
-                       r"\s+--version \"\$\{GITHUB_REF_NAME#v\}\" --readme README\.md\n", wf)
+                       r"\s+--version \"\$\{GITHUB_REF_NAME#v\}\" --readme README\.md \\\n"
+                       r"\s+--technical-text /tmp/release_notes_technical\.md\n", wf)
     assert aufruf, "release.yml does not hold the rendered notes to the house form"
-    rendern = wf.index("python scripts/render_release.py --version")
+    rendern = wf.index("--aus /tmp/release_notes_technical.md")
     entwurf = wf.index("- name: Create the GitHub Release as a DRAFT")
     assert rendern < aufruf.start() < entwurf
     schritt_anfang = wf.rindex("\n      - name: ", 0, aufruf.start())

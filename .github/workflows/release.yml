@@ -244,9 +244,14 @@ jobs:
           # owner had asked three times for the form of the README; every check here read its words and none its form.
           # `--house-form` holds the rendered notes to that form (head of the README, sections, the limits 3500 and 400),
           # so a page in another form stops the release here, before the draft. Cases: tests/test_release_page_house_form.py.
+          # The technical text is rendered on its own and the collapsed block of the page must hold it byte for byte; until
+          # render_release.py writes the head of the house form, the page is the technical text alone and this step stops.
+          python scripts/render_release.py --version "${GITHUB_REF_NAME#v}" \
+            --aus /tmp/release_notes_technical.md
           python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
             --label "release-notes $GITHUB_REF_NAME" --house-form \
-            --version "${GITHUB_REF_NAME#v}" --readme README.md
+            --version "${GITHUB_REF_NAME#v}" --readme README.md \
+            --technical-text /tmp/release_notes_technical.md
           # DER DIGEST WIRD FESTGEHALTEN — und weiter unten GEGENGEPRUEFT. Die erste Fassung
           # schrieb ihn nur und nannte das einen Nachweis; eine Gegenlesung hat das zu Recht als
           # beruhigende Zeile ohne Pruefung bezeichnet. Ein Digest, den niemand vergleicht, belegt
