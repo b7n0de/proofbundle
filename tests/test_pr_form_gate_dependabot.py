@@ -1,4 +1,4 @@
-"""The form check lets the pull requests of Dependabot through, and only those.
+"""The form check lets the pull requests of Dependabot through without any of its three rules, and only those.
 
 Owner order of 2026-10-17 (the landing band, point 5): Dependabot opens pull requests itself and writes neither a
 milestone nor the house footer, so `pr-form` was red on #349, #350 and #351 for 72 hours. `pr-form` lets a pull request
@@ -7,10 +7,12 @@ of `dependabot[bot]` through; every other check of the repository stays.
 WHO COUNTS AS DEPENDABOT. The author in the payload's `pull_request.user` with the login `dependabot[bot]` and the type
 `Bot`, both. A login with `[bot]` belongs to a GitHub App and cannot be taken by a person; the type is held as well, so a
 payload that names the login with another type is judged as every other pull request. Another app, a person named
-dependabot and a payload without a readable author are judged by the three rules.
+dependabot and a payload without a readable author are judged as every other pull request; the cases here carry no fork
+head, so all three rules apply to them.
 
 EVERY CASE CAN FAIL. The cases of the exemption are red against the gate without it (the counter probe below takes it
-away and runs them again), and the cases outside it are red against a gate that lets every bot through.
+away and runs them again), and the case of another app turns green against a gate that lets every bot through (the
+second counter probe).
 """
 import importlib.util
 import json
