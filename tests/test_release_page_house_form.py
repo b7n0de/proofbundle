@@ -239,7 +239,9 @@ FAELLE = [
     ("a tag in the fragment of a link", _ersetze("[proofbundle.dev](https://proofbundle.dev)\n\n## Technical",
                                                  "[proofbundle.dev](https://proofbundle.dev) [r](https://github.com/b7n0de/proofbundle/tree/main#v7.0.0)\n\n## Technical"),
      "does not carry the tag v7.0.0: https://github.com/b7n0de/proofbundle/tree/main#v7.0.0"),
-    ("a row without its closing bar", lambda t: re.sub(r"(\|---\|---\|---\|\n\|[^\n]*?) \|\n", r"\1\n", t, count=1),
+    # An escaped backslash before a bar leaves the bar a separator: four cells (Codex riegel_r4).
+    ("a row with an escaped backslash before a bar",
+     lambda t: re.sub(r"(\|---\|---\|---\|\n)\|[^\n]*\n", lambda m: m.group(1) + "| a \\\\| b | c | d |\n", t, count=1),
      "is not a row of three cells that are not empty"),
     # Three cells to a split on every bar, two as Markdown shows them: the row must be refused (the old reading passed it).
     ("a row whose escaped bar leaves two cells",
@@ -266,6 +268,9 @@ GUELTIG = [
      _ersetze("A valid signature binds the signed content to the signing key. It does not make a reported result true.",
               "A valid signature does not make a reported result true.")),
     ("highlights with * bullets", lambda t: t.replace("\n- **", "\n* **", 5)),
+    # Markdown reads a row without its closing bar as the same three cells (Codex riegel_r4: the first form refused it).
+    ("a row without its closing bar", lambda t: re.sub(r"(\|---\|---\|---\|\n\|[^\n]*?) \|\n", r"\1\n", t, count=1)),
+    ("an escaped bar inside a cell", lambda t: t.replace(_ZELLE, "a \\| b", 1)),
 ]
 
 
@@ -340,6 +345,13 @@ def test_a_break_the_changelog_records_needs_the_box_and_the_table():
     for ohne in ("# Changelog\n\n## [7.1.0]\n\n- **Additive, non-breaking.** y\n",
                  "# Changelog\n\n## [7.1.0]\n\n- A fix that is not breaking anything.\n",
                  "# Changelog\n\n## [7.1.0]\n\n- **A fix.** Not **bold** and breaking in prose.\n"):
+        assert _befunde(t, "7.1.0", technical=technisch, changelog=ohne) == [], ohne
+    for mit in ("# Changelog\n\n## [7.1.0]\n\n- __Breaking for a caller of x.__ y\n",
+                "# Changelog\n\n## [7.1.0]\n\n- __BREAKING:__ a caller of x has to pass y.\n"):
+        assert any("no box" in b for b in _befunde(t, "7.1.0", technical=technisch, changelog=mit)), mit
+    for ohne in ("# Changelog\n\n## [7.1.0]\n\n- A fix. `**Breaking for callers.**` is quoted code.\n",
+                 "# Changelog\n\n## [7.1.0]\n\n```\n**Breaking for callers.**\n```\n",
+                 "# Changelog\n\n## [7.1.0]\n\n- A fix.\n\n## Other\n\n- **Breaking for callers.** of another thing\n"):
         assert _befunde(t, "7.1.0", technical=technisch, changelog=ohne) == [], ohne
     assert "the CHANGELOG has no section ## [7.1.0] to read a break from" in \
         _befunde(t, "7.1.0", technical=technisch, changelog="# Changelog\n\n## [7.0.0]\n")

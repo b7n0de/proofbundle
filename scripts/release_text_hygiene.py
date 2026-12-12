@@ -96,11 +96,13 @@ def betreffs_seit(tag: str) -> str:
 #:     word it, the whole line and nothing else, and one links the repository at the tag.
 #: A line of text is one line: it does not start a block and it is not continued on the next line. Every URL of the head
 #: that names b7n0de/proofbundle, in any form and any case, carries the tag v<version> as a segment of its PATH (a query or
-#: fragment does not count). A table cell is read as Markdown reads it: an escaped `\|` stays inside its cell.
+#: fragment does not count). A table cell is read as Markdown reads it: an escaped `\|` stays inside its cell, `\\|` is an
+#: escaped backslash before a separator, and the closing bar of a row may be left out.
 #: A break is a major release or a break the CHANGELOG records. A major release is read from the release segment, not from a
 #: list of spellings: its numbers before any pre-, post-, dev-, local or build part, the first at least 1 and every other 0
 #: (`8`, `8.0.0`, `08.0.00`, `1!8.0.0rc1+local`, `8.0.0-rc.1`; not `8.0.0.1`). The CHANGELOG records a break with a bold
-#: label that holds the word breaking in the section of the version (`**Breaking for a caller ...**`, `**BREAKING ...`). After the head: the heading `## Technical details`, one <details> with one <summary>,
+#: label (`**` or `__`, outside code) that holds the word breaking in the section of the version, which ends at the next
+#: heading of the first or second level (`**Breaking for a caller ...**`, `__BREAKING ...__`). After the head: the heading `## Technical details`, one <details> with one <summary>,
 #: the technical text, `</details>` and the disclosure as the last line; with `technical` that text byte for byte.
 #: Limits: the head (everything before the line `## Technical details`) has at most 3500 Unicode code points, markup and
 #: URLs counted; no line of text, list item or table cell there has more than 400.
@@ -126,7 +128,8 @@ _KEIN_TEXT = ("#", ">", "|", "-", "*", "+", "<", "```", "~~~", " ", "\t")
 _HUELLE = re.compile(r"## Technical details[ \t]*\n\n<details>\n<summary>[^\n<]+</summary>\n\n(.*)\n</details>\n\n"
                      + re.escape(OFFENLEGUNG) + r"[ \t]*\n?\Z", re.S)
 _RELEASESEGMENT = re.compile(r"(?:\d+!)?(\d+(?:\.\d+)*)(?![.]?\d)")
-_FETT = re.compile(r"\*\*(.+?)\*\*", re.S)
+_FETT = re.compile(r"(\*\*|__)(.+?)\1", re.S)
+_CODE = re.compile(r"^(```|~~~)[^\n]*\n.*?^\1[ \t]*$|`[^`\n]*`", re.S | re.M)
 _BRUCH = re.compile(r"(?<!non-)(?<!non )\bbreaking\b", re.I)
 
 
@@ -141,10 +144,12 @@ def ist_major(version: str) -> bool:
 
 def bruch_im_changelog(changelog: str, version: str) -> "bool | None":
     """Whether the section of `version` in the CHANGELOG records a break; None when it has no such section."""
-    m = re.search(r"^## \[" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
+    # The section ends at the next heading of the same or a higher level (Codex riegel_r4); code is no bold.
+    m = re.search(r"^## \[" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^#{1,2}[ \t]|\Z)", changelog, re.M | re.S)
     if m is None:
         return None
-    return any("\n\n" not in f.group(1) and _BRUCH.search(f.group(1)) for f in _FETT.finditer(m.group(1)))
+    ohne_code = _CODE.sub(" ", m.group(1))
+    return any("\n\n" not in f.group(2) and _BRUCH.search(f.group(2)) for f in _FETT.finditer(ohne_code))
 
 
 def _am_tag(url: str, version: str) -> bool:
@@ -187,10 +192,28 @@ def _ist_text(zeile: str) -> bool:
 
 
 def _zellen(zeile: str) -> "list[str] | None":
+    """The cells of a table row as Markdown reads them (Codex riegel_r3 and r4): a bar is a separator unless a backslash
+    escapes it, and a backslash escapes the next character, so `\\|` is an escaped backslash before a separator. The
+    closing bar may be left out. A row starts with its bar; anything else is no row of the table."""
     z = zeile.strip()
-    if not (z.startswith("|") and z.endswith("|")):
+    if not z.startswith("|"):
         return None
-    return [c.strip() for c in re.split(r"(?<!\\)\|", z[1:-1])]
+    zellen, jetzt, i = [], "", 1
+    while i < len(z):
+        c = z[i]
+        if c == "\\" and i + 1 < len(z):
+            jetzt += z[i:i + 2]
+            i += 2
+            continue
+        if c == "|":
+            zellen.append(jetzt.strip())
+            jetzt = ""
+        else:
+            jetzt += c
+        i += 1
+    if jetzt.strip():
+        zellen.append(jetzt.strip())
+    return zellen
 
 
 class _Leser:
