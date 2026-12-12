@@ -153,18 +153,20 @@ def test_der_sweep_flutet_nicht():
         f"of this case would be vacuously true")
     dateien = set()
     # THE DECLARED PLACES OF THE SOURCE VERSION ARE NO FLOOD (2026-12-12): its notes and its page in the house form carry
-    # their own version by construction and are kept current by Check 4; counting them measured the declaration, not the
-    # sweep.
-    erklaert = {rel for rel, _m, _b in g._versionsgebundene_stellen(REPO, g._source_version(REPO)[0])}
+    # their own version by construction and are kept current by Check 4. Only the DECLARED matches leave the count; any
+    # other match in the same file still counts (Codex riegel_r3, P2: the first form skipped the whole file).
+    erklaert: dict = {}
+    for rel_e, muster_e, _b in g._versionsgebundene_stellen(REPO, g._source_version(REPO)[0]):
+        erklaert.setdefault(rel_e, []).append(muster_e)
     for rel in rc.stdout.splitlines():
-        if rel in erklaert:
-            continue
         if rel.startswith(g._SWEEP_EXCLUDE_PREFIXES) or rel == str(TOR.relative_to(REPO)):
             continue
         try:
             t = (REPO / rel).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        for muster_e in erklaert.get(rel, []):
+            t = muster_e.sub("", t)
         if any(m.search(t) for _, m in neue):
             dateien.add(rel)
     assert len(dateien) <= 3, f"the sweep matches {len(dateien)} files: {sorted(dateien)}"

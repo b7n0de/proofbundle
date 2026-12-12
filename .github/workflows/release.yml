@@ -251,7 +251,7 @@ jobs:
           python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
             --label "release-notes $GITHUB_REF_NAME" --house-form \
             --version "${GITHUB_REF_NAME#v}" --readme README.md \
-            --technical-text /tmp/release_notes_technical.md
+            --technical-text /tmp/release_notes_technical.md --changelog CHANGELOG.md
           # DER DIGEST WIRD FESTGEHALTEN — und weiter unten GEGENGEPRUEFT. Die erste Fassung
           # schrieb ihn nur und nannte das einen Nachweis; eine Gegenlesung hat das zu Recht als
           # beruhigende Zeile ohne Pruefung bezeichnet. Ein Digest, den niemand vergleicht, belegt

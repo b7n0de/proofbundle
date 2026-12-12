@@ -40,6 +40,7 @@ def _modul():
 
 M = _modul()
 README = (REPO / "README.md").read_text(encoding="utf-8")
+CHANGELOG = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
 ALT_TEXT = ALT.read_bytes().decode("utf-8")
 
 
@@ -48,8 +49,8 @@ def _neu() -> str:
 
 
 def _befunde(text: str, version: str = "7.0.0", readme: "str | None" = README, technical: "str | None" = ALT_TEXT,
-             breaking: bool = False) -> "list[str]":
-    return M.hausform_befunde(text, version, readme, technical, breaking)
+             breaking: bool = False, changelog: "str | None" = None) -> "list[str]":
+    return M.hausform_befunde(text, version, readme, technical, breaking, changelog)
 
 
 def test_the_new_page_is_the_text_its_review_released():
@@ -58,6 +59,7 @@ def test_the_new_page_is_the_text_its_review_released():
 
 def test_the_new_page_holds_the_house_form():
     assert _befunde(_neu()) == []
+    assert _befunde(_neu(), changelog=CHANGELOG) == []
 
 
 def test_the_old_page_of_7_0_0_is_refused():
@@ -225,6 +227,24 @@ FAELLE = [
      "is not the end of the head before ## Technical details"),
     ("a box with two lines", _ersetze("> [!IMPORTANT]\n> ", "> [!IMPORTANT]\n> One more line.\n> "),
      "is not a blank line"),
+    # Codex reading riegel_r3 (2026-12-12): the limit inside a statement that disputes it, a tag in the query or the
+    # fragment of a link, and an escaped bar that Markdown keeps inside a cell.
+    ("a limit of a signature inside a statement that disputes it",
+     _ersetze("A valid signature binds the signed content to the signing key. It does not make a reported result true.",
+              "A common misconception is: A valid signature does not make a reported result true. This is false."),
+     "does not state the limit of a signature"),
+    ("a tag in the query of a link", _ersetze("[proofbundle.dev](https://proofbundle.dev)\n\n## Technical",
+                                              "[proofbundle.dev](https://proofbundle.dev) [r](https://raw.githubusercontent.com/b7n0de/proofbundle/main/a?x=/v7.0.0/)\n\n## Technical"),
+     "does not carry the tag v7.0.0: https://raw.githubusercontent.com/b7n0de/proofbundle/main/a?x=/v7.0.0/"),
+    ("a tag in the fragment of a link", _ersetze("[proofbundle.dev](https://proofbundle.dev)\n\n## Technical",
+                                                 "[proofbundle.dev](https://proofbundle.dev) [r](https://github.com/b7n0de/proofbundle/tree/main#v7.0.0)\n\n## Technical"),
+     "does not carry the tag v7.0.0: https://github.com/b7n0de/proofbundle/tree/main#v7.0.0"),
+    ("a row without its closing bar", lambda t: re.sub(r"(\|---\|---\|---\|\n\|[^\n]*?) \|\n", r"\1\n", t, count=1),
+     "is not a row of three cells that are not empty"),
+    # Three cells to a split on every bar, two as Markdown shows them: the row must be refused (the old reading passed it).
+    ("a row whose escaped bar leaves two cells",
+     lambda t: re.sub(r"(\|---\|---\|---\|\n)\|[^\n]*\n", lambda m: m.group(1) + "| a \\| b | c |\n", t, count=1),
+     "is not a row of three cells that are not empty"),
 ]
 
 
@@ -289,14 +309,60 @@ def test_a_minor_release_without_a_break_needs_neither_box_nor_table():
     assert any("no box" in b for b in _befunde(ohne_beides, "7.1.0", technical=technisch, breaking=True))
 
 
-@pytest.mark.parametrize("version", ["8.0.0", "8.0.0rc1", "8.0.0.post1", "8.0.0.dev2", "8.0.0-rc.1", "8.0.0+build.5"])
-def test_a_major_release_in_the_semver_and_pep440_spellings_named_here_is_a_break(version):
+#: A major release is read from its release segment (the numbers before any other part), not from a list of spellings: the
+#: list named six and missed `8.0.0rc1+build` (Codex riegel_r3). The cases name spellings; the rule is the segment.
+@pytest.mark.parametrize("version", ["8.0.0", "8.0.0rc1", "8.0.0.post1", "8.0.0.dev2", "8.0.0-rc.1", "8.0.0+build.5",
+                                     "8.0.0rc1+build", "8.0.0rc1+local.7", "08.0.00", "1!8.0.0", "8", "8.0"])
+def test_a_major_release_by_its_release_segment_is_a_break(version):
     t = re.sub(r"> \[!IMPORTANT\]\n> [^\n]+\n\n", "", _neu(), count=1)
+    assert M.ist_major(version)
     assert any("no box" in b for b in M.hausform_befunde(t, version, README, None))
+
+
+@pytest.mark.parametrize("version", ["8.0.0.1", "8.1.0", "8.1.0rc1", "7.0.1", "0.0.0", "8.0.1-rc.1"])
+def test_a_release_with_another_release_segment_is_no_major(version):
+    assert not M.ist_major(version)
+
+
+def _kleiner_ohne_kasten() -> str:
+    t = _neu().replace("7.0.0", "7.1.0")
+    t = re.sub(r"## Before you upgrade\n\n(?:\|[^\n]*\n)+\n[^\n]+\n\n", "", t, count=1)
+    t = t.replace("Check [Before you upgrade](#before-you-upgrade) and", "Check", 1)
+    return re.sub(r"> \[!IMPORTANT\]\n> [^\n]+\n\n", "", t, count=1)
+
+
+def test_a_break_the_changelog_records_needs_the_box_and_the_table():
+    """The workflow reads the break from the CHANGELOG (Codex riegel_r3): a minor release whose section holds a bold label
+    with the word breaking needs the box; a bold non-breaking and plain prose do not make a break."""
+    t, technisch = _kleiner_ohne_kasten(), ALT_TEXT.replace("7.0.0", "7.1.0")
+    mit = "# Changelog\n\n## [7.1.0] - 2026-12-20\n\n- **Breaking for a caller of x.** y\n\n## [7.0.0]\n"
+    assert any("no box" in b for b in _befunde(t, "7.1.0", technical=technisch, changelog=mit))
+    for ohne in ("# Changelog\n\n## [7.1.0]\n\n- **Additive, non-breaking.** y\n",
+                 "# Changelog\n\n## [7.1.0]\n\n- A fix that is not breaking anything.\n",
+                 "# Changelog\n\n## [7.1.0]\n\n- **A fix.** Not **bold** and breaking in prose.\n"):
+        assert _befunde(t, "7.1.0", technical=technisch, changelog=ohne) == [], ohne
+    assert "the CHANGELOG has no section ## [7.1.0] to read a break from" in \
+        _befunde(t, "7.1.0", technical=technisch, changelog="# Changelog\n\n## [7.0.0]\n")
+
+
+def test_the_changelog_of_this_tree_records_the_break_of_7_0_0():
+    assert M.bruch_im_changelog(CHANGELOG, "7.0.0") is True
+
+
+def test_the_pypi_badge_reads_a_semver_pre_release_with_its_escaped_dash():
+    """Shields writes a dash of a version as `--`; the badge of 8.0.0-rc.1 names that version (Codex riegel_r3)."""
+    t = _neu().replace("7.0.0", "8.0.0-rc.1").replace("badge/PyPI-8.0.0-rc.1-", "badge/PyPI-8.0.0--rc.1-")
+    assert not [b for b in M.hausform_befunde(t, "8.0.0-rc.1", README, None) if "badge" in b], t[:600]
+    anders = t.replace("badge/PyPI-8.0.0--rc.1-", "badge/PyPI-8.0.0--rc.2-")
+    assert any("the PyPI badge names" in b for b in M.hausform_befunde(anders, "8.0.0-rc.1", README, None))
 
 
 def test_a_readme_without_a_centred_head_is_named():
     assert "the README carries no centred image and tagline to compare the head with" in _befunde(_neu(), readme="# r\n")
+    # an image and a tagline in a block that is not centred are no head of the README either
+    ohne_mitte = README.replace('<div align="center">', "<div>", 1)
+    assert ohne_mitte != README
+    assert "the README carries no centred image and tagline to compare the head with" in _befunde(_neu(), readme=ohne_mitte)
 
 
 def test_the_check_runs_through_main(monkeypatch, capsys, tmp_path):
@@ -306,7 +372,8 @@ def test_the_check_runs_through_main(monkeypatch, capsys, tmp_path):
     for pfad, rc_soll in ((NEU, 0), (ALT, 1)):
         monkeypatch.setattr(sys, "stdin", io.StringIO(pfad.read_bytes().decode("utf-8")))
         rc = M.main(["--stdin", "--label", pfad.name, "--house-form", "--version", "7.0.0",
-                     "--readme", str(REPO / "README.md"), "--technical-text", str(technisch)])
+                     "--readme", str(REPO / "README.md"), "--technical-text", str(technisch),
+                     "--changelog", str(REPO / "CHANGELOG.md")])
         ausgabe = capsys.readouterr().out
         assert rc == rc_soll, ausgabe
         if rc_soll:
@@ -317,7 +384,7 @@ def test_the_check_runs_through_main(monkeypatch, capsys, tmp_path):
 
 def test_a_technical_text_that_cannot_be_read_is_a_finding(capsys, tmp_path):
     rc = M.main(["--text-file", str(NEU), "--house-form", "--version", "7.0.0", "--readme", str(REPO / "README.md"),
-                 "--technical-text", str(tmp_path / "missing.md")])
+                 "--technical-text", str(tmp_path / "missing.md"), "--changelog", str(REPO / "CHANGELOG.md")])
     assert rc == 1
     assert "cannot be read" in capsys.readouterr().out
 
@@ -332,7 +399,8 @@ def test_without_the_flag_the_tag_text_is_not_held_to_the_page_form(monkeypatch,
 @pytest.mark.parametrize("argumente", [
     ["--version", "7.0.0"], ["--readme", "README.md"], ["--technical-text", "x.md"], ["--breaking"],
     ["--house-form"], ["--house-form", "--version", "7.0.0"], ["--house-form", "--readme", "README.md"],
-    ["--house-form", "--version", "7.0.0", "--readme", "README.md"],
+    ["--house-form", "--version", "7.0.0", "--readme", "README.md"], ["--changelog", "CHANGELOG.md"],
+    ["--house-form", "--version", "7.0.0", "--readme", "README.md", "--technical-text", "x.md"],
 ])
 def test_the_switches_go_together(argumente):
     with pytest.raises(SystemExit) as fehler:
@@ -347,7 +415,7 @@ def test_the_release_workflow_runs_the_check_before_the_draft():
     aufruf = re.search(r"python scripts/release_text_hygiene\.py --text-file /tmp/release_notes\.md \\\n"
                        r"\s+--label \"release-notes \$GITHUB_REF_NAME\" --house-form \\\n"
                        r"\s+--version \"\$\{GITHUB_REF_NAME#v\}\" --readme README\.md \\\n"
-                       r"\s+--technical-text /tmp/release_notes_technical\.md\n", wf)
+                       r"\s+--technical-text /tmp/release_notes_technical\.md --changelog CHANGELOG\.md\n", wf)
     assert aufruf, "release.yml does not hold the rendered notes to the house form"
     rendern = wf.index("--aus /tmp/release_notes_technical.md")
     entwurf = wf.index("- name: Create the GitHub Release as a DRAFT")
@@ -359,3 +427,14 @@ def test_the_release_workflow_runs_the_check_before_the_draft():
     entwurf_schritt = wf[entwurf:wf.index("\n      - name: ", entwurf + 1)]
     assert re.search(r"^\s+body_path: /tmp/release_notes\.md\s*$", entwurf_schritt, re.M), \
         "the draft does not publish the file the check read"
+
+
+def test_the_walk_ends_at_the_first_line_out_of_place():
+    """After the first line out of place the reader takes no further line: a blank line missing after the opening of the
+    centred block halts the walk there, so the image on main after it is not read as the image of the head (its link is
+    still a finding of the head, read on its own below the walk)."""
+    t = _neu().replace('<div align="center">\n\n', '<div align="center">\n', 1).replace(
+        "proofbundle/v7.0.0/assets/", "proofbundle/main/assets/", 1)
+    befunde = _befunde(t)
+    assert any(b.startswith("line 2 of the head is not a blank line") for b in befunde), befunde
+    assert not any("the image of the head points at" in b for b in befunde), befunde

@@ -92,12 +92,15 @@ def betreffs_seit(tag: str) -> str:
 #:     one line;
 #:   - `## What is new`, `### Highlights in short`, one to five items `- **<keyword>** <one sentence>` (or `*`), each on one line,
 #:     then at most one line;
-#:   - `## Check it yourself`, one to four lines; one of them holds the limit of a signature as the README or the release
-#:     notes word it, and one links the repository at the tag.
+#:   - `## Check it yourself`, one to four lines; one of them IS the limit of a signature as the README or the release notes
+#:     word it, the whole line and nothing else, and one links the repository at the tag.
 #: A line of text is one line: it does not start a block and it is not continued on the next line. Every URL of the head
-#: that names b7n0de/proofbundle, in any form and any case, carries the tag v<version> as a path segment.
-#: A break is a major release (X.0.0 under SemVer with a pre-release or build part, or under PEP 440 with a pre-, post- or
-#: dev-release part) or `breaking=True`. After the head: the heading `## Technical details`, one <details> with one <summary>,
+#: that names b7n0de/proofbundle, in any form and any case, carries the tag v<version> as a segment of its PATH (a query or
+#: fragment does not count). A table cell is read as Markdown reads it: an escaped `\|` stays inside its cell.
+#: A break is a major release or a break the CHANGELOG records. A major release is read from the release segment, not from a
+#: list of spellings: its numbers before any pre-, post-, dev-, local or build part, the first at least 1 and every other 0
+#: (`8`, `8.0.0`, `08.0.00`, `1!8.0.0rc1+local`, `8.0.0-rc.1`; not `8.0.0.1`). The CHANGELOG records a break with a bold
+#: label that holds the word breaking in the section of the version (`**Breaking for a caller ...**`, `**BREAKING ...`). After the head: the heading `## Technical details`, one <details> with one <summary>,
 #: the technical text, `</details>` and the disclosure as the last line; with `technical` that text byte for byte.
 #: Limits: the head (everything before the line `## Technical details`) has at most 3500 Unicode code points, markup and
 #: URLs counted; no line of text, list item or table cell there has more than 400.
@@ -111,7 +114,7 @@ _BILD = re.compile(r'<img [^>]*\bsrc="https://raw\.githubusercontent\.com/b7n0de
 _BILDZEILE = re.compile(r'<img alt="proofbundle" src="https://raw\.githubusercontent\.com/b7n0de/proofbundle/([^/"]+)/([^"]+)"'
                         r' width="\d{1,4}">')
 _TITEL = re.compile(r"<h1>proofbundle ([0-9][^<\s]*)</h1>")
-_PLAKETTEN = re.compile(r"\[!\[PyPI ([0-9][^\]\s]*)\]\(https://img\.shields\.io/badge/PyPI-([0-9][0-9A-Za-z.+]*)-[0-9A-Fa-f]{6}"
+_PLAKETTEN = re.compile(r"\[!\[PyPI ([0-9][^\]\s]*)\]\(https://img\.shields\.io/badge/PyPI-([0-9](?:[0-9A-Za-z.+_]|--)*)-[0-9A-Fa-f]{6}"
                         r"\.svg\)\]\(https://pypi\.org/project/proofbundle/([^/\s)]+)/\) \[!\[DOI\]\(https://zenodo\.org/badge/DOI/"
                         r"10\.5281/zenodo\.(\d+)\.svg\)\]\(https://doi\.org/10\.5281/zenodo\.(\d+)\)")
 _LEITSATZ = re.compile(r"\*\*[^*\n]+\*\*")
@@ -122,7 +125,32 @@ _REPO = re.compile(r"b7n0de/proofbundle\b", re.I)
 _KEIN_TEXT = ("#", ">", "|", "-", "*", "+", "<", "```", "~~~", " ", "\t")
 _HUELLE = re.compile(r"## Technical details[ \t]*\n\n<details>\n<summary>[^\n<]+</summary>\n\n(.*)\n</details>\n\n"
                      + re.escape(OFFENLEGUNG) + r"[ \t]*\n?\Z", re.S)
-_MAJOR = re.compile(r"[1-9]\d*\.0\.0(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|[1-9]\d*\.0\.0(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?")
+_RELEASESEGMENT = re.compile(r"(?:\d+!)?(\d+(?:\.\d+)*)(?![.]?\d)")
+_FETT = re.compile(r"\*\*(.+?)\*\*", re.S)
+_BRUCH = re.compile(r"(?<!non-)(?<!non )\bbreaking\b", re.I)
+
+
+def ist_major(version: str) -> bool:
+    """A major release by its release segment: the numbers before any other part, the first at least 1, every other 0."""
+    m = _RELEASESEGMENT.match(version)
+    if not m:
+        return False
+    zahlen = [int(x) for x in m.group(1).split(".")]
+    return zahlen[0] >= 1 and not any(zahlen[1:])
+
+
+def bruch_im_changelog(changelog: str, version: str) -> "bool | None":
+    """Whether the section of `version` in the CHANGELOG records a break; None when it has no such section."""
+    m = re.search(r"^## \[" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
+    if m is None:
+        return None
+    return any("\n\n" not in f.group(1) and _BRUCH.search(f.group(1)) for f in _FETT.finditer(m.group(1)))
+
+
+def _am_tag(url: str, version: str) -> bool:
+    """The URL carries the tag v<version> as a segment of its path; a query or a fragment does not count."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+    return f"v{version}" in urlsplit(url).path.split("/")
 
 
 def _mitte(text: str) -> "tuple[str, str] | None":
@@ -162,7 +190,7 @@ def _zellen(zeile: str) -> "list[str] | None":
     z = zeile.strip()
     if not (z.startswith("|") and z.endswith("|")):
         return None
-    return [c.strip() for c in z[1:-1].split("|")]
+    return [c.strip() for c in re.split(r"(?<!\\)\|", z[1:-1])]
 
 
 class _Leser:
@@ -204,10 +232,12 @@ class _Leser:
 
 
 def hausform_befunde(text: str, version: "str | None" = None, readme: "str | None" = None,
-                     technical: "str | None" = None, breaking: bool = False) -> "list[str]":
+                     technical: "str | None" = None, breaking: bool = False,
+                     changelog: "str | None" = None) -> "list[str]":
     """Every finding against the house form of a release page; an empty list when the page holds it. `version` binds the
     head to one release; `readme` gives the image and the tagline; `technical` is the technical text the collapsed block
-    must hold byte for byte; `breaking` marks a break that the version does not show."""
+    must hold byte for byte; `breaking` marks a break that the version does not show; `changelog` is the CHANGELOG whose
+    section of the version may record a break."""
     befunde: "list[str]" = []
     if "\r" in text:
         return ["the page holds a carriage return"]
@@ -218,7 +248,12 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
         befunde.append("the page has no line '## Technical details'")
     kopf = text[:td.start() + 1] if td else text
     v = version or "<version>"
-    bruch = breaking or (version is not None and _MAJOR.fullmatch(version) is not None)
+    bruch = breaking or (version is not None and ist_major(version))
+    if changelog is not None and version is not None:
+        im_changelog = bruch_im_changelog(changelog, version)
+        if im_changelog is None:
+            befunde.append(f"the CHANGELOG has no section ## [{version}] to read a break from")
+        bruch = bruch or bool(im_changelog)
     r_bild, r_leitsatz = readme_kopf(readme) if readme is not None else (None, None)
     if readme is not None and (r_bild is None or r_leitsatz is None):
         befunde.append("the README carries no centred image and tagline to compare the head with")
@@ -243,9 +278,9 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
     plak = L.nimm(lambda z: _PLAKETTEN.fullmatch(z) is not None, "the line of the badges PyPI and DOI")
     if plak:
         m = _PLAKETTEN.fullmatch(plak)
-        if len({m.group(1), m.group(2), m.group(3)}) != 1:
+        if len({m.group(1), m.group(2).replace("--", "-").replace("__", "_"), m.group(3)}) != 1:
             befunde.append(f"the PyPI badge names {m.group(1)}, shows {m.group(2)} and links {m.group(3)}")
-        elif version is not None and m.group(2) != version:
+        elif version is not None and m.group(2).replace("--", "-").replace("__", "_") != version:
             befunde.append(f"the PyPI badge names {m.group(2)}, the release is {version}")
         if m.group(4) != m.group(5):
             befunde.append(f"the DOI badge shows zenodo.{m.group(4)} and links zenodo.{m.group(5)}")
@@ -324,17 +359,17 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
     if L.halt is None and L.i != len(L.z):
         L.fehl("the end of the head before ## Technical details")
     if L.halt is None:
-        if not any(g in z for z in pruefen for g in SIGNATURGRENZEN):
+        if not any(z in SIGNATURGRENZEN for z in pruefen):
             befunde.append("the section Check it yourself does not state the limit of a signature in the words of the README "
                            "or the release notes")
-        if version is not None and not any(_REPO.search(u) and f"/v{version}/" in u + "/"
+        if version is not None and not any(_REPO.search(u) and _am_tag(u, version)
                                            for z in pruefen for u in _URL.findall(z)):
             befunde.append(f"the section Check it yourself links nothing of the repository at the tag v{version}")
     else:
         befunde.append(L.halt)
     if version is not None:
         for u in sorted({u for u in _URL.findall(kopf) if _REPO.search(u)}):
-            if f"/v{version}/" not in u + "/" and u.split("/")[-1] != f"v{version}":
+            if not _am_tag(u, version):
                 befunde.append(f"a link of the head into the repository does not carry the tag v{version}: {u[:80]}")
     if td is not None:
         huelle = _HUELLE.match(text, td.start() + 1)
@@ -385,13 +420,15 @@ def main(argv=None) -> int:
                    help="with --house-form: the technical text the collapsed block must hold byte for byte")
     p.add_argument("--breaking", action="store_true",
                    help="with --house-form: the release breaks existing use although its version is no major")
+    p.add_argument("--changelog", type=Path, default=None,
+                   help="with --house-form: the CHANGELOG whose section of the version may record a break")
     args = p.parse_args(argv)
-    if (args.version or args.readme or args.technical_text or args.breaking) and not args.house_form:
-        p.error("--version, --readme, --technical-text and --breaking belong to --house-form")
-    if args.house_form and not (args.version and args.readme and args.technical_text):
+    if (args.version or args.readme or args.technical_text or args.breaking or args.changelog) and not args.house_form:
+        p.error("--version, --readme, --technical-text, --changelog and --breaking belong to --house-form")
+    if args.house_form and not (args.version and args.readme and args.technical_text and args.changelog):
         # Without them the check would skip the version binding, the break, the tag links, the README head or the technical
-        # text, and its PASS would read like one over the whole form (counter-readings of 2026-12-11).
-        p.error("--house-form needs --version, --readme and --technical-text")
+        # text, and its PASS would read like one over the whole form (counter-readings of 2026-12-11 and 2026-12-12).
+        p.error("--house-form needs --version, --readme, --technical-text and --changelog")
 
     if args.stdin:
         text, label = sys.stdin.read(), args.label or "<stdin>"
@@ -420,7 +457,7 @@ def main(argv=None) -> int:
             except (OSError, UnicodeDecodeError) as fehler:
                 form.append(f"the technical text {args.technical_text} cannot be read ({type(fehler).__name__})")
         form += hausform_befunde(text, args.version, args.readme.read_text(encoding="utf-8") if args.readme else None,
-                                 technisch, args.breaking)
+                                 technisch, args.breaking, args.changelog.read_text(encoding="utf-8"))
     out = {"schema": SCHEMA, "verdict": "FAIL" if violations or form else "PASS",
            "label": label, "chars": len(text), "violations": violations}
     if args.house_form:
