@@ -37,9 +37,12 @@ Every line is checkable by someone else. "I think so" is not an answer.
       `stash@{0}`; older stash entries live in that ref's reflog and stay invisible to it.
 - [ ] **The CHANGELOG entry says explicitly whether semantics change.** For a PATCH the expected
       sentence is that they do not.
-- [ ] **An adversarial deep-gate run holds a valid verdict on exactly this digest.** A verdict for an
-      earlier digest is not a verdict for this one (`scripts/pre_tag_audit_gate.py --strict` blocks
-      the build without the record).
+- [ ] **An adversarial deep-gate run holds a valid verdict on exactly this digest.** A verdict for an earlier digest is not a verdict for this one. The release workflow runs `scripts/pre_tag_audit_gate.py --strict` to verify the signed pre-tag receipt; that check does not by itself establish a deep-gate verdict.
+
+**Named exception for 7.0.0 only** (owner choice A on card OA-84f7f513bb, 2026-12-07): before requesting the Owner-GO for signing, identify the single release candidate and verify the conditions below for it. For that candidate, this deep-gate line may be answered by the exception record instead of a valid deep-gate verdict. The Owner-GO, if given, must identify that same candidate; otherwise this exception does not apply. The record must identify run 15 and provide evidence of its FIX_FIRST result, fixes K57 to K63, and their independent risk-level S review with no P0 or P1 finding. If the FIX_FIRST result or its required evidence has not yet been produced and verified, the release is blocked. Every open P2 or P3 finding must be recorded as a named limit, with an identifier, a plain-language sentence and a finding location, both in section 16.5 of the release plan and in `docs/residual_risk/RESTRISIKO_700.md`. Any open or new P0 or P1 blocks the release. A second freeze is outside this exception and requires a new owner decision. No `WITHSTANDS_DEEPGATE` verdict is to be written in for this exception.
+
+The signed pre-tag receipt, its verification by `scripts/pre_tag_audit_gate.py --strict` and every other release requirement remain unchanged and mandatory. This exception does not change that script. References elsewhere on this page to a deep-gate verdict do not assert that this candidate has one.
+
 - [ ] **Every digest the signed pre-tag receipt names resolves at the commit that will be tagged**
       (since 6.6.1). The audit output is a tracked file whose raw bytes have the receipt's
       `audit_output_digest`: copy the file that `scripts/pre_tag_receipt.py --audit-output-file`
@@ -130,7 +133,7 @@ The order below is the convention, not a suggestion. A release is a fact about `
 
 Historical note: the 2.0.0b1–b3 line shipped this way until **2.0.0 final** (2026-07-09).
 The `[experimental]` extra now ships with normal final releases.
-This checklist tracks the version currently being prepared (current: 6.6.1).
+This checklist tracks the version currently being prepared (current: 7.0.0).
 The checklist below is the convention for any FUTURE pre-release: `pip install proofbundle` never
 pulls a PEP 440 pre-release, so the current stable stays the default while a preview stabilizes.
 
@@ -161,11 +164,7 @@ after the merge (see *Release ordering* above).
 - [ ] Open the PR; confirm the CI matrix is green on all supported Pythons **and** the
       `crypto-floor` job; **the Owner merges** the PR to the target branch (`main`, or `release/*`
       then merge-back).
-- [ ] Pre-tag adversarial audit (docs/PRE_TAG_AUDIT.md): run the six-lens internal audit on the
-      release candidate and land the real record as `audit_artifacts/<XYZ>/*.md` — the
-      `scripts/pre_tag_audit_gate.py --strict` step in `release.yml` **blocks the build without it**,
-      and the version-coupled F7 test requires the record as soon as the version is bumped (so the
-      audit belongs in the release-prep PR, not after the merge).
+- [ ] Pre-tag adversarial audit (`docs/PRE_TAG_AUDIT.md`): run the six-lens internal audit on the release candidate and land the real record as `audit_artifacts/<XYZ>/*.md`. The `scripts/pre_tag_audit_gate.py --strict` step in `release.yml` verifies the signed pre-tag receipt; it does not by itself establish that the six-lens record exists. The version-coupled F7 test requires the record as soon as the version is bumped, so the audit belongs in the release-prep PR, not after the merge.
 - [ ] On the **merged** target-branch HEAD (never the feature branch), confirm CI is green, then
       `git tag -a vX.Y.Z` there and push the tag; `release.yml` refuses a lightweight tag.
       **From 6.6.1 the tag falls in UTC on the date its `## [X.Y.Z] - YYYY-MM-DD` section names.**
@@ -214,21 +213,11 @@ a specific commit, signed through Sigstore with a short-lived keyless certificat
 additionally refuses to upload anything whose digest differs from the attested subject, so the
 artifact on PyPI is the artifact that was attested.
 
-**Not established: that an adversarial audit holds a verdict for that commit.** The release workflow
-does gate on one — `scripts/pre_tag_audit_gate.py --strict` is its first blocking check, and it
-verifies an ed25519-signed receipt bound to the tree digest, not a prose line. But that receipt is
-**not something you receive**. It lives in `audit_artifacts/` in the repository, which `MANIFEST.in`
-deliberately prunes from the sdist, and it is not among the release assets. Its trust root is a
-public key committed in the same repository whose release you are assessing.
+**Not established: that an adversarial audit holds a verdict for that commit.** The release workflow runs `scripts/pre_tag_audit_gate.py --strict`, which verifies an ed25519-signed pre-tag receipt bound to the tree digest. That check does not by itself establish an independent deep-gate verdict. For 7.0.0, the named exception in the release gate above applies only under its stated conditions. The receipt is **not something you receive** with the installed package: it lives in `audit_artifacts/` in the repository, which `MANIFEST.in` deliberately prunes from the sdist, and it is not among the release assets. Its trust root is a public key committed in the same repository whose release you are assessing.
 
-So the audit gate is a control **we** run on ourselves, and the receipt is evidence **for us**.
+The audit gate is a control we run on ourselves, and the receipt is evidence for us.
 
-Be precise about what is missing, because it is not the arithmetic. If you clone the repository you
-*can* check the signature — it is an ordinary ed25519 verification against a key in the tree. What
-you cannot do from outside is establish the **authority** behind it: the key that vouches for the
-verdict is published by the same party whose release the verdict concerns, so verifying it tells you
-the statement was made by whoever controls that repository, and nothing further. And if you only
-installed from PyPI, you never received the receipt at all.
+Be precise about what is missing, because it is not the arithmetic. If you clone the repository you *can* check the receipt's signature. It is an ordinary ed25519 verification against a key in the tree. What you cannot establish from that signature alone is an independent authority behind the receipt: the key is published by the same party whose release the receipt concerns, so verifying it tells you that the holder of that key signed the receipt, and nothing further about an independent deep-gate verdict. For the 7.0.0 candidate covered by the named exception, the exception does not require such a verdict, and the receipt's signature alone does not establish one. And if you only installed from PyPI, you never received the receipt at all.
 
 "You can check the signature" is a command, not a promise. From a clone, at the commit that
 `gh attestation verify` names as the source of the wheel:
@@ -293,7 +282,4 @@ line and then hides itself is beyond what a check inside the script can see. Run
 clone you verify: its code is compared with the commit only there, so a script started from another
 checkout against `--repo` is refused with exit 2.
 
-This is the same boundary the project states about its own gate: provenance-shaped, not provenance.
-It is written here so that "I verified the release" means what it actually means — the artifact's
-origin and bytes are verifiable by you today; the audit verdict behind it rests on trusting this
-repository.
+This is the same boundary the project states about its own gate: provenance-shaped, not provenance. It is written here so that "I verified the release" means what it actually means: the artifact's origin and bytes are verifiable by you today, while the signed pre-tag receipt rests on a key trusted by this repository and does not by itself establish an independent audit verdict. For the 7.0.0 candidate covered by the named exception, no deep-gate verdict is required under that exception.

@@ -226,6 +226,11 @@ def _statement_crypto_line(result: dict) -> str:
     audit decision receipts draft, a payload without its base64 padding)."""
     if result["crypto_ok"] is None:
         return "CRYPTO: NOT_EVALUATED (the envelope is malformed; no signature was checked)"
+    if not result["crypto_ok"]:
+        from . import dsse  # noqa: PLC0415
+        _grund = dsse._no_check_reason(result["errors"])
+        if _grund is not None:
+            return f"CRYPTO: FAIL (no signature was checked: {_grund})"
     return f"CRYPTO: {'OK' if result['crypto_ok'] else 'FAIL'}"
 
 
@@ -845,7 +850,8 @@ def _parse_header_spec(flag: str, spec: str) -> tuple[str, str]:
 
     ONE READER, THE LOADER'S PATTERNS. `bytes.fromhex` took ASCII white space between the byte pairs, so
     `--bitcoin-header` put into the header map a root the policy loader refuses, and `--bundled-header` asked
-    `str.isdigit()` of a height, which also holds for "٣", "８００" and "²" (the reading of pull request 439, Z2, and
+    `str.isdigit()` of a height, which under the Unicode database of the interpreter
+    also holds for "٣", "８００" and "²" (the reading of pull request 439, Z2, and
     its neighbour). Two ways of supplying the same trust material now take the same values."""
     from .policy import _BITCOIN_HEIGHT, _BITCOIN_ROOT  # noqa: PLC0415
     if ":" not in spec:
@@ -2508,8 +2514,14 @@ def _cmd_svr(args: argparse.Namespace) -> int:
         # that is no statement is a failed check like under `intoto --verify`, and only a validly signed statement
         # whose SVR predicate has the wrong shape is malformed input here. Every other case takes the FAIL path
         # below, where `ok` is False, so no property is dereferenced.
+        # A STATEMENT IS WHAT THE STATEMENT LAYER ACCEPTS, AN SVR STATEMENT ONE OF THE SVR TYPE (deep gate E of 7.0.0,
+        # cloud lens L2, C700E-L2-02): the test was `isinstance(statement, dict)`, so a validly signed `{}`, which has
+        # no `_type`, and a statement of a foreign predicateType each ended with exit 2 here, while `intoto --verify`
+        # answers 1 for both. Both are a failed check now, and only a statement the layer accepts, of the SVR type,
+        # with a predicate of the wrong shape is malformed input.
         if (res.get("predicate_shape_ok") is False and res.get("signature_ok") is True
-                and isinstance(res.get("statement"), dict)):
+                and isinstance(res.get("statement"), dict) and res.get("statement_ok") is True
+                and res.get("predicate_type_ok") is True):
             _err(f"SVR predicate malformed: {res.get('content_root_detail') or 'shape check failed'}")
             return 2
         pt = res.get("predicate_type")
@@ -3094,7 +3106,10 @@ def _cmd_decision_verify(args: argparse.Namespace) -> int:
         elif result["crypto_ok"] is None:
             print("\nThis receipt is malformed; no signature was checked and nothing about the decision is attested.")
         else:
-            print("\nThis receipt did NOT verify (crypto failure); nothing about the decision is attested.")
+            from . import dsse  # noqa: PLC0415
+            _warum = ("no signature was checked" if dsse._no_check_reason(result["errors"]) is not None
+                      else "crypto failure")
+            print(f"\nThis receipt did NOT verify ({_warum}); nothing about the decision is attested.")
     return code
 
 
@@ -3394,7 +3409,10 @@ def _cmd_outcome_verify(args: argparse.Namespace) -> int:
         elif result["crypto_ok"] is None:
             print("\nThis receipt is malformed; no signature was checked and nothing about the outcome is attested.")
         else:
-            print("\nThis receipt did NOT verify (crypto failure); nothing about the outcome is attested.")
+            from . import dsse  # noqa: PLC0415
+            _warum = ("no signature was checked" if dsse._no_check_reason(result["errors"]) is not None
+                      else "crypto failure")
+            print(f"\nThis receipt did NOT verify ({_warum}); nothing about the outcome is attested.")
     return code
 
 
@@ -3580,8 +3598,10 @@ def _cmd_relation_statement_verify(args: argparse.Namespace) -> int:
             print("\nThis statement is malformed; no signature was checked and nothing about the relation is "
                   "attested.")
         else:
-            print("\nThis statement did NOT verify (crypto failure); nothing about the relation is "
-                  "attested.")
+            from . import dsse  # noqa: PLC0415
+            _warum = ("no signature was checked" if dsse._no_check_reason(result["errors"]) is not None
+                      else "crypto failure")
+            print(f"\nThis statement did NOT verify ({_warum}); nothing about the relation is attested.")
     return code
 
 

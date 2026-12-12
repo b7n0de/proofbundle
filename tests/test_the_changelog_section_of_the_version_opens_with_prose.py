@@ -356,7 +356,8 @@ def test_the_differential_case_holds_over_two_following_lines_and_unicode_blanks
 # ── a version heading is an ATX heading as CommonMark reads it (fifth reading of 2026-11-01, sol-pro, P1, and the
 # owner's answer A on card OA-acecdb2300) ──────────────────────────────────────────────────────────────────────────────
 #
-# `^##\s*\[` took Python's whitespace, U+2028 and a no-break space included, and no space at all, for the space an ATX
+# `^##\s*\[` took the white space of the Unicode database of the interpreter, U+2028 and a no-break space
+# included, and no space at all, for the space an ATX
 # heading needs after its `##`. Both readers of the gate, the heading list of checks 2 and 3 and the heading of the
 # opening check, now ask for a space or a tab.
 

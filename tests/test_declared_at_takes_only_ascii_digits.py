@@ -1,7 +1,8 @@
 """An edge's `declaredAt` takes ASCII digits only, in Python as in Rust.
 
 WHERE THIS COMES FROM. Measured 2026-09-28 on main 86671552: `relation._RFC3339_Z` read the timestamp
-with `\\d`, which in a str pattern is every Unicode decimal digit. An Arabic-Indic year, a fullwidth
+with `\\d`, which in a str pattern is every decimal digit that the Unicode database of the interpreter
+knows. An Arabic-Indic year, a fullwidth
 year and Devanagari seconds passed `validate_relationships`, and a signed decision receipt carrying
 such an edge verified in Python with exit 0, while the Rust verifier refused the same bytes with exit 2
 ("edge.declaredAt must be RFC3339 Z"): `is_rfc3339_z` in tools/pb_verify_rs takes ASCII digits only.

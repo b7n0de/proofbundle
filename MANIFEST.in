@@ -172,6 +172,15 @@ include Makefile
 # both could only fail to find their input, the same reason `render_release.py` stands outside. Their
 # contract `tests/test_plugin_release_artifacts.py` skips its module where the generator is absent.
 #
+# OUT, and deliberately decided (2026-12-07): scripts/release_page_files_match_attested.py. It checks the
+# files one tag run attaches to its draft release, under `dist/` and `release-assets/`, against the output of
+# the attestation step of that run, and `.github/workflows/release.yml` runs it there before the draft. An
+# installed package has no tag run and none of these files, so the script could only fail to find its
+# input, the same reason `codex_threads_check.py` stands outside. Its contract
+# `tests/test_the_release_page_files_are_the_attested_ones.py` loads it through `spec_from_file_location` and
+# reads `.github/workflows/release.yml`, which this list prunes, so `tests/conftest.py` skips that module
+# outside a checkout.
+#
 # DRIN, und zwingend statt abgewogen: scripts/b7_historie.py. scripts/audit_candidate_matrix.py:707
 # importiert daraus `historie_abgeschnitten`, und audit_candidate_matrix.py ist SELBST ausgeliefert
 # (Zeile weiter unten). Ein ausgeliefertes Skript, dessen Import im Paket fehlt, bricht bei dem, der

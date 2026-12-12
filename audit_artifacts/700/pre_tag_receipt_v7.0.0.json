@@ -1,0 +1,13 @@
+{
+  "schema": "b7n0de.pre_tag_audit_receipt.v1",
+  "version": "7.0.0",
+  "subject_tree_digest": "f62c7b59851522cc14b1eed17ae70bdcdc95c76ad755fdecf1c02146fe1a5d99",
+  "gate_source_digest": "84c9da8865487eaceccc95506a039d43dc8a313517de3420b6958e4da7987446",
+  "audit_command": "env PYTHONPATH=src /home/konrad/proofbundle/.venv/bin/python -m pytest -q -p no:cacheprovider -p no:randomly -n 6",
+  "audit_exit_code": 0,
+  "audit_output_digest": "8e725b66b1fbb49db8bc8fd17d6435247be1f9a10fe4805f50f5a15d22579a5e",
+  "runner_identity": "b7n0de-release-runner (farmer; claude-code, Konto un_foxtrotXX, Opus 5.5)",
+  "produced_at": "2026-12-10T19:52:28Z",
+  "signature": "wRYrO7kcRJFMZFi8LJSa6F8hA3TWF/57J9d0fHjD/BudD5YumqS+3opKS2PGU91r+M4ZlUzXbMid7RVOAiiFCQ==",
+  "signer_pubkey": "iJipntJA8N//h+ln9CgLzeC9n/M5OdCZNeBhbfagom8="
+}

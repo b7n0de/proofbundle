@@ -1,7 +1,8 @@
 """OQ-19 (owner answer of 2026-10-26): the trust-policy loader takes a Bitcoin block header map only when every height is
 a string of ASCII digits and every merkle root is 64 hex digits.
 
-Before this, the loader asked `str.isdigit()` of a height, which also holds for digits of other scripts (an Arabic-Indic
+Before this, the loader asked `str.isdigit()` of a height, which also holds for the digits of other scripts that the
+Unicode database of the interpreter knows (an Arabic-Indic
 "٣", a fullwidth "８００"), and only the length of a root, so a root of 64 characters that are not hex was taken; its own
 message already asked for "a decimal height string to a 64-char hex merkle root". `--bitcoin-header` on the command line
 refuses such a root (exit 2), and the policy file now refuses it too, so the two ways of supplying relying-party trust

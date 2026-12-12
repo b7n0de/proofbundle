@@ -157,7 +157,13 @@ _KENNUNG_ZEICHEN = "A-Za-z0-9._-"
 #:
 #: The two answer different questions. `_KENNUNG_ZEICHEN` says what an identifier may CONTAIN,
 #: and it is ASCII on purpose. This one says what may not FOLLOW one, and the right answer there
-#: is wider: a word character in ANY script, plus the punctuation an identifier may carry.
+#: is wider: a word character of Python's re in any script, as the Unicode database of the
+#: interpreter running this script knows it, plus the punctuation an identifier may carry. A letter
+#: that a later version of Unicode added is no word character to an older interpreter, so it ends
+#: the identifier there: `## N1` followed by U+0870, a letter since Unicode 14.0, is cut as `N1`
+#: under Python 3.10 and not under 3.11 to 3.14, and followed by U+10D50, a letter since Unicode
+#: 16.0, under 3.10 to 3.13 and not under 3.14, measured with this boundary under each (twelfth
+#: delta reading of deep gate E for 7.0.0, findings L6E12-03 and C700ED12-L3-04).
 #:
 #: The cross-reading asked for the case and it fell: with an ASCII-only boundary, `## N1<umlaut>`
 #: was cut as evidence for `N1`, although that heading names a token which is not `N1` and which
@@ -425,7 +431,7 @@ def _status_aus_abschnitt(text: str, byte_von: int) -> str | None:
 #: genau daran fiel C12.2 am 2026-09-06: ein gueltig signiertes Register auf `3.6.1` entschied ueber
 #: 6.0.0. Wer diese Zahl aendert, aendert auch FINDINGS; ein Register mit neuer Version und alten
 #: Funden waere dieselbe Luege eine Ebene tiefer.
-VERSION = "6.6.1"
+VERSION = "7.0.0"
 
 #: The version the SELECTED v2 line speaks about. The default is the one of the v1 register; line
 #: 610 sets it to its own cut. The v1 path (emit/assemble) stays bound to `VERSION`.
@@ -1008,7 +1014,7 @@ FINDINGS = [
     # The window of 6.6.0 above has closed; the same window opens again with the tag v6.6.1.
     # Each addition corresponds to a Register entry reference in RESTRISIKO_661.md. Six of them came with the
     # fixes and readings of 2026-11-23: three closed for this tree, three open with 6.7.0 as their release.
-    {"id": "PIN-CASE-RED-FROM-TAG-UNTIL-PIN-COMMIT-03", "severity": "P3", "status": "open",
+    {"id": "PIN-CASE-RED-FROM-TAG-UNTIL-PIN-COMMIT-03", "severity": "P3", "status": "closed",
      "note": "Recorded in RESTRISIKO_661.md, section 'main may fail the plugin pin case from the "
              "tag until the pin commit'. The plugins pin 6.6.0 in the tree of 6.6.1, landed with "
              "pull request 533. tests/test_plugin_pin_is_the_newest_release.py accepts pins to "
@@ -1018,7 +1024,9 @@ FINDINGS = [
              "commit that moves the plugins' pins to 6.6.1 lands. That commit is a pull request "
              "of its own, outside 6.6.1, after 6.6.1 is on PyPI. Expected from the rule the test "
              "states, not measured. Severity P3 is a triage of a known window in which a "
-             "repository test is red, not of a defect in the shipped package. Open by design"},
+             "repository test is red, not of a defect in the shipped package. Closed: the window "
+             "ended when pull request 558, which moves the plugins' pins to 6.6.1, was merged into "
+             "main on 2026-11-25 at 09:46:53Z"},
     {"id": "RUST-SDJWT-ISSUER-ES256-REFUSED-01", "severity": "P3", "status": "open",
      "note": "Recorded in RESTRISIKO_661.md, section 'Findings of a reading of the signature "
              "verification paths at bb018ea6'. Python accepts EdDSA and ES256 as the algorithm of "
@@ -1029,7 +1037,7 @@ FINDINGS = [
              "pb_verify_rs verify-bundle with FAIL and exit 1. The Rust verifier refuses here what "
              "Python accepts; in the fourteen cases of the probe it accepted nothing Python "
              "refused. Severity P3 is a triage of a difference in which the second implementation "
-             "is the stricter one. Planned for 6.7.0"},
+             "is the stricter one. Planned for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"},
     {"id": "RUST-TRUST-PACK-PQ-ROOT-NOT-COUNTED-01", "severity": "P3", "status": "open",
      "note": "Recorded in RESTRISIKO_661.md, section 'The Rust verifier counts only Ed25519 root "
              "keys of a Trust Pack'. pb_verify_rs verify-trust-pack-threshold skips a root key "
@@ -1115,7 +1123,7 @@ FINDINGS = [
              "2026-11-23, not timed; the work is linear in a presentation the verifier "
              "already holds, and the second reader named it work and memory for an "
              "overlong input and no binding error. Severity P2 by both readers. Not "
-             "changed in 6.6.1; planned for 6.7.0"},
+             "changed in 6.6.1; planned for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"},
     {"id": "KB-CHECK-DETAIL-NAMES-A-BOUND-KEY-WHERE-NONE-IS-READ-01", "severity": "P2", "status": "open",
      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` "
              "they cannot read as no binding'. The detail of the failed sd-jwt-key-binding "
@@ -1126,7 +1134,7 @@ FINDINGS = [
              "digest can be computed). The finding concerns the text of the detail, not "
              "the verdict of the check. Read on 2026-11-23, P2 by the first reader and P3 "
              "by the second; this entry carries the higher. Not changed in 6.6.1; planned "
-             "for 6.7.0"},
+             "for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"},
     {"id": "KB-POLICY-TEST-DOCSTRING-SAYS-NO-CNF-IS-READ-01", "severity": "P3", "status": "open",
      "note": "Recorded in RESTRISIKO_661.md, section 'Releases through 6.6.0 read a `cnf` "
              "they cannot read as no binding'. A docstring of "
@@ -1136,7 +1144,74 @@ FINDINGS = [
              "the rule reads the payload there, so the sentence is stale; the case it "
              "stands over holds what verify_bundle does. Read on 2026-11-23, P3 by the "
              "reader. Not changed in 6.6.1, because the mutation run measures the tree "
-             "with the files under tests/ as they are; planned for 6.7.0"},
+             "with the files under tests/ as they are; planned for 6.7.0, and not changed in 7.0.0 (RESTRISIKO_700.md line 17)"},
+    # One closing and one addition for release 7.0.0.
+    # The window of 6.6.1 above has closed; the same window opens again with the tag v7.0.0.
+    # The addition corresponds to the Register entry reference in RESTRISIKO_700.md.
+    {"id": "PIN-CASE-RED-FROM-TAG-UNTIL-PIN-COMMIT-04", "severity": "P3", "status": "open",
+     "note": "Recorded in RESTRISIKO_700.md, section 'main may fail the plugin pin case from the "
+             "tag until the pin commit'. The plugins pin 6.6.1 in the tree of 7.0.0, landed with "
+             "pull request 558. tests/test_plugin_pin_is_the_newest_release.py accepts pins to "
+             "the preceding release only while the clone holds no tag of the version of the "
+             "tree. Once the tag v7.0.0 stands, the case is expected to read 7.0.0 as the newest "
+             "release and to fail on main, in every checkout that holds the tag, until the "
+             "commit that moves the plugins' pins to 7.0.0 lands. That commit is a pull request "
+             "of its own, outside 7.0.0, after 7.0.0 is on PyPI. Expected from the rule the test "
+             "states, not measured. Severity P3 is a triage of a known window in which a "
+             "repository test is red, not of a defect in the shipped package. Open by design"},
+    # Owner items 1 to 3 of the release plan, closed by pull requests 573, 575 and 574. The 6.6.1
+    # record names item 1 with the stages of its readers and items 2 and 3 without one; the entries of
+    # items 2 and 3 carry the severity a reading of the release pull request assigned on 2026-11-30,
+    # because no earlier source states one and the register admits no entry without a known severity.
+    {"id": "UNWRITABLE-INTEGER-ESCAPES-A-RESULT-SURFACE-01", "severity": "P2", "status": "closed",
+     "note": "Recorded in RESTRISIKO_661.md, section 'An integer that cannot be written raises "
+             "where a result is promised'. One re-reading of the 6.6.1 fix found the class at "
+             "four more surfaces, each called directly with a dict or an argument: "
+             "persample.verify_sample_opening, evalclaim.check_freshness with the values "
+             "policy.evaluate_policy hands it and writes with repr, evidence_pack."
+             "verify_evidence_pack, each P2, and public_transparency.evaluate_public_transparency, "
+             "P3; a third reader confirmed P2 for the first three, and this entry carries the "
+             "higher. Not changed in 6.6.1 by the owner's choice of 2026-11-22. Closed in 7.0.0 by "
+             "pull request 573 (RESTRISIKO_700.md line 15): a property over every base case of "
+             "tests/test_a_verdict_surface_holds_its_verdict_at_every_argument.py holds the four "
+             "surfaces and a fifth it found, the producer sdjwt_issue.present_with_key_binding; "
+             "the verdict surfaces write such an integer through budget.render_safe, and the "
+             "producer refuses it with its own ValueError"},
+    {"id": "SCITT-MATCH-SIGNATURE-CHECKED-UNDER-ANY-HEADER-ALG-01", "severity": "P2", "status": "closed",
+     "note": "Recorded in RESTRISIKO_661.md, section 'Findings of a reading of the signature verification "
+             "paths at bb018ea6'. The signature axis of the EXPERIMENTAL proofbundle scitt match checked a "
+             "candidate's signature with Ed25519 under the supplied key, whatever algorithm label 1 of its "
+             "protected header named (src/proofbundle/scitt_statement_id.py lines 224 to 231 at v6.6.1); the "
+             "module says that nothing in it is a verify path (lines 1 and 5 to 6 at v6.6.1). Measured at "
+             "bb018ea6: a candidate whose header named -7 or -35 and whose signature was an Ed25519 signature "
+             "under the supplied key reported signature true, and a candidate with a real ES256 signature "
+             "reported it false. Severity P2 by a reading of the release pull request on 2026-11-30, below the "
+             "line that reserves P0 and P1 for the shipped verifier (RESTRISIKO_661.md line 72): the output of a "
+             "shipped module could mislead, and the module is no verify path of the package and no trust "
+             "decision. Not changed in 6.6.1 by the owner's choice of 2026-11-21. Closed in 7.0.0 by pull "
+             "request 575 (RESTRISIKO_700.md line 15, CHANGELOG.md line 43): signature is the library's result "
+             "only where label 1 of the protected header names -19 or -8 "
+             "(src/proofbundle/scitt_statement_id.py lines 93 to 117 and 258 to 271); ref_usable, match, "
+             "is_scitt and the exit code are unchanged"},
+    {"id": "SVR-CALLER-FLAGS-SIGNED-AS-CHECKED-PROPERTIES-01", "severity": "P2", "status": "closed",
+     "note": "Recorded in RESTRISIKO_661.md, section 'Two caller flags put a property into a signed SVR', "
+             "which named the finding without a register entry by the owner's choice of 2026-11-22. "
+             "intoto.svr_properties and export_svr_dsse took prereg_verified and anchor_verified from the "
+             "caller and verified neither an anchor nor a preregistration (src/proofbundle/intoto.py lines "
+             "1997 to 2000 and 2088 at v6.6.1); both docstrings called the properties caller-attested. "
+             "Measured on 2026-11-22: for a receipt whose claim carries no anchor, export_svr_dsse with "
+             "anchor_verified=True signed an SVR with PROOFBUNDLE_ANCHOR_VALID, and prereg_verified=True "
+             "signed PROOFBUNDLE_PREREG_BOUND where the claim carried a prereg_sha256, without checking that "
+             "hash against a preregistration. Severity P2 by a reading of the release pull request on "
+             "2026-11-30, below the line that reserves P0 and P1 for the shipped verifier (RESTRISIKO_661.md "
+             "line 72): an overstatement in a signed artifact the package produces, not a security property of "
+             "the shipped verifier; the docstrings named the caller's responsibility and did not keep a later "
+             "reader of the signed SVR from taking the properties as checked. Closed in 7.0.0 by pull request "
+             "574 (RESTRISIKO_700.md lines 15 and 45, CHANGELOG.md lines 21 and 22): the package checks both "
+             "properties itself, against prereg_document and rp_trust, and both functions reject either True "
+             "flag with a BundleFormatError when execution reaches the flag check (src/proofbundle/intoto.py "
+             "lines 223 to 234, 2084 to 2085 and 2231 to 2232). A previously successful caller passing True "
+             "must change its call to use the replacement arguments in 7.0.0"},
 ]
 
 

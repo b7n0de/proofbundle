@@ -1,8 +1,8 @@
 """OQ-20 (owner answer of 2026-10-27): `--bitcoin-header` takes a height only when it is a string of ASCII digits, as the
 trust-policy loader does since OQ-19.
 
-Before this, the command line asked `str.isdigit()` of a height, which also holds for digits of other scripts (an
-Arabic-Indic "٣", a fullwidth "８００", a superscript "²"), and put such a height into the relying party's header map,
+Before this, the command line asked `str.isdigit()` of a height, which also holds for the digits of other scripts that
+the Unicode database of the interpreter knows (an Arabic-Indic "٣", a fullwidth "８００", a superscript "²"), and put such a height into the relying party's header map,
 where no attested height can ever match it: a required anchor then stayed unmet (exit 3) instead of the flag being
 refused. Such a height is now malformed input (exit 2), like a root that is not 32 bytes of hex.
 """

@@ -6,7 +6,8 @@ Follow-up of the reading of pull request 439 (a P2 on its target Z2) and of its 
 relying party's header map, while the policy loader takes a root only as 64 hex digits (OQ-19). So the two ways of
 supplying the same trust material took different values. `--bundled-header` of `anchor upgrade`
 (`cli._parse_bundled_headers`) read the same form with the same root check, and its height with `str.isdigit()`, which
-also holds for digits of other scripts, the defect OQ-20 closed for `--bitcoin-header` alone.
+also holds for the digits of other scripts that the Unicode database of the interpreter knows, the defect OQ-20 closed
+for `--bitcoin-header` alone.
 
 The oracle here is written out by hand and does not use the patterns of the policy loader: a height is ASCII digits and
 a root is 64 characters of 0-9, a-f and A-F, each after the white space around it is stripped.

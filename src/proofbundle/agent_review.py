@@ -52,9 +52,16 @@ from pathlib import Path
 from typing import Any, TypeGuard
 
 from ._membership import as_dict, as_list, is_member, require_switch
-# The one renderer for a value from outside in a message: an integer too long to write in decimal
-# (CVE-2020-10735 cap) is described, not printed, and an ordinary value renders as repr() did.
-from .budget import render_safe
+# The one renderer for a value from outside in a message: an integer past the magnitude budget (`int_bits`)
+# is described, not printed; where one within it cannot be written in decimal (CVE-2020-10735 cap), the value
+# of the reading's copy is named by its type in that copy (fourteenth delta reading, L6E14-02), the outermost container when the int is held in one; both hold for an int the
+# bounded walk reaches, at most 8 items of a container and 4 levels deep, and one beyond those bounds is left out
+# unshown (ninth delta reading, finding L6E9-01); a plain value within the
+# bounds of the contract in the docstring of
+# budget.render_safe renders as repr() did; any other value is written in a bounded form that contract does
+# not fix (third delta reading of deep gate E for 7.0.0, finding C700ED3-L1-10; seventh, finding L6E7-01; eighth,
+# finding L6E8-03).
+from .budget import render_key_list, render_safe
 from .canonical import (_ein_stand, _eine_kopie, _feld_von, _folge_von, _pruefkopie,
                         _richtlinie_von, _zeichen_von)
 from .errors import ProofBundleError
@@ -95,7 +102,7 @@ _SELFREF_FULL = re.compile(r"sha256:[0-9a-f]{64}")
 _SELFREF_SHORT = re.compile(r"\[[0-9a-f]{12}\]\(")
 
 #: ASCII DIGITS, NOT `\d` (owner decision, 2026-09-26). Python's `\d` takes every
-#: Unicode decimal digit, so "２０２６-01-01T00:00:00Z" (fullwidth) and "0.1.٣" (Arabic-Indic) passed
+#: decimal digit that the Unicode database of the interpreter knows, so "２０２６-01-01T00:00:00Z" (fullwidth) and "0.1.٣" (Arabic-Indic) passed
 #: both checks; RFC 3339 and the schemas' ECMA-262 `\d` mean 0-9 only. A bug fix in v0.1, v0.2 and
 #: v0.3 alike, all three read these two constants; the exception to the version rule is in the
 #: CHANGELOG, with the measurement that no receipt or vector in this repository is affected.
@@ -1389,7 +1396,10 @@ def render_disclosure_block(predicate: dict, *, receipt_digest: str | None = Non
     # one renderer for a value from outside in a message. With the validator taken away, `assertedBy`
     # and `coverage.status` raised the same way; a value that is no string is unreadable there and read
     # as absent, as an `assurance` that is no string already is. `findingsTotal` of `true` is no count
-    # either. A valid predicate renders the bytes it rendered before (`_RENDER_PINS`).
+    # either. A valid predicate renders the bytes it rendered before (`_RENDER_PINS`) where each count is a plain int
+    # within the bounds of the contract of `budget.render_safe` (up to 8192 bits, wherever the interpreter can write it
+    # in decimal); any other count, valid as well, is written as a bounded text (fourth delta reading of deep gate E for
+    # 7.0.0, finding L6E4-06; fifth, finding C700ED5-L1-03, for the condition of the interpreter).
     authoring = ", ".join(sorted({str(a.get("assertedBy")) for a in as_list(dec.get("authoring"))
                                   if isinstance(a, dict) and isinstance(a.get("assertedBy"), str)})
                           ) or "not stated"
@@ -2076,6 +2086,13 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         # Es gibt keinen "extra algorithm". Ein Verbraucher konnte "Digest fehlt" nicht von
         # "Digest hat zu viele" unterscheiden, und der Satz erklaerte ihm den falschen Fall —
         # zwei entgegengesetzte Zustaende unter einem Namen.
+        # The keys of `dig` are the caller's, not the package's (deep gate E for 7.0.0, finding L6-01): `sorted(dig)`
+        # wrote them raw into the sentence, and a key 10**5000 raised CPython's ValueError, two keys of different types
+        # a TypeError, where this function promises a list of errors. `render_key_list` gives the bytes
+        # `str(sorted(dig))` gave when every key is a plain text within the bounds of its contract (a `str` of
+        # exactly that type that `repr()` writes in at most 256 characters); for other keys each key is written
+        # bounded, the list grows with their number, and its form is not promised. A digest the reading at the call cannot take as one state is refused before this
+        # body (`canonical._ein_stand`, second delta reading, findings L6E2-02 and L6E2-07; third, C700ED3-L1-03).
         if not dig:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_EMPTY",
@@ -2083,13 +2100,13 @@ def validate_statement_shape(statement: object, predicate: object) -> list[Shape
         elif "sha256" not in dig:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_SHA256_ABSENT",
-                f"subject[0].digest carries {sorted(dig)} but no sha256 — the subject is bound "
+                f"subject[0].digest carries {render_key_list(dig)} but no sha256 — the subject is bound "
                 "by an algorithm this verifier does not read, which is not the same as being "
                 "unbound: a producer can point the two at different objects"))
         else:
             errs.append(_shape_err(
                 "SUBJECT_DIGEST_EXTRA_ALGORITHMS",
-                f"subject[0].digest must carry exactly sha256, got {sorted(dig)} "
+                f"subject[0].digest must carry exactly sha256, got {render_key_list(dig)} "
                 "(an extra algorithm lets a producer choose which one a verifier reads)"))
     elif not (isinstance(dig["sha256"], str) and _HEX64.match(dig["sha256"])):
         errs.append(_shape_err(
@@ -2641,7 +2658,7 @@ def _verify_agent_review_inner(envelope: dict, public_key: bytes, *, strict: boo
                                                 payload_type=INTOTO_STATEMENT_PAYLOAD_TYPE)
         r["crypto_ok"] = bool(crypto_ok)
         if not r["crypto_ok"]:
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         DEFAULT_BUDGET.check("input_bytes", len(body))
         statement = loads_strict(body.decode("utf-8"))
     except (ProofBundleError, ValueError, UnicodeDecodeError) as exc:
@@ -2978,7 +2995,7 @@ def _verify_v02_inner(envelope: dict, public_key: bytes, *, strict: bool = False
                                                 payload_type=INTOTO_STATEMENT_PAYLOAD_TYPE)
         r["crypto_ok"] = bool(crypto_ok)
         if not r["crypto_ok"]:
-            r["errors"].append("DSSE signature verification failed — payload is unauthenticated")
+            r["errors"].append(dsse._unverified_sentence(envelope, INTOTO_STATEMENT_PAYLOAD_TYPE))
         DEFAULT_BUDGET.check("input_bytes", len(body))
         statement = loads_strict(body.decode("utf-8"))
     except (ProofBundleError, ValueError, UnicodeDecodeError) as exc:

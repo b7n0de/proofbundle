@@ -23,14 +23,19 @@ the form of a path, and a form cannot tell a placeholder from a user called NAME
 as ``<name>``. NOT READ, and stated as limits: a ``file:`` URL that names another host
 (``file://host/home/x``, a path on that host), a Windows path (a drive letter and backslashes), any
 root other than ``/home`` and ``/Users`` (``/root``, ``/var/folders/...``), ``~`` and ``~name``, and
-a name that starts with a digit (a digit also starts a numbered directory such as ``/home/2024``,
-so the form cannot tell the two apart).
+a name that starts with a decimal digit, ``\\d`` of Python's re, category Nd in the Unicode database of the
+interpreter (a digit also starts a numbered directory such as ``/home/2024``, so the form cannot tell the two apart). A name that starts with another digit,
+such as ² or ½, starts with a word character that is no decimal digit in the Unicode database of the
+interpreter and is read (thirteenth delta reading of deep
+gate E for 7.0.0, finding L6E13-02: this sentence said a name that starts with a digit is not read).
 
 The lens on d6d89763 wrote two more past it: ``TRACE /home/x`` and ``CONNECT /home/x`` were refused
 although both are HTTP methods (RFC 9110 section 9), and ``/home/`` followed by a name whose first
 letter is not ASCII (a capital E with an acute accent) was not read at all, because the first letter
 had to be ``[A-Za-z_]``. The method list now names all nine methods of RFC 9110 and RFC 5789, and the
-first letter is any letter or ``_`` (``[^\\W\\d]``, which is Unicode-aware for a ``str`` pattern).
+first character is any word character of Python's re that is no decimal digit (``[^\\W\\d]``, which for a ``str``
+pattern reads every letter, ``_`` and every other alphanumeric character, such as ² and ½, that the Unicode database
+of the interpreter knows).
 """
 from __future__ import annotations
 
@@ -49,9 +54,10 @@ _HTTP_METHODS = ("GET", "PUT", "HEAD", "POST", "PATCH", "TRACE", "DELETE", "CONN
 # form), and not a request target after an HTTP method; or preceded by a `file:` URL that names this
 # machine (empty host or `localhost`), whose next slash starts the path. The name ends where a word
 # character or a dash no longer follows it, so the name alone is a path, and so is the name before a
-# slash, a quote, a comma or the end of the text. The first letter of the name is any letter or `_`
-# (`[^\W\d]`: a word character that is not a digit), so a name that starts with a letter outside
-# ASCII is read too.
+# slash, a quote, a comma or the end of the text. The first character of the name is any word character
+# of Python's re that is no decimal digit (`[^\W\d]`: a letter, `_`, or another alphanumeric character such
+# as ² or ½ that the Unicode database of the interpreter knows), so a name that starts with such a character
+# outside ASCII is read too.
 _LOCAL_PATH = re.compile(
     r"(?:(?<![\w.\-/\\])" + "".join(rf"(?<!\b{m} )" for m in _HTTP_METHODS)
     + r"|(?<=(?i:file)://)|(?<=(?i:file://localhost)))"
@@ -127,6 +133,16 @@ class NoLocalPathShipsInThePackage(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(len(local_paths(text)), 1, local_paths(text))
         self.assertEqual(local_paths("see /home/2024/x"), [], "a leading digit stays a stated limit")
+
+    def test_a_name_that_starts_with_a_digit_that_is_no_decimal_digit_is_read(self):
+        """L6E13-02: ² and ½ are word characters of Python's re and no decimal digit in the Unicode database of the
+        interpreter, so a name that starts with one is read,
+        as the docstring says; an Arabic-Indic three, a decimal digit (category Nd), is not."""
+        for c in ("\u00b2", "\u00bd"):
+            with self.subTest(c=hex(ord(c))):
+                self.assertTrue(re.fullmatch(r"\w", c) and not re.fullmatch(r"\d", c))
+                self.assertEqual(len(local_paths(f"see /home/{c}x/y")), 1)
+        self.assertEqual(local_paths("see /home/\u0663x/y"), [])
 
 
 if __name__ == "__main__":

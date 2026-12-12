@@ -34,7 +34,8 @@ from .errors import ProofBundleError, _nur_textschluessel, _origin_authentic, _o
 from ._membership import is_member, stored_str_items, type_name
 from ._wire_b64 import decode_b64
 # RFC3339-Z and 64-hex as the schemas read them (ECMA-262): one definition, not a copy. A `\d` copy here
-# took every Unicode decimal digit, so an Arabic-Indic year passed while the Rust verifier
+# took every decimal digit that the Unicode database of the interpreter knows, so an Arabic-Indic year passed
+# while the Rust verifier
 # (tools/pb_verify_rs, is_rfc3339_z) takes ASCII digits only, and the same bytes got two verdicts.
 from ._schema_shapes import RFC3339_Z as _RFC3339_Z, SHA256_HEX as _SHA256_HEX
 

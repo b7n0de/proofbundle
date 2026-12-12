@@ -942,7 +942,7 @@ def last_ats(sequence: list[list[ArchiveTimeStamp]]) -> ArchiveTimeStamp:
 
 #: The signature parts a stamp key may carry (the parts of `_SIG_ALGS`).
 _STAMP_KEY_PARTS = ("ed25519", "mldsa65")
-_STAMP_POLICY_FIELDS = ("keys", "hash_horizons", "verification_time")
+_STAMP_POLICY_FIELDS = ("keys", "hash_horizons", "verification_time", "data_hash_alg")
 _STAMP_KEY_FIELDS = ("key_id", "public_keys", "not_before", "not_after")
 
 
@@ -977,11 +977,21 @@ class StampPolicy:
     stamp's signature verifies under a policy key whose window holds the stamp's own time and its reference time;
     each stamp's hash algorithm is before its horizon at the reference time; and each hash-tree renewal comes
     before the horizon of every hash algorithm of the chain it renews. A hash algorithm without a horizon is
-    never read as one without a limit (fail-closed)."""
+    never read as one without a limit (fail-closed).
+
+    THE DATA DIGESTS (7.0.0, deep gate E, finding C700E-L3-05). ``data_hash_alg`` names the hash algorithm under
+    which the caller computed the ``data_digests`` of ``verify_sequence``. The sequence never re-hashes the data (a
+    departure from RFC 4998 section 5.2 the release notes name), so the binding of the stamps to the data rests on
+    that algorithm until V: it must be one this verifier knows, every data digest must have its length, and its
+    horizon must lie after V (``renewal:data_digests:horizon``). A policy that names none (the default None) or an
+    algorithm without a horizon is never read as one without a limit (fail-closed). Until this field a policy
+    judged the algorithm of every stamp and never the one of the data, so SHA-1 data digests verified under a
+    policy whose SHA-1 horizon lay before V."""
 
     keys: tuple
     hash_horizons: dict
     verification_time: int
+    data_hash_alg: Optional[str] = None
 
     @classmethod
     @_ein_stand(aussen={"cls": "klasse"})
@@ -993,6 +1003,9 @@ class StampPolicy:
             raise RenewalError(f"stamp policy must be an object, got {type_name(obj)} (fail-closed)")
         _genau_die_felder(obj, _STAMP_POLICY_FIELDS, "stamp policy")
         roh_keys, roh_h, v = obj["keys"], obj["hash_horizons"], obj["verification_time"]
+        dha = obj["data_hash_alg"]
+        if type(dha) is not str or not dha:
+            raise RenewalError(f"stamp policy data_hash_alg must name a hash algorithm, got {type_name(dha)} (fail-closed)")
         if type(roh_keys) is not list or not roh_keys:
             raise RenewalError(f"stamp policy keys must be a non-empty list, got {type_name(roh_keys)} (fail-closed)")
         keys = []
@@ -1030,7 +1043,7 @@ class StampPolicy:
                                    f"got {type_name(wert)} for {_rs(alg)} (fail-closed)")
         if type(v) is not int:
             raise RenewalError(f"stamp policy verification_time must be an integer, got {type_name(v)} (fail-closed)")
-        return cls(keys=tuple(keys), hash_horizons=dict(roh_h), verification_time=v)
+        return cls(keys=tuple(keys), hash_horizons=dict(roh_h), verification_time=v, data_hash_alg=dha)
 
 
 def _genau_die_felder(obj: dict, felder: tuple, was: str) -> None:
@@ -1047,6 +1060,7 @@ class _GelesenePolitik:
     keys: tuple          # of (key_id, {part: bytes}, not_before, not_after)
     hash_horizons: dict  # {str: int}
     verification_time: int
+    data_hash_alg: Optional[str]   # None: the policy names none, and the data rule fails closed
 
 
 def _stamp_policy_once(policy) -> "_GelesenePolitik | str":
@@ -1055,6 +1069,9 @@ def _stamp_policy_once(policy) -> "_GelesenePolitik | str":
     if type(policy) is not StampPolicy:
         return f"stamp_policy must be a StampPolicy, got {type_name(policy)} (fail-closed)"
     roh_keys, roh_h, v = policy.keys, policy.hash_horizons, policy.verification_time
+    dha = policy.data_hash_alg
+    if dha is not None and type(dha) is not str:
+        return f"stamp_policy.data_hash_alg must be the plain text of a hash algorithm or None, got {type_name(dha)} (fail-closed)"
     if type(v) is not int or not int_magnitude_ok(v):
         return f"stamp_policy.verification_time must be a plain int, got {type_name(v)} (fail-closed)"
     if type(roh_keys) not in (tuple, list):
@@ -1083,7 +1100,7 @@ def _stamp_policy_once(policy) -> "_GelesenePolitik | str":
         if type(alg) is not str or type(wert) is not int or not int_magnitude_ok(wert):
             return "stamp_policy.hash_horizons maps a hash algorithm name to a plain int (fail-closed)"
         horizonte[alg] = wert
-    return _GelesenePolitik(keys=tuple(keys), hash_horizons=horizonte, verification_time=v)
+    return _GelesenePolitik(keys=tuple(keys), hash_horizons=horizonte, verification_time=v, data_hash_alg=dha)
 
 
 def _alg_des_schluessels(teile: dict) -> Optional[str]:
@@ -1111,9 +1128,35 @@ def _signed_by_policy_key(a: ArchiveTimeStamp, pol: _GelesenePolitik) -> list:
             and _verify_ats_signature(a, k[1])]
 
 
-def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, pol: _GelesenePolitik) -> None:
-    """RFC 4998 section 5.3 over every stamp of ``sequence`` under ``pol`` (see `StampPolicy`). Appends one
-    failing check per broken rule and the aggregate ``renewal:every_stamp``."""
+def _data_digests_refusal(data_digests: list, pol: _GelesenePolitik) -> Optional[str]:
+    """Why the policy does not bound the data digests at V, or None (THE DATA DIGESTS of `StampPolicy`)."""
+    alg = pol.data_hash_alg
+    if alg is None:
+        return ("the stamp policy names no hash algorithm for the data digests (data_hash_alg); data digests under no "
+                "named algorithm are never read as bound without a limit (fail-closed)")
+    try:
+        laenge = len(compute_digest(b"", alg, allow_deprecated=True))
+    except ProofBundleError:
+        return (f"the stamp policy names {_rs(alg)} for the data digests, which is no hash algorithm this verifier "
+                "knows (fail-closed)")
+    if any(type(d) is not str or len(d) != laenge for d in data_digests):
+        return (f"a data digest is not of the {laenge} hex characters {_rs(alg)} gives, so it is no digest under the "
+                "algorithm the stamp policy names (fail-closed)")
+    horizon = pol.hash_horizons.get(alg)
+    if horizon is None:
+        return (f"the stamp policy names no horizon for {_rs(alg)}, the algorithm of the data digests; a missing horizon "
+                "is never read as no limit (fail-closed)")
+    if pol.verification_time >= horizon:
+        return (f"the data digests under {_rs(alg)} are relied on at V={_rs(pol.verification_time)}, not before its "
+                f"horizon {_rs(horizon)}: the sequence never re-hashes the data, so their algorithm must hold at V")
+    return None
+
+
+def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, pol: _GelesenePolitik,
+                       data_digests: list) -> None:
+    """RFC 4998 section 5.3 over every stamp of ``sequence`` under ``pol`` (see `StampPolicy`), and the algorithm of
+    the data digests at V (C700E-L3-05). Appends one failing check per broken rule and the aggregate
+    ``renewal:every_stamp``."""
     times = [a.time for a in flat]
     if not all(type(t) is int for t in times):
         result.checks.append(Check("renewal:every_stamp", False,
@@ -1172,6 +1215,10 @@ def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, p
                     f"renewal:stamp:c{ci}a{ai}:horizon", False,
                     f"{_rs(alg)} is relied on at the reference time {_rs(ref)}, not before its horizon "
                     f"{_rs(horizon)}"))
+    daten_grund = _data_digests_refusal(data_digests, pol)
+    if daten_grund is not None:
+        broken += 1
+        result.checks.append(Check("renewal:data_digests:horizon", False, daten_grund))
     if broken:
         result.checks.append(Check("renewal:every_stamp", False,
                                    f"{broken} rule(s) of the stamp policy broken over {len(flat)} ArchiveTimeStamp"))
@@ -1179,7 +1226,8 @@ def _check_every_stamp(result: VerificationResult, sequence: list, flat: list, p
         result.checks.append(Check(
             "renewal:every_stamp", True,
             f"every one of {len(flat)} ArchiveTimeStamp signatures verified under a policy key whose window holds "
-            f"its time and its reference time, every hash before its horizon, verification time V={_rs(v)}"))
+            f"its time and its reference time, every hash before its horizon, the data digests under "
+            f"{_rs(pol.data_hash_alg)} before its horizon at V, verification time V={_rs(v)}"))
 
 
 @_ein_stand(aussen={"anchor_verifier": "rueckruf"}, rp_trust=_abbild_stand)
@@ -1209,8 +1257,10 @@ def verify_sequence(sequence: list[list[ArchiveTimeStamp]], data_digests: Sequen
     ``stamp_policy`` (a `StampPolicy`, the relying party's input, never part of the sequence): every ATS's
     signature is verified under a policy key whose window holds the stamp's time and its reference time (the
     signed time of the next stamp, V for the newest), every hash algorithm is before its horizon at the reference
-    time, and every hash-tree renewal is before the horizon of the chain it renews (``renewal:stamp:*``,
-    ``renewal:renewal_before_horizon:*``, aggregate ``renewal:every_stamp``). Without ``authority_keys`` and
+    time, every hash-tree renewal is before the horizon of the chain it renews, and the algorithm the policy names
+    for ``data_digests`` (``StampPolicy.data_hash_alg``) is known, fits each digest and is before its horizon at V
+    (``renewal:stamp:*``, ``renewal:renewal_before_horizon:*``, ``renewal:data_digests:horizon``, aggregate
+    ``renewal:every_stamp``). Without ``authority_keys`` and
     ``anchor_verifier`` the policy keys also anchor the newest ATS (mode "stamp policy"). WITHOUT a stamp policy
     only the newest ATS is authenticated, as before, and the result says so in a passing check of its own,
     ``renewal:older_stamps_unchecked`` (NOT CHECKED: the older signatures, windows and horizons), so an ``.ok``
@@ -1527,7 +1577,7 @@ def verify_sequence(sequence: list[list[ArchiveTimeStamp]], data_digests: Sequen
             "NOT CHECKED: no stamp_policy supplied, so only the newest ArchiveTimeStamp is authenticated; the "
             "signatures of the older stamps, the key windows and the hash horizons were NOT checked"))
     else:
-        _check_every_stamp(result, sequence, flat, _politik)
+        _check_every_stamp(result, sequence, flat, _politik, data_digests)
 
     # 4) the newest ATS must be anchored (only the last ATS is watched, RFC 4998 operating rule). The
     #    anchor_mode is surfaced in the detail so a reader can tell a real signature from the weak

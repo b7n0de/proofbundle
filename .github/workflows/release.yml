@@ -433,6 +433,51 @@ jobs:
           test -s /tmp/release_notes.md
           sha256sum -c /tmp/release_notes.md.sha256
 
+      - name: The files for the release page are the attested ones, checked before the draft
+        # THE CORE RULE ASKS FOR IT (owner answer B on card OA-969bbef1b7, reading of the 7.0.0 release plan,
+        # round 30): each artifact made after the signing GO is checked before it is published, with its SHA-256
+        # in the log of the run. The steps above compared the built pair with the owner-signed candidate and
+        # attested it, then wrote SHA256SUMS and the copy of the provenance for the release page. This step first
+        # prints the SHA-256 of every file the four upload patterns of the draft step match, then checks that each
+        # pattern matches exactly one file, that the wheel and the sdist carry the recorded digests, that
+        # SHA256SUMS names exactly those, that the copy is byte for byte the file the attestation step wrote, and
+        # that this file holds one statement whose subjects are exactly the wheel and the sdist with those
+        # digests. The script holds the four patterns in DRAFT_GLOBS, and a test reads the whole `files:` value of the
+        # draft step below as YAML gives it to the action and holds it equal to them. The next step verifies the signature over that same file. A failure in
+        # either ends the job before the draft: nothing is attached to a draft or published to PyPI. The artifact
+        # upload for the publish job and the attestation stay; they come before this step. No token; it reads
+        # files only.
+        env:
+          WHEEL_SHA256: ${{ steps.digests.outputs.wheel }}
+          SDIST_SHA256: ${{ steps.digests.outputs.sdist }}
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          python scripts/release_page_files_match_attested.py --version "${GITHUB_REF_NAME#v}" \
+            --wheel-sha256 "$WHEEL_SHA256" --sdist-sha256 "$SDIST_SHA256" --bundle "$BUNDLE_PATH"
+
+      - name: The attestation output verifies for the wheel and the sdist, bound to this tag's release workflow
+        # THE SIGNATURE OVER THE STATEMENT THE STEP ABOVE READ (Codex, round 12 of the reading of this step).
+        # `--bundle` makes gh verify the attestation output itself, the file the step above compared with the copy
+        # for the release page and whose subjects it read, not an attestation fetched from the API by the digest
+        # of a file. gh checks the signature against the Sigstore trust root, that the file's digest is a subject,
+        # and that the certificate names this repository, and with `--signer-workflow` and `--source-ref` that it
+        # is release.yml run for this tag. Measured on 2026-12-07 with the wheel, the sdist and the bundle of
+        # 6.6.1 and no login: both passed; a bundle with one byte of its payload changed, another repository,
+        # another tag and another workflow were each refused. No token, since gh needed no login there. NOT
+        # MEASURED in this job; the trust root comes over the network, hence up to three attempts per file, 15
+        # seconds apart, each a full verification. A third failure ends the job before the draft.
+        env:
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          for f in dist/*.whl dist/*.tar.gz; do
+            n=1
+            until gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "$GITHUB_REF"; do
+              if [ "$n" -ge 3 ]; then echo "the attestation output does not verify for $f, attempt $n of 3"; exit 1; fi
+              n=$((n + 1)); sleep 15
+            done
+          done
+
       - name: Create the GitHub Release as a DRAFT (no DOI yet)
         id: draft
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
