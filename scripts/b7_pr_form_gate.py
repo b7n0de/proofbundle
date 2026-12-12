@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A pull request carries a milestone, and its description ends with the house footer.
+"""A pull request carries a milestone, and its description ends with the house footer; two kinds are exempt.
 
 Owner decision 2026-09-28: every pull request in this repository carries a milestone from the moment
 it opens. Its description ends with the house footer, and it carries no tool attribution, no session
@@ -10,9 +10,17 @@ one sentence, `Assisted by little helpers.`, without brackets and without names.
   (b) the description ends with exactly the footer sentence;
   (c) the description carries no tool attribution, no session link and no retired sentence.
 
+WHO THE RULES APPLY TO. Every pull request, with two exemptions, each named below: Dependabot's from all three
+(DEPENDABOT), and a fork pull request of an outside author from (b) (FORK PULL REQUESTS OF OUTSIDE AUTHORS). Every
+statement in this file about a rule, above this paragraph and below it, in the docstring and in the comments, speaks of
+the pull requests that rule applies to; the owner decisions above are quoted as they were made. Dependabot comes first:
+a pull request of Dependabot is described as Dependabot's, whatever its head.
+
 WHAT IS READ. The event payload the runner writes for this run, `$GITHUB_EVENT_PATH`: the fields
-`pull_request.milestone`, `pull_request.body` and, for the transition below, `pull_request.created_at`.
-No API call, no token. Its own workflow, `.github/workflows/pr-form.yml`, runs this script and starts
+`pull_request.milestone`, `pull_request.body` and, for the transition below, `pull_request.created_at`; for
+the two exemptions, `pull_request.user` (DEPENDABOT), and `pull_request.author_association`, `pull_request.head.repo`
+with its `fork` and `full_name`, and the `full_name` of `pull_request.base.repo` (FORK PULL REQUESTS OF OUTSIDE
+AUTHORS). No API call, no token. Its own workflow, `.github/workflows/pr-form.yml`, runs this script and starts
 a run on `edited`, `milestoned` and `demilestoned`, so a changed description or milestone is judged by
 a run that reads the new state; ci.yml does not run it and does not start on those events.
 
@@ -24,8 +32,8 @@ after the footer.
 THE TRANSITION. Before 2026-10-17 the footer was two lines, `OLD_FOOTER`, with one empty line between
 them. A pull request opened before `NEW_FOOTER_FROM`, by its `created_at`, may still end with them, so
 an open pull request does not turn red on its next event; one opened from that moment on ends with the
-sentence. A description that ends with the old lines and a payload whose `created_at` cannot be read
-is red and says NOT MEASURABLE. Older texts on GitHub are not rewritten.
+sentence. Where (b) applies, a description that ends with the old lines and a payload whose `created_at`
+cannot be read is red and says NOT MEASURABLE. Older texts on GitHub are not rewritten.
 
 WHAT (c) READS. The description is folded before the search: HTML character references resolved,
 NFKC, format characters such as a zero-width space removed, case folded, whitespace runs collapsed,
@@ -52,17 +60,34 @@ DEPENDABOT (owner order of 2026-10-17, the landing band, point 5). Dependabot op
 neither a milestone nor the house footer, so its pull requests were red here for days. A pull request whose author in
 the payload, `pull_request.user`, has the login `dependabot[bot]` and the type `Bot` is green without the three rules,
 and the output says why. A login with `[bot]` belongs to a GitHub App and cannot be taken by a person; the type is held
-as well. Another app, a person named dependabot and a payload without a readable author are judged by the three rules.
+as well. Another app, a person named dependabot and a payload without a readable author are judged as every other
+pull request: by the three rules, or by (a) and (c) when the pull request is a fork pull request of an outside author.
 Only this check lets it through; every other check of the repository stays.
+
+FORK PULL REQUESTS OF OUTSIDE AUTHORS (owner card OA-3a6d27c368, option C, 2026-12-12). The footer is our statement
+about our own work. Asked of a description an outside author wrote, it would either keep their pull request red or put
+that statement in their mouth. A pull request from a fork by an author outside the repository is judged by (a) and (c)
+without (b), and the output says why. Both halves are read from the payload GitHub writes: the head repository,
+`pull_request.head.repo`, has `fork` true and a `full_name` other than that of `pull_request.base.repo`; and
+`pull_request.author_association` is one GitHub gives a person outside the repository, CONTRIBUTOR,
+FIRST_TIME_CONTRIBUTOR, FIRST_TIMER or NONE. An owner, a member or a collaborator, a pull request from a branch of this
+repository and a payload where either half cannot be read keep all three rules. Rules (a) and (c) stay for these pull
+requests as for every other one except Dependabot's: the milestone is ours to set, and a tool attribution or a session
+link is refused. The names are compared without the whitespace around them and without letter case, so a name that
+differs from the base only there is the base. Both halves are taken as GitHub writes them, as every field this gate
+reads; a payload written by someone else is outside what it decides.
 
 LIMITS, said here. An attribution in another form, such as a tool named in plain prose without a
 link, is not caught by (c); at the end of a description (b) still refuses it, because nothing may
-follow the footer. A re-run of a job reads the payload of its original event and so judges the
+follow the footer, on every pull request (b) applies to: not on Dependabot's, and not on a fork pull request of an
+outside author. A re-run of a job reads the payload of its original event and so judges the
 description as it stood then; a new event starts a run with a new payload.
 
 WHAT IS PRINTED. Never a byte of the description. The runner reads workflow commands from stdout,
 and a description is text anyone who can open a pull request writes. The output names the rules
-that failed, in fixed words, and the milestone title through repr on one line.
+that failed, in fixed words, and the milestone title through repr on one line. For a fork pull request of an outside
+author that is not Dependabot's it names the author association, one of the four fixed values; the name of the fork is
+never printed.
 
 Exit: 0 green · 1 RED, with the reasons. The contract of the release-scope title gate: an input
 this gate cannot read is RED and says NOT MEASURABLE, never a pass.
@@ -90,7 +115,7 @@ FOOTER = "Assisted by little helpers."
 #: The footer before it, the two lines in order with one empty line between them (THE TRANSITION).
 OLD_FOOTER = ("Written by an AI session of b7n0de under owner review.", "Measurement, not certification.")
 _OLD_FOOTER_TEXT = OLD_FOOTER[0] + "\n\n" + OLD_FOOTER[1]
-#: From this moment on a pull request ends with the sentence; one whose `created_at` lies before it may still end with
+#: From this moment on a pull request (b) applies to ends with the sentence; one whose `created_at` lies before it may still end with
 #: the old lines. It lies after the landing of this rule, not at the moment it was written: until the rule is on main,
 #: the gate a pull request runs is the old one and requires the old lines, so a pull request opened in between carries
 #: them. If the rule lands later than this moment, a pull request opened in between turns red on its next event.
@@ -437,6 +462,33 @@ def _is_dependabot(pr: dict) -> bool:
     return isinstance(user, dict) and (user.get("login"), user.get("type")) == DEPENDABOT
 
 
+#: The author associations GitHub gives a person outside the repository (FORK PULL REQUESTS OF OUTSIDE AUTHORS). An
+#: owner, a member, a collaborator, a mannequin and any other value keep rule (b).
+OUTSIDE_AUTHOR = frozenset(("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"))
+
+
+def _repo(pr: dict, side: str) -> dict | None:
+    """The repository object of `pull_request.head` or `pull_request.base`, or None when the payload carries none."""
+    seite = pr.get(side)
+    repo = seite.get("repo") if isinstance(seite, dict) else None
+    return repo if isinstance(repo, dict) else None
+
+
+def _is_outside_fork(pr: dict) -> bool:
+    """Whether the head is a fork, another repository than the base, and the author is outside this repository, each
+    read exactly as GitHub writes it; anything unreadable keeps rule (b)."""
+    kopf, basis = _repo(pr, "head"), _repo(pr, "base")
+    if kopf is None or basis is None or kopf.get("fork") is not True:
+        return False
+    k, b = kopf.get("full_name"), basis.get("full_name")
+    if not (isinstance(k, str) and isinstance(b, str) and k.strip() and b.strip()):
+        return False
+    if k.strip().casefold() == b.strip().casefold():
+        return False
+    verhaeltnis = pr.get("author_association")
+    return isinstance(verhaeltnis, str) and verhaeltnis in OUTSIDE_AUTHOR
+
+
 def judge(payload: object) -> tuple[list[str], str | None]:
     """The reasons for RED, empty when green, and the milestone title when there is one."""
     pr = payload.get("pull_request") if isinstance(payload, dict) else None
@@ -444,6 +496,8 @@ def judge(payload: object) -> tuple[list[str], str | None]:
         return ["NOT MEASURABLE: the event payload carries no pull_request object"], None
     if _is_dependabot(pr):
         return [], None
+    # (b) is not asked of a fork pull request by an outside author (FORK PULL REQUESTS OF OUTSIDE AUTHORS)
+    regel_b = not _is_outside_fork(pr)
     reasons: list[str] = []
     title = None
     if "milestone" not in pr:
@@ -458,16 +512,18 @@ def judge(payload: object) -> tuple[list[str], str | None]:
         else:
             reasons.append("(a) NOT MEASURABLE: the milestone is not an object with a title")
     if "body" not in pr:
-        reasons.append("(b) NOT MEASURABLE: the payload's pull request has no body field")
+        if regel_b:
+            reasons.append("(b) NOT MEASURABLE: the payload's pull request has no body field")
         reasons.append("(c) NOT MEASURABLE: the payload's pull request has no body field")
         return reasons, title
     # GitHub sends null for an empty description; an empty description has no footer.
     body = "" if pr["body"] is None else pr["body"]
     if not isinstance(body, str):
-        reasons.append("(b) NOT MEASURABLE: the description is not text")
+        if regel_b:
+            reasons.append("(b) NOT MEASURABLE: the description is not text")
         reasons.append("(c) NOT MEASURABLE: the description is not text")
         return reasons, title
-    finding = footer_finding(pr, body)
+    finding = footer_finding(pr, body) if regel_b else None
     if finding is not None:
         reasons.append(finding)
     try:
@@ -482,16 +538,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--event", required=True, type=pathlib.Path,
                         help="the event payload of the run, $GITHUB_EVENT_PATH")
     args = parser.parse_args(argv)
+    pr = None
     try:
         payload = json.loads(args.event.read_bytes())
     except (OSError, ValueError) as exc:
         reasons, title = [f"NOT MEASURABLE: the event payload cannot be read ({type(exc).__name__})"], None
     else:
         reasons, title = judge(payload)
+        pr = payload.get("pull_request") if isinstance(payload, dict) else None
     print("pr-form: RED" if reasons else "pr-form: green")
-    pr = payload.get("pull_request") if not reasons and isinstance(payload, dict) else None
     if isinstance(pr, dict) and _is_dependabot(pr):
         print(f"  the author is {DEPENDABOT[0]}; the form rules do not apply to its pull requests")
+    elif isinstance(pr, dict) and _is_outside_fork(pr):
+        # the association printed is one of the four fixed values of OUTSIDE_AUTHOR; the fork's name and the description
+        # are not printed
+        print(f"  (b) does not apply: the head is a fork, and the author association {pr['author_association']} is "
+              "outside this repository")
     for reason in reasons:
         print(f"  {reason}")
     if title is not None:
