@@ -450,3 +450,12 @@ def test_the_walk_ends_at_the_first_line_out_of_place():
     befunde = _befunde(t)
     assert any(b.startswith("line 2 of the head is not a blank line") for b in befunde), befunde
     assert not any("the image of the head points at" in b for b in befunde), befunde
+
+
+@pytest.mark.parametrize("zeile,zellen", [
+    ("| a | b | c |", ["a", "b", "c"]), ("| a | b | c", ["a", "b", "c"]), ("| a \\| b | c |", ["a \\| b", "c"]),
+    ("| a \\\\| b | c | d |", ["a \\\\", "b", "c", "d"]), ("| a | | c |", ["a", "", "c"]), ("a | b | c", None),
+])
+def test_the_cells_of_a_row_as_markdown_reads_them(zeile, zellen):
+    """The cell reader on its own, including a line without its leading bar, which is no row of the table."""
+    assert M._zellen(zeile) == zellen
