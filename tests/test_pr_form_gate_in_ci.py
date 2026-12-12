@@ -1,7 +1,8 @@
 """The pull-request form gate has its own workflow, and the workflow runs when the form changes.
 
 Owner decision 2026-09-28: every pull request carries a milestone from the moment it opens, and its
-description ends with the house footer. The judgement lives in `b7_pr_form_gate.py`; this module
+description ends with the house footer; the exemptions since then are named in `b7_pr_form_gate.py` under WHO THE
+RULES APPLY TO. The judgement lives in `b7_pr_form_gate.py`; this module
 holds the other half, the one that decides whether the judgement is ever made. A gate that nothing
 calls is a file, and a gate that runs only on a push judges a description that may have been edited
 since: a milestone removed at 10:00 stays green until somebody pushes.

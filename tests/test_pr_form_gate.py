@@ -5,13 +5,16 @@ it opens. Its description ends with the house footer, and it carries no tool att
 link and neither of the two retired closing sentences. Owner word of 2026-10-17: the footer is the one
 sentence `Assisted by little helpers.`; a pull request opened before the change may still end with the
 two lines of the old footer. `scripts/b7_pr_form_gate.py` judges the three from the event payload the
-runner writes.
+runner writes. The two exemptions, Dependabot's pull requests and fork pull requests of outside authors, have their own
+test files; every case here whose payload carries a readable pull request object is a pull request of neither kind,
+so all three rules apply to it.
 
 EVERY RULE HAS RED CASES ONLY IT CAN CATCH. An attribution placed before a correct footer is
 invisible to the footer rule, so only rule (c) can turn it red; a description with the footer and
-nothing else wrong is red only through a missing milestone. Each red case asserts which rule named
-it and that the other two stayed silent, so a rule that is removed or weakened turns its own cases
-red instead of hiding behind a neighbour.
+nothing else wrong is red only through a missing milestone. Each red case that isolates one rule
+asserts which rule named it and that the other two stayed silent, so a rule that is removed or weakened
+turns its own cases red instead of hiding behind a neighbour; the cases that name two or three rules
+assert exactly those, and a description that is not text asserts its own rule and NOT MEASURABLE.
 
 The tool and address names in the cases are placeholders. The rules are written against the form
 of an attribution and of a session link, not against a list of names.
