@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# BETRIEBSART: ci · release.yml ruft es in check-draft-page und publish-release
+# BETRIEBSART: ci · release.yml calls it in check-draft-page and publish-release
 """The release page GitHub stores is the checked notes file of the tag, byte for byte, read back after it was written.
 
 WHY THIS EXISTS. Until 7.0.0 the page went out as the rendered technical text, and the page in the house form had to be put

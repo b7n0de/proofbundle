@@ -14,16 +14,29 @@ that a gate in the run must hold as well, and each has its cases below:
 - two equal runs proved nothing (wega_r7, P1): the second read is compared with the digest recorded before the draft, never
   with the first read, and the check keeps no state between runs.
 
-LIMITS. The workflow cases read the text of `release.yml`, not a run of it; what GitHub stores is measured on the page of
-7.0.0, whose body read through the API is byte for byte `release_notes/RELEASE_NOTES_v7.0.0.md` at the tag (measured
-13 December 2026 20:31Z, sha256 6e2bb5ab…, 72553 bytes, LF line ends).
+THE FINDINGS OF THE FIRST READING ARE CASES TOO (Codex, reading r1 of this change, 13 December 2026):
+- a draft could lie unreported when its asset upload failed after it was created: the notice fires whenever a job did not
+  succeed and reports what it measures on GitHub, also without a release id;
+- the PATCH published whatever body the draft held after its read: it now sends the checked bytes itself, and a case
+  changes the draft between its read and the publishing;
+- the notice said "not published" after a failed read-back of a published page: it says what the listing shows;
+- the case with the quoted example fell on the structure as well: a page whose real technical block alone differs must
+  fall on the comparison.
+
+LIMITS. Most workflow cases read the text of `release.yml`; the cases marked RUN execute the shell of a step with bash
+against a fake `gh` that keeps a release object in a file, so they measure the shell, not GitHub. What GitHub stores is
+measured on the page of 7.0.0, whose body read through the API is byte for byte `release_notes/RELEASE_NOTES_v7.0.0.md`
+at the tag (measured 13 December 2026 20:31Z, sha256 6e2bb5ab…, 72553 bytes, LF line ends); for a body sent with
+`gh api -F body=@file` it is NOT MEASURED before the next release.
 """
 from __future__ import annotations
 
 import hashlib
 import importlib.util
+import itertools
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -32,6 +45,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "release_page_matches_notes.py"
+NOTICE = REPO / "scripts" / "release_orphan_notice.py"
 HYGIENE = REPO / "scripts" / "release_text_hygiene.py"
 WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 RN = REPO / "release_notes"
@@ -189,6 +203,24 @@ def test_a_technical_block_quoted_in_a_fence_never_makes_a_page_pass():
         assert h.hausform_befunde(falsch, "7.0.0", readme, technisch, False, changelog), falsch[-200:]
 
 
+def test_a_page_whose_real_technical_block_alone_differs_falls_on_the_comparison():
+    """Codex r1: the fence cases above fall on the structure of the page as well, so they alone do not show that the
+    content of the real block is compared. Here the page is valid but for one character in its real technical block, and
+    the only finding must be the comparison with the technical text of the run."""
+    h = _mod(HYGIENE, "_hygiene_fuer_block")
+    seite = (RN / "RELEASE_NOTES_v7.0.0_house_form.md").read_text(encoding="utf-8")
+    technisch = (RN / "RELEASE_NOTES_v7.0.0.md").read_text(encoding="utf-8")
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    kopf, _, rest = seite.partition("\n## Technical details")
+    echter_block = "## Technical details" + rest
+    assert kopf + "\n" + echter_block == seite
+    anderer = echter_block.replace(technisch, technisch.replace("proofbundle", "proofbundIe", 1))
+    assert anderer != echter_block
+    assert h.hausform_befunde(kopf + "\n" + anderer, "7.0.0", readme, technisch, False, changelog) == [
+        "the collapsed technical text is not the technical text byte for byte"]
+
+
 # --- the workflow ---------------------------------------------------------------------------------------------------
 
 
@@ -225,9 +257,9 @@ def test_the_page_is_taken_from_the_commit_of_the_tag_and_held_to_the_house_form
 
 
 def test_the_draft_page_is_read_back_in_its_own_job_before_anything_is_uploaded():
-    """The read-back of the draft is its own job: a failed check inside the job that made the draft would leave a draft
-    behind that orphan-draft-notice, which fires only after a build that succeeded, would not report. publish-pypi needs
-    this job, so nothing is uploaded unless the draft page is the checked file, and the notice names this job too."""
+    """The read-back of the draft is its own job, so a page that is not the checked file is a failed job of its own name.
+    publish-pypi needs this job, so nothing is uploaded unless the draft page is the checked file, and the notice names
+    this job too."""
     jobs = _jobs()
     job = jobs["check-draft-page"]
     assert job["needs"] == "build-and-attest" or job["needs"] == ["build-and-attest"]
@@ -238,17 +270,15 @@ def test_the_draft_page_is_read_back_in_its_own_job_before_anything_is_uploaded(
     _, s = _schritt(steps, "The draft page is the checked file, read back from GitHub")
     assert s["env"]["REL_ID"] == "${{ needs.build-and-attest.outputs.release-id }}"
     assert s["env"]["NOTES_SHA256"] == "${{ needs.build-and-attest.outputs.notes-sha256 }}"
-    run = " ".join(s["run"].split())
+    run = " ".join(s["run"].replace("\\\n", " ").split())
     assert 'test -n "$REL_ID"' in run
-    assert 'gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > /tmp/release_page_draft.json' in run
-    assert ('python3 -I scripts/release_page_matches_notes.py --release-json /tmp/release_page_draft.json '
+    assert 'gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > "$RUNNER_TEMP/release_page_draft.json"' in run
+    assert ('python3 -I scripts/release_page_matches_notes.py --release-json "$RUNNER_TEMP/release_page_draft.json" '
             '--repo "$GITHUB_REPOSITORY" --release-id "$REL_ID" --tag "$GITHUB_REF_NAME" '
             '--expect-sha256 "$NOTES_SHA256" --expect-draft true') in run
     pypi = jobs["publish-pypi"]["needs"]
     assert "check-draft-page" in ([pypi] if isinstance(pypi, str) else pypi)
-    notice = jobs["orphan-draft-notice"]
-    assert "check-draft-page" in notice["needs"]
-    assert "needs.check-draft-page.result != 'success'" in notice["if"]
+    assert "check-draft-page" in jobs["orphan-draft-notice"]["needs"]
 
 
 def test_the_published_page_is_compared_with_the_digest_recorded_before_the_draft_not_with_the_first_read():
@@ -262,9 +292,9 @@ def test_the_published_page_is_compared_with_the_digest_recorded_before_the_draf
     k, s = _schritt(steps, "The published page is the checked file, read back from GitHub")
     assert i < k
     assert s["env"]["NOTES_SHA256"] == "${{ needs.build-and-attest.outputs.notes-sha256 }}"
-    run = " ".join(s["run"].split())
-    assert 'gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > /tmp/release_page_published.json' in run
-    assert ('python3 -I scripts/release_page_matches_notes.py --release-json /tmp/release_page_published.json '
+    run = " ".join(s["run"].replace("\\\n", " ").split())
+    assert 'gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > "$RUNNER_TEMP/release_page_published.json"' in run
+    assert ('python3 -I scripts/release_page_matches_notes.py --release-json "$RUNNER_TEMP/release_page_published.json" '
             '--repo "$GITHUB_REPOSITORY" --release-id "$REL_ID" --tag "$TAG" --expect-sha256 "$NOTES_SHA256" '
             '--expect-draft false') in run
     assert "release_page_draft.json" not in run
@@ -283,3 +313,235 @@ def test_no_step_writes_the_page_another_way():
             assert "body" not in mit, (name, step.get("name"))
             if "body_path" in mit:
                 assert mit["body_path"] == "/tmp/release_notes.md", (name, step.get("name"))
+            # A body sent through the API is the checked file of the tag, compared with the recorded digest before;
+            # counted over the commands of the step, without its comment lines.
+            befehle = "\n".join(z for z in run.splitlines() if not z.lstrip().startswith("#"))
+            assert befehle.count("body=") == befehle.count(_PATCH_BODY), (name, step.get("name"))
+            if "-X PATCH" in befehle:
+                assert _PATCH_BODY in befehle, (name, step.get("name"))
+                assert befehle.index(_VERGLEICH) < befehle.index("-X PATCH"), (name, step.get("name"))
+
+
+# --- the publishing sends the checked bytes, and the notice measures what is left (Codex r1) -----------------------
+
+_PATCH_BODY = '-F body=@"$RUNNER_TEMP/release_notes.md"'
+_VERGLEICH = 'if [ -z "${NOTES_SHA256:-}" ] || [ "$got" != "$NOTES_SHA256" ]; then'
+
+# A fake `gh` for the RUN cases: it keeps one release object in a state file, answers the reads the steps make, applies a
+# PATCH to that object the way the REST API does for these fields, and can fail the listing.
+_FAKE_GH = '''#!{python}
+import json, os, sys
+pfad = os.environ["FAKE_GH_STATE"]
+with open(pfad, encoding="utf-8") as h:
+    st = json.load(h)
+a = sys.argv[1:]
+st.setdefault("calls", []).append(a)
+def fertig(rc, out=None):
+    with open(pfad, "w", encoding="utf-8") as h:
+        json.dump(st, h)
+    if out is not None:
+        print(out)
+    sys.exit(rc)
+if not a or a[0] != "api":
+    fertig(2)
+a = a[1:]
+methode = "GET"
+if "-X" in a:
+    i = a.index("-X")
+    methode = a[i + 1]
+    del a[i:i + 2]
+pfad_api, rest = a[0], a[1:]
+rel = st["release"]
+if pfad_api.endswith("/releases?per_page=100"):
+    if st.get("listing_fails"):
+        fertig(1)
+    fertig(0, json.dumps([rel] + st.get("others", [])))
+if methode == "PATCH":
+    for flag, kv in zip(rest[0::2], rest[1::2]):
+        k, _, v = kv.partition("=")
+        if flag == "-F" and v.startswith("@"):
+            with open(v[1:], "rb") as h:
+                v = h.read().decode("utf-8")
+        elif flag == "-F" and v in ("true", "false"):
+            v = v == "true"
+        rel[k] = v
+    fertig(0, json.dumps(rel))
+if "--jq" in rest:
+    fertig(0, "true" if rel["draft"] is True else "false")
+fertig(0, json.dumps(rel))
+'''
+
+
+def _welt(tmp_path: Path, body: str, *, draft: bool = True, notes: bytes = NOTES, **state) -> dict:
+    """A tagged commit that holds the page, a fake gh with one release object, and the env of the steps."""
+    tagrepo = tmp_path / "tag"
+    (tagrepo / "release_notes").mkdir(parents=True)
+    (tagrepo / "release_notes" / f"RELEASE_NOTES_{TAG}_house_form.md").write_bytes(notes)
+    home = tmp_path / "home"
+    home.mkdir()
+    git_env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
+               "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    for befehl in (["init", "-q"], ["add", "-A"],
+                   ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                    "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "tag"]):
+        subprocess.run(["git", *befehl], cwd=str(tagrepo), env=git_env, check=True, capture_output=True, timeout=60)
+    sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(tagrepo), env=git_env, check=True, capture_output=True,
+                         text=True, timeout=60).stdout.strip()
+    binord = tmp_path / "bin"
+    binord.mkdir()
+    gh = binord / "gh"
+    gh.write_text(_FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
+    gh.chmod(0o755)
+    zustand = tmp_path / "gh_state.json"
+    zustand.write_text(json.dumps({"release": _release(body, draft=draft), **state}), encoding="utf-8")
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    env = dict(git_env, PATH=f"{binord}{os.pathsep}{git_env['PATH']}", FAKE_GH_STATE=str(zustand),
+               GITHUB_REPOSITORY=REPO_NAME, GITHUB_REF_NAME=TAG, TAG=TAG, REL_ID=str(REL_ID), MAKE_LATEST="true",
+               NOTES_SHA256=hashlib.sha256(notes).hexdigest(), GITHUB_SHA=sha, RUNNER_TEMP=str(runner))
+    return {"env": env, "tagrepo": tagrepo, "zustand": zustand}
+
+
+def _lauf(welt: dict, script: str, cwd: Path, **env) -> tuple:
+    """RUN: the shell of a step as GitHub runs it (bash --noprofile --norc -eo pipefail)."""
+    r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=str(cwd),
+                       env=dict(welt["env"], **env), capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout + r.stderr
+
+
+def _zustand(welt: dict) -> dict:
+    return json.loads(welt["zustand"].read_text(encoding="utf-8"))
+
+
+def _schritt_run(job: str, anfang: str) -> str:
+    return _schritt(_jobs()[job]["steps"], anfang)[1]["run"]
+
+
+def test_publishing_sends_the_checked_bytes_even_when_the_draft_changed_after_its_read(tmp_path):
+    """RUN. Codex r1 P0 2: the draft page was read before the upload, and a PATCH with only draft=false published whatever
+    body the draft held by then. Here the draft is changed after its read; publishing must put the checked file of the tag
+    on the page, and the read-back of the published page must pass. The second half removes the body from the PATCH and
+    shows that the case falls without it."""
+    geaendert = NOTES.decode("utf-8").replace("One line", "Another line")
+    publish = _schritt_run("publish-release", "Publish the draft release")
+    rueck = _schritt_run("publish-release", "The published page is the checked file, read back from GitHub")
+    welt = _welt(tmp_path / "mit", geaendert)
+    rc, out = _lauf(welt, publish, welt["tagrepo"])
+    assert rc == 0, out
+    rel = _zustand(welt)["release"]
+    assert rel["body"].encode("utf-8") == NOTES and rel["draft"] is False and rel["make_latest"] == "true"
+    rc, out = _lauf(welt, rueck, REPO)
+    assert rc == 0, out
+    assert publish.count(_PATCH_BODY) == 1
+    ohne = publish.replace(" " + _PATCH_BODY, "")
+    welt = _welt(tmp_path / "ohne", geaendert)
+    rc, out = _lauf(welt, ohne, welt["tagrepo"])
+    assert rc == 0, out
+    assert _zustand(welt)["release"]["body"] == geaendert
+    rc, out = _lauf(welt, rueck, REPO)
+    assert rc == 1, out
+
+
+@pytest.mark.parametrize("notes_sha256", ["", "0" * 64, hashlib.sha256(b"another file").hexdigest()])
+def test_publishing_stops_before_the_patch_when_the_page_of_the_tag_is_not_the_checked_file(tmp_path, notes_sha256):
+    """RUN. No recorded digest, or one the page of the tag does not have: nothing is published."""
+    welt = _welt(tmp_path, NOTES.decode("utf-8"))
+    rc, out = _lauf(welt, _schritt_run("publish-release", "Publish the draft release"), welt["tagrepo"],
+                    NOTES_SHA256=notes_sha256)
+    assert rc != 0, out
+    st = _zustand(welt)
+    assert st["release"]["draft"] is True
+    assert not any("PATCH" in c for c in st["calls"]), st["calls"]
+
+
+def test_the_draft_read_back_step_refuses_a_changed_draft(tmp_path):
+    """RUN: the step of check-draft-page against a draft whose body is not the checked file."""
+    welt = _welt(tmp_path, NOTES.decode("utf-8") + "\n")
+    rc, out = _lauf(welt, _schritt_run("check-draft-page", "The draft page is the checked file"), REPO)
+    assert rc == 1, out
+    welt = _welt(tmp_path / "gleich", NOTES.decode("utf-8"))
+    rc, out = _lauf(welt, _schritt_run("check-draft-page", "The draft page is the checked file"), REPO)
+    assert rc == 0, out
+
+
+def _notiz(tmp_path: Path, **state) -> tuple:
+    welt = _welt(tmp_path, NOTES.decode("utf-8"), **state)
+    return _lauf(welt, _schritt_run("orphan-draft-notice", "Say what the run left behind"), REPO, REL_ID="",
+                 BUILD="failure", PAGE="skipped", PYPI="skipped", PUB="skipped")
+
+
+def test_the_notice_names_a_draft_that_a_failed_upload_left_without_a_release_id(tmp_path):
+    """RUN. Codex r1 P0 1: the draft step creates the draft and then uploads; a failed upload fails the build and names no
+    release id. The notice finds the draft by its tag and names its id, with the remedy by that id."""
+    rc, out = _notiz(tmp_path)
+    assert rc == 0, out
+    assert "title=A draft is left behind" in out and f"(id {REL_ID})" in out
+    assert f"gh api -X DELETE repos/{REPO_NAME}/releases/{REL_ID}" in out
+    assert "build-and-attest=failure" in out
+
+
+def test_the_notice_says_the_release_is_public_after_a_failed_read_back_of_the_published_page(tmp_path):
+    """RUN. Codex r1 P1 1: after a failed read-back of the published page the release IS public; the notice says that and
+    offers no deletion."""
+    welt = _welt(tmp_path, NOTES.decode("utf-8"), draft=False)
+    rc, out = _lauf(welt, _schritt_run("orphan-draft-notice", "Say what the run left behind"), REPO,
+                    BUILD="success", PAGE="success", PYPI="success", PUB="failure")
+    assert rc == 0, out
+    assert "IS public" in out and "DELETE" not in out and "is not published" not in out
+
+
+def test_the_notice_says_not_measured_when_the_listing_cannot_be_read(tmp_path):
+    rc, out = _notiz(tmp_path, listing_fails=True)
+    assert rc == 0, out
+    assert "NOT MEASURED" in out and "No release" not in out and "left behind" not in out
+
+
+def _notice(tmp_path: Path, roh: str, *extra: str) -> tuple:
+    lj = tmp_path / "releases.json"
+    lj.write_text(roh, encoding="utf-8")
+    r = subprocess.run([sys.executable, "-I", str(NOTICE), "--releases-json", str(lj), "--repo", REPO_NAME, "--tag", TAG,
+                        *extra], capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("roh", ["", "{", "null", "{}", "[1]", '"x"'])
+def test_a_listing_that_is_no_list_of_releases_is_not_measured(tmp_path, roh):
+    rc, out = _notice(tmp_path, roh)
+    assert rc == 0, out
+    assert "NOT MEASURED" in out and "No release" not in out
+
+
+@pytest.mark.parametrize("fremd", [{"tag": "v9.8.8"}, {"repo": "someone/proofbundle"}])
+def test_a_release_of_another_tag_or_repository_counts_for_nothing(tmp_path, fremd):
+    rc, out = _notice(tmp_path, json.dumps([_release("x", **fremd)]))
+    assert rc == 0, out
+    assert "title=No release of this tag" in out and "left behind" not in out
+
+
+def test_a_release_without_a_draft_state_and_an_unlisted_release_id_are_said(tmp_path):
+    r = _release("x")
+    del r["draft"]
+    rc, out = _notice(tmp_path, json.dumps([r]), "--release-id", "42")
+    assert rc == 0, out
+    assert "names no draft state" in out and "release id 42" in out
+    rc, out = _notice(tmp_path, json.dumps([]), "--release-id", "")
+    assert "title=No release of this tag" in out and "release id" not in out
+
+
+def test_the_notice_fires_whenever_a_job_of_the_run_did_not_succeed():
+    """The `if` of the notice, evaluated for every combination of the four results it reads: it fires exactly when one of
+    them is not success, so a failed build after its draft step is no longer silent."""
+    job = _jobs()["orphan-draft-notice"]
+    assert job["permissions"] == {"contents": "write"}
+    _, c = _schritt(job["steps"], "Check out the tag for the notice")
+    assert c["with"]["persist-credentials"] is False
+    namen = ["build-and-attest", "check-draft-page", "publish-pypi", "publish-release"]
+    assert job["needs"] == namen
+    ausdruck = " ".join(job["if"].split())
+    assert ausdruck.startswith("always() && ")
+    py = ausdruck.replace("always()", "True").replace("&&", " and ").replace("||", " or ")
+    py = re.sub(r"needs\.([a-z-]+)\.result", lambda m: f"R[{m.group(1)!r}]", py)
+    assert re.fullmatch(r"[\sA-Za-z\[\]'()=!-]+", py), py
+    for werte in itertools.product(["success", "failure", "cancelled", "skipped"], repeat=4):
+        R = dict(zip(namen, werte))
+        assert eval(py, {"__builtins__": {}}, {"R": R}) == any(w != "success" for w in werte), R  # noqa: S307
