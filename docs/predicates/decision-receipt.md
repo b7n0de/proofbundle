@@ -9,7 +9,7 @@ is the consensus reached with an external collaborator on
 [anchor-binding rationale](https://github.com/b7n0de/proofbundle/issues/7#issuecomment-4931914705) and the
 maintainer [confirmation](https://github.com/b7n0de/proofbundle/issues/7#issuecomment-4932813354) ("converging
 on the same bytes"). The upstream in-toto/attestation#565 thread and the #7 iteration are archived verbatim at
-`audit_artifacts/thread_565_snapshot.md`.
+`audit_artifacts/development_history/thread_565_snapshot.md`.
 
 ## 1. Purpose
 
