@@ -258,7 +258,29 @@ FAELLE = [
                                                               t[t.index("## Check it yourself\n"):t.index("\n## Technical details\n")])
      + t[t.index("\n## Technical details\n"):],
      "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
+    # Codex riegel_r6 finding 1: a repository URL as the text of a link to another host, and the path of the repository on
+    # another host, link nothing of the repository; only the target counts, by host and path segment.
+    ("a repository URL as the text of a link to another host",
+     lambda t: _im_pruefen(t, lambda a: re.sub(r"\[[^\]]*\]\((https://github\.com/b7n0de/proofbundle/[^)]+)\)", r"[\1](https://example.org)", a)),
+     "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
+    ("the path of the repository on another host",
+     lambda t: _im_pruefen(t, lambda a: a.replace("https://github.com/b7n0de/proofbundle/blob/v7.0.0/",
+                                                  "https://example.org/b7n0de/proofbundle/v7.0.0/")),
+     "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
 ]
+
+
+def _im_pruefen(t: str, aendern) -> str:
+    """Changes only the section Check it yourself of the page."""
+    a, b = t.index("## Check it yourself\n"), t.index("\n## Technical details\n")
+    return t[:a] + aendern(t[a:b]) + t[b:]
+
+
+#: The links of Check it yourself without the two at the start of the last line, so that the first line carries the only
+#: link into the repository (Codex riegel_r6 findings 2 and 3).
+_NUR_ERSTE_ZEILE = ("[CHANGELOG](https://github.com/b7n0de/proofbundle/blob/v7.0.0/CHANGELOG.md) · [Known limitations for 7.0.0]"
+                    "(https://github.com/b7n0de/proofbundle/blob/v7.0.0/docs/residual_risk/RESTRISIKO_700.md) · ")
+_RELEASE_LINK = "[RELEASE.md](https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md#verifying-a-published-release-anyone)"
 
 
 @pytest.mark.parametrize("name,aendern,erwartet", FAELLE, ids=[f[0] for f in FAELLE])
@@ -286,6 +308,14 @@ GUELTIG = [
     ("a bare URL in text links the repository",
      _ersetze("[RELEASE.md](https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md#verifying-a-published-release-anyone)",
               "https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md#verifying-a-published-release-anyone")),
+    # Codex riegel_r6 finding 2: the href of an HTML anchor is a link GitHub renders; here it is the only one into the repository.
+    ("an HTML anchor is the only link into the repository",
+     lambda t: _im_pruefen(t, lambda a: a.replace(_NUR_ERSTE_ZEILE, "", 1).replace(
+         _RELEASE_LINK, '<a href="https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md">RELEASE.md</a>', 1))),
+    # Codex riegel_r6 finding 3: the full stop after a bare URL ends the sentence, not the path; the URL is the only link.
+    ("a bare URL at the end of a sentence is the only link into the repository",
+     lambda t: _im_pruefen(t, lambda a: a.replace(_NUR_ERSTE_ZEILE, "", 1).replace(
+         _RELEASE_LINK + ".", "https://github.com/b7n0de/proofbundle/tree/v7.0.0.", 1))),
 ]
 
 
@@ -492,9 +522,11 @@ _CL_FUSS = "\n\n## [7.0.0] - 2026-12-11\n\n- **Breaking for callers.** old\n"
     ("- x\n\nOther\n-----\n\n- **Breaking for callers.** elsewhere", False),         # a Setext heading ends it
     ("- **Breaking for callers.** real", True), ("- __Breaking for callers.__ real", True),
     ("- **Additive, non-breaking.** y", False), ("- A fix that is breaking nothing in prose.", False),
+    # Codex riegel_r6 finding 4: text on both sides of a code span is no word of its own; code after the word ends nothing
+    ("- **Break`x`ing** y", False), ("- **Breaking `x` for callers.** y", True),
 ], ids=["code_span_two_backticks", "indented_code", "fence_of_four", "escaped_asterisk", "intraword_underscores",
         "heading_in_fence", "indented_atx_heading", "setext_heading", "bold_break", "underscore_bold_break", "non_breaking",
-        "prose"])
+        "prose", "code_inside_the_word", "code_after_the_word"])
 def test_a_break_is_read_as_commonmark_renders_the_changelog(abschnitt, bruch):
     assert M.bruch_im_changelog(_CL_KOPF + abschnitt + _CL_FUSS, "7.1.0") is bruch
 
@@ -509,3 +541,57 @@ def test_the_parser_is_named_in_the_extras_the_check_runs_with():
     einbau = wf.index('python -m pip install --no-deps "markdown-it-py==4.0.0" "mdurl==0.1.2"')
     assert einbau < wf.index("python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md")
     assert wf.rindex("\n      - name: ", 0, einbau) == wf.rindex("\n      - name: ", 0, wf.index("--house-form \\\n"))
+
+
+# ── Codex riegel_r6: link targets as GitHub renders them, and the tags of the collapsed text in their order ─────────────
+
+@pytest.mark.parametrize("zeile,ziele", [
+    ("[https://github.com/b7n0de/proofbundle](https://example.org)", ["https://example.org"]),            # finding 1
+    ('See <a href="https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md">the guide</a>.',
+     ["https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md"]),                                      # finding 2
+    ("See https://github.com/b7n0de/proofbundle/tree/v7.0.0.", ["https://github.com/b7n0de/proofbundle/tree/v7.0.0"]),
+    ("(https://github.com/b7n0de/proofbundle/tree/v7.0.0)", ["https://github.com/b7n0de/proofbundle/tree/v7.0.0"]),
+    ("See https://github.com/b7n0de/proofbundle/wiki/A_(b).", ["https://github.com/b7n0de/proofbundle/wiki/A_(b)"]),
+    ("xhttps://github.com/b7n0de/proofbundle", []), ("`https://github.com/b7n0de/proofbundle`", []),
+    ('<!-- <a href="https://github.com/b7n0de/proofbundle"> -->', []),
+])
+def test_the_targets_of_a_line_as_github_renders_them(zeile, ziele):
+    assert M._links(zeile) == ziele
+
+
+@pytest.mark.parametrize("url,ins_repo", [
+    ("https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md", True),
+    ("https://raw.githubusercontent.com/b7n0de/proofbundle/v7.0.0/README.md", True),
+    ("https://GitHub.com/B7n0de/ProofBundle/tree/v7.0.0", True),
+    ("https://example.org/b7n0de/proofbundle/v7.0.0/doc", False), ("https://github.com/b7n0de/proofbundle-other/x", False),
+    ("https://github.com/x/b7n0de/proofbundle", False), ("https://github.com.example.org/b7n0de/proofbundle", False),
+])
+def test_a_link_into_the_repository_by_host_and_path_segments(url, ins_repo):
+    """Codex riegel_r6 finding 1: the repository is read from host and path segments, never as a part of a string."""
+    assert M._ins_repo(url) is ins_repo
+
+
+@pytest.mark.parametrize("roh,ende", [
+    ("https://x.org/a.", "https://x.org/a"), ("https://x.org/a?!", "https://x.org/a"), ("https://x.org/a).", "https://x.org/a"),
+    ("https://x.org/(a)", "https://x.org/(a)"), ("https://x.org/a&amp;", "https://x.org/a"), ("https://x.org/a.b", "https://x.org/a.b"),
+])
+def test_the_end_of_a_bare_url_by_the_autolink_rules(roh, ende):
+    assert M._autolink_ende(roh) == ende
+
+
+@pytest.mark.parametrize("zusatz,offen", [
+    ("<!-- <details> -->\n\n", False),                                                       # a comment opens nothing
+    ("<details open>\n<summary>x</summary>\n\ny\n\n</details>\n\n", False),                  # an attribute hides no tag
+    ("</details>\n\n<details>\n\n", True),                                                  # closes the container early
+    ("<details>\n\n", True),
+])
+def test_the_tags_of_the_collapsed_text_are_read_in_their_order(zusatz, offen):
+    """Codex riegel_r6 finding 5: the count of <details> took a comment for a tag and let an early close pass when the
+    numbers matched. Each case passes its own technical text, so the byte comparison hides nothing."""
+    neu = _neu()
+    innen = M.technischer_block(neu)
+    i = neu.index(innen)
+    seite = neu[:i] + zusatz + innen + neu[i + len(innen):]
+    befunde = _befunde(seite, technical=zusatz + innen)
+    assert ("the collapsed technical text leaves a <details> open or closes one too many" in befunde) is offen, befunde
+    assert [b for b in befunde if "details" not in b] == [], befunde

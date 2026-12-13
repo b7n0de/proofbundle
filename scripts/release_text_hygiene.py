@@ -103,6 +103,14 @@ def betreffs_seit(tag: str) -> str:
 #: found one more form a pattern got wrong (a cell, bold with underscores, a code span with two backticks, a heading inside a
 #: fence, a URL in code taken for a link); a pattern names forms, the parser has the rules. GitHub also links a bare URL in
 #: text (its autolink extension), so a URL in a text token counts as a link, a URL in code does not.
+#: THE TARGET OF A LINK IS READ AS GITHUB RENDERS IT (Codex riegel_r6, findings 1 to 3 and 5). A bare URL starts at the start
+#: of a line, after white space or after one of * _ ~ ( and ends where GitHub's autolink extension ends it: at white space or
+#: `<`, without trailing ? ! . , : * _ ~, without a closing bracket it does not open, without a trailing entity. Inside the
+#: text of a link nothing is a link of its own. The `href` of an HTML anchor `<a href="...">` is a link. A link points into
+#: the repository only when its host is github.com or raw.githubusercontent.com and its path starts with b7n0de/proofbundle,
+#: compared segment by segment, never as a part of a string. HTML in the collapsed block is read as tags in their order,
+#: with comments and attributes: the container of the technical text may not close before its end. Not modelled: the
+#: sanitizer of GitHub, its tables and its other extensions; a page that relies on them is read as plain CommonMark.
 #: A break is a major release or a break the CHANGELOG records. A major release is read from the release segment, not from a
 #: list of spellings: its numbers before any pre-, post-, dev-, local or build part, the first at least 1 and every other 0
 #: (`8`, `8.0.0`, `08.0.00`, `1!8.0.0rc1+local`, `8.0.0-rc.1`; not `8.0.0.1`). The CHANGELOG records a break with a bold
@@ -128,6 +136,10 @@ _LEITSATZ = re.compile(r"\*\*[^*\n]+\*\*")
 _TRENNZEILE = re.compile(r"\|\s*:?-{3,}:?\s*\|\s*:?-{3,}:?\s*\|\s*:?-{3,}:?\s*\|")
 _PUNKT = re.compile(r"[-*] \*\*([^*\s][^*]*)\*\* (\S.*)")
 _URL = re.compile(r"https?://[^\s)<>\]\"']+", re.I)
+#: A bare URL as GitHub's autolink extension starts it (Codex riegel_r6 finding 3): at the start, after white space or after
+#: * _ ~ (, then a scheme and everything up to white space or `<`; its end is cut by _autolink_ende.
+_AUTOLINK = re.compile(r"(?:(?<=^)|(?<=[\s*_~(]))(https?://[^\s<]+)", re.I)
+_REPO_HOSTS = {"github.com", "www.github.com", "raw.githubusercontent.com"}
 _REPO = re.compile(r"b7n0de/proofbundle\b", re.I)
 _KEIN_TEXT = ("#", ">", "|", "-", "*", "+", "<", "```", "~~~", " ", "\t")
 _HUELLE = re.compile(r"## Technical details[ \t]*\n\n<details>\n<summary>[^\n<]+</summary>\n\n(.*)\n</details>\n\n"
@@ -163,16 +175,73 @@ def _text_ohne_code(zeile: str) -> str:
                    if c.type == "code_inline" else "" for c in _inline(zeile))
 
 
+def _autolink_ende(url: str) -> str:
+    """A bare URL cut where GitHub's autolink extension ends it: no trailing ? ! . , : * _ ~, no closing bracket it does not
+    open, no trailing entity reference such as `&amp;`."""
+    while True:
+        vorher = url
+        url = url.rstrip("?!.,:*_~")
+        if url.endswith(")") and url.count(")") > url.count("("):
+            url = url[:-1]
+        e = re.search(r"&[A-Za-z0-9]+;$", url)
+        if e:
+            url = url[:e.start()]
+        if url == vorher:
+            return url
+
+
+def _html_hrefs(html: str) -> list:
+    """The `href` of each HTML anchor in a piece of HTML, read as tags (comments and other tags link nothing)."""
+    from html.parser import HTMLParser  # noqa: PLC0415
+
+    class _A(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.hrefs = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "a":
+                self.hrefs += [str(w or "") for k, w in attrs if k == "href"]
+    a = _A()
+    a.feed(html)
+    a.close()
+    return a.hrefs
+
+
 def _links(zeile: str) -> list:
-    """The targets a line links: every link GitHub renders, a Markdown link or autolink, and a bare URL in a text token
-    (GitHub's autolink extension). A URL in a code span links nothing."""
-    out = []
+    """The targets a line links as GitHub renders them (Codex riegel_r5 and r6): the target of each Markdown link or
+    autolink, the `href` of each HTML anchor, and each bare URL of a text token outside any link, bounded by the autolink
+    rules of GitHub (_AUTOLINK, _autolink_ende). The text of a link links nothing of its own, and a URL in code links nothing."""
+    out, im_link = [], 0
     for c in _inline(zeile):
         if c.type == "link_open":
             out.append(str(c.attrs.get("href") or ""))
-        elif c.type == "text":
-            out += _URL.findall(c.content)
+            im_link += 1
+        elif c.type == "link_close":
+            im_link -= 1
+        elif c.type == "html_inline":
+            hrefs = _html_hrefs(c.content)
+            out += hrefs
+            if re.match(r"<a\b", c.content, re.I):
+                im_link += 1
+            elif re.match(r"</a\s*>", c.content, re.I):
+                im_link -= 1
+        elif c.type == "text" and im_link <= 0:
+            out += [_autolink_ende(u) for u in _AUTOLINK.findall(c.content)]
     return out
+
+
+def _ins_repo(url: str) -> bool:
+    """The link points into the repository: host github.com (or www) or raw.githubusercontent.com, and its path starts with
+    the segments b7n0de and proofbundle, in any case. A part of a string or another host is no link into it (r6 finding 1)."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+    try:
+        teile = urlsplit(url)
+    except ValueError:
+        return False
+    seg = [x for x in teile.path.split("/")]
+    return (teile.scheme.lower() in ("http", "https") and (teile.hostname or "").lower() in _REPO_HOSTS
+            and len(seg) >= 3 and seg[0] == "" and seg[1].lower() == "b7n0de" and seg[2].lower() == "proofbundle")
 
 
 def ist_major(version: str) -> bool:
@@ -215,7 +284,9 @@ def bruch_im_changelog(changelog: str, version: str) -> "bool | None":
                     return True
             elif tiefe and c.type == "text":
                 stueck += c.content
-            elif tiefe and c.type in ("softbreak", "hardbreak"):
+            elif tiefe and c.type in ("softbreak", "hardbreak", "code_inline", "html_inline", "image"):
+                # Codex riegel_r6 finding 4: the word search stops at code, HTML and an image; text on both sides of a
+                # code span is no word of its own (`**Break`x`ing**` names no break)
                 stueck += " "
     return False
 
@@ -452,13 +523,15 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
         if not any(z in SIGNATURGRENZEN for z in pruefen):
             befunde.append("the section Check it yourself does not state the limit of a signature in the words of the README "
                            "or the release notes")
-        if version is not None and not any(_REPO.search(u) and _am_tag(u, version)
-                                           for z in pruefen for u in _links(z)):   # a rendered link (Codex riegel_r5)
+        if version is not None and not any(_ins_repo(u) and _am_tag(u, version)
+                                           for z in pruefen for u in _links(z)):   # a rendered link (Codex riegel_r5, r6)
             befunde.append(f"the section Check it yourself links nothing of the repository at the tag v{version}")
     else:
         befunde.append(L.halt)
     if version is not None:
-        for u in sorted({u for u in _URL.findall(kopf) if _REPO.search(u)}):
+        # every URL that names the repository, in any form, read with the end GitHub gives a bare URL (r6 finding 3); this
+        # reading stays wider than _links, so a URL in code or in the text of a link is held to the tag as well
+        for u in sorted({_autolink_ende(u) for u in _URL.findall(kopf) if _REPO.search(u)}):
             if not _am_tag(u, version):
                 befunde.append(f"a link of the head into the repository does not carry the tag v{version}: {u[:80]}")
     if td is not None:
@@ -470,9 +543,7 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
             innen = huelle.group(1)
             if not innen.strip():
                 befunde.append("the collapsed technical text is empty")
-            html = "".join(t.content for t in _md().parse(innen) if t.type == "html_block") + "".join(
-                c.content for t in _md().parse(innen) if t.type == "inline" for c in (t.children or []) if c.type == "html_inline")
-            if html.count("<details>") != html.count("</details>"):   # HTML as the parser reads it, not text in code
+            if not _details_geschlossen(innen):   # tags in their order, comments and attributes read (Codex riegel_r6)
                 befunde.append("the collapsed technical text leaves a <details> open or closes one too many")
             if technical is not None and innen != technical:
                 befunde.append("the collapsed technical text is not the technical text byte for byte")
@@ -485,6 +556,39 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
             befunde.append(f"a paragraph, list item or table cell of the head has {len(a)} characters, at most "
                            f"{HAUSFORM_ABSATZ_GRENZE}: {a[:60]!r}")
     return befunde
+
+
+def _details_geschlossen(innen: str) -> bool:
+    """Whether the HTML of the collapsed text opens and closes <details> in order (Codex riegel_r6 finding 5): its HTML as
+    the parser reads it, in the order of the text, read as tags, so a comment opens nothing, an attribute does not hide a
+    tag, and a closing tag before its opening one would close the container of the technical text early."""
+    from html.parser import HTMLParser  # noqa: PLC0415
+
+    class _D(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.tiefe, self.zu_frueh = 0, False
+
+        def handle_starttag(self, tag, attrs):
+            self.tiefe += tag == "details"
+
+        def handle_startendtag(self, tag, attrs):
+            pass
+
+        def handle_endtag(self, tag):
+            if tag == "details":
+                self.tiefe -= 1
+                self.zu_frueh |= self.tiefe < 0
+    stuecke = []
+    for t in _md().parse(innen):
+        if t.type == "html_block":
+            stuecke.append(t.content)
+        elif t.type == "inline":
+            stuecke += [c.content for c in (t.children or []) if c.type == "html_inline"]
+    d = _D()
+    d.feed("".join(stuecke))
+    d.close()
+    return d.tiefe == 0 and not d.zu_frueh
 
 
 def technischer_block(text: str) -> "str | None":
