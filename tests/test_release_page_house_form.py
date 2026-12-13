@@ -23,6 +23,10 @@ from pathlib import Path
 
 import pytest
 
+# The check reads Markdown with markdown-it-py, which the test extra brings. A bare install without it skips this module
+# cleanly instead of failing on the parser (tests/test_bare_install_degrades_to_clean_skips.py).
+pytest.importorskip("markdown_it", reason="markdown-it-py (test extra) is not installed; the house form reads Markdown with it")
+
 REPO = Path(__file__).resolve().parents[1]
 ALT = REPO / "release_notes" / "RELEASE_NOTES_v7.0.0.md"
 NEU = REPO / "release_notes" / "RELEASE_NOTES_v7.0.0_house_form.md"
@@ -247,6 +251,13 @@ FAELLE = [
     ("a row whose escaped bar leaves two cells",
      lambda t: re.sub(r"(\|---\|---\|---\|\n)\|[^\n]*\n", lambda m: m.group(1) + "| a \\| b | c |\n", t, count=1),
      "is not a row of three cells that are not empty"),
+    # Codex riegel_r5: a URL in code is no link; with the links of Check it yourself turned into code spans the section
+    # links nothing of the repository, although every URL still carries the tag.
+    ("the links of Check it yourself only as code",
+     lambda t: t[:t.index("## Check it yourself\n")] + re.sub(r"\[[^\]]*\]\((https://[^)]+)\)", r"`\1`",
+                                                              t[t.index("## Check it yourself\n"):t.index("\n## Technical details\n")])
+     + t[t.index("\n## Technical details\n"):],
+     "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
 ]
 
 
@@ -271,6 +282,10 @@ GUELTIG = [
     # Markdown reads a row without its closing bar as the same three cells (Codex riegel_r4: the first form refused it).
     ("a row without its closing bar", lambda t: re.sub(r"(\|---\|---\|---\|\n\|[^\n]*?) \|\n", r"\1\n", t, count=1)),
     ("an escaped bar inside a cell", lambda t: t.replace(_ZELLE, "a \\| b", 1)),
+    # GitHub links a bare URL in text (its autolink extension), so it counts as the link at the tag (Codex riegel_r5).
+    ("a bare URL in text links the repository",
+     _ersetze("[RELEASE.md](https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md#verifying-a-published-release-anyone)",
+              "https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md#verifying-a-published-release-anyone")),
 ]
 
 
@@ -459,3 +474,38 @@ def test_the_walk_ends_at_the_first_line_out_of_place():
 def test_the_cells_of_a_row_as_markdown_reads_them(zeile, zellen):
     """The cell reader on its own, including a line without its leading bar, which is no row of the table."""
     assert M._zellen(zeile) == zellen
+
+
+#: Codex riegel_r5: bold, code and the end of a section as CommonMark renders them, read from the tokens of the parser.
+_CL_KOPF = "# Changelog\n\n## [Unreleased]\n\n- x\n\n## [7.1.0] - 2026-12-13\n\n"
+_CL_FUSS = "\n\n## [7.0.0] - 2026-12-11\n\n- **Breaking for callers.** old\n"
+
+
+@pytest.mark.parametrize("abschnitt,bruch", [
+    ("- ``**Breaking for callers.**`` names a label", False),                       # a code span of two backticks
+    ("Text.\n\n    **Breaking for callers.**", False),                               # an indented code block
+    ("````\n**Breaking for callers.**\n````", False),                                # a fence of four backticks
+    ("- \\**Breaking for callers.** is no bold", False),                              # an escaped asterisk
+    ("- foo__Breaking__bar", False),                                                 # underscores inside a word
+    ("```\n## Example\n```\n\n- **Breaking for callers.** real", True),              # a heading inside a fence ends nothing
+    ("- x\n\n  ## Other\n\n- **Breaking for callers.** elsewhere", False),           # an indented ATX heading ends it
+    ("- x\n\nOther\n-----\n\n- **Breaking for callers.** elsewhere", False),         # a Setext heading ends it
+    ("- **Breaking for callers.** real", True), ("- __Breaking for callers.__ real", True),
+    ("- **Additive, non-breaking.** y", False), ("- A fix that is breaking nothing in prose.", False),
+], ids=["code_span_two_backticks", "indented_code", "fence_of_four", "escaped_asterisk", "intraword_underscores",
+        "heading_in_fence", "indented_atx_heading", "setext_heading", "bold_break", "underscore_bold_break", "non_breaking",
+        "prose"])
+def test_a_break_is_read_as_commonmark_renders_the_changelog(abschnitt, bruch):
+    assert M.bruch_im_changelog(_CL_KOPF + abschnitt + _CL_FUSS, "7.1.0") is bruch
+
+
+def test_the_parser_is_named_in_the_extras_the_check_runs_with():
+    """The check reads Markdown with markdown-it-py; the extras that run its tests and the release workflow carry it."""
+    toml = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    for extra in ("test", "dev"):
+        zeilen = re.search(r"^" + extra + r" = \[(.*?)\]$", toml, re.M | re.S)
+        assert zeilen and '"markdown-it-py>=3,<5"' in zeilen.group(1), extra
+    wf = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    einbau = wf.index('python -m pip install --no-deps "markdown-it-py==4.0.0" "mdurl==0.1.2"')
+    assert einbau < wf.index("python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md")
+    assert wf.rindex("\n      - name: ", 0, einbau) == wf.rindex("\n      - name: ", 0, wf.index("--house-form \\\n"))

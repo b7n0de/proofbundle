@@ -98,11 +98,16 @@ def betreffs_seit(tag: str) -> str:
 #: that names b7n0de/proofbundle, in any form and any case, carries the tag v<version> as a segment of its PATH (a query or
 #: fragment does not count). A table cell is read as Markdown reads it: an escaped `\|` stays inside its cell, `\\|` is an
 #: escaped backslash before a separator, and the closing bar of a row may be left out.
+#: WHAT MARKDOWN RENDERS IS READ BY A MARKDOWN PARSER (Codex riegel_r5, five findings of one class): bold, code, headings and
+#: links are read from the tokens of markdown-it-py with the CommonMark rules, not with patterns. Four readings in a row each
+#: found one more form a pattern got wrong (a cell, bold with underscores, a code span with two backticks, a heading inside a
+#: fence, a URL in code taken for a link); a pattern names forms, the parser has the rules. GitHub also links a bare URL in
+#: text (its autolink extension), so a URL in a text token counts as a link, a URL in code does not.
 #: A break is a major release or a break the CHANGELOG records. A major release is read from the release segment, not from a
 #: list of spellings: its numbers before any pre-, post-, dev-, local or build part, the first at least 1 and every other 0
 #: (`8`, `8.0.0`, `08.0.00`, `1!8.0.0rc1+local`, `8.0.0-rc.1`; not `8.0.0.1`). The CHANGELOG records a break with a bold
-#: label (`**` or `__`, outside code) that holds the word breaking in the section of the version, which ends at the next
-#: heading of the first or second level (`**Breaking for a caller ...**`, `__BREAKING ...__`). After the head: the heading `## Technical details`, one <details> with one <summary>,
+#: label (strong emphasis as CommonMark renders it, never inside code) that holds the word breaking in the section of the
+#: version, which ends at the next rendered heading of the first or second level, ATX or Setext, never one inside code (`**Breaking for a caller ...**`, `__BREAKING ...__`). After the head: the heading `## Technical details`, one <details> with one <summary>,
 #: the technical text, `</details>` and the disclosure as the last line; with `technical` that text byte for byte.
 #: Limits: the head (everything before the line `## Technical details`) has at most 3500 Unicode code points, markup and
 #: URLs counted; no line of text, list item or table cell there has more than 400.
@@ -128,9 +133,46 @@ _KEIN_TEXT = ("#", ">", "|", "-", "*", "+", "<", "```", "~~~", " ", "\t")
 _HUELLE = re.compile(r"## Technical details[ \t]*\n\n<details>\n<summary>[^\n<]+</summary>\n\n(.*)\n</details>\n\n"
                      + re.escape(OFFENLEGUNG) + r"[ \t]*\n?\Z", re.S)
 _RELEASESEGMENT = re.compile(r"(?:\d+!)?(\d+(?:\.\d+)*)(?![.]?\d)")
-_FETT = re.compile(r"(\*\*|__)(.+?)\1", re.S)
-_CODE = re.compile(r"^(```|~~~)[^\n]*\n.*?^\1[ \t]*$|`[^`\n]*`", re.S | re.M)
 _BRUCH = re.compile(r"(?<!non-)(?<!non )\bbreaking\b", re.I)
+_MD = None
+
+
+def _md():
+    """The CommonMark parser (markdown-it-py, in the dev and test extras and installed by release.yml). Without it the check
+    cannot read the page as GitHub renders it and stops, instead of reading it with patterns."""
+    global _MD
+    if _MD is None:
+        try:
+            from markdown_it import MarkdownIt  # noqa: PLC0415
+        except ImportError as fehler:
+            raise SystemExit(f"release-text-hygiene: markdown-it-py is not installed ({fehler}); the house form reads Markdown "
+                             "with its parser, not with patterns") from None
+        _MD = MarkdownIt("commonmark")
+    return _MD
+
+
+def _inline(zeile: str) -> list:
+    """The inline tokens of one line of Markdown as CommonMark reads them."""
+    t = _md().parseInline(zeile)
+    return t[0].children if t and t[0].children else []
+
+
+def _text_ohne_code(zeile: str) -> str:
+    """The rendered text of one line: text and breaks as they are, a code span as one character, no link target."""
+    return "".join(c.content if c.type == "text" else " " if c.type in ("softbreak", "hardbreak") else "x"
+                   if c.type == "code_inline" else "" for c in _inline(zeile))
+
+
+def _links(zeile: str) -> list:
+    """The targets a line links: every link GitHub renders, a Markdown link or autolink, and a bare URL in a text token
+    (GitHub's autolink extension). A URL in a code span links nothing."""
+    out = []
+    for c in _inline(zeile):
+        if c.type == "link_open":
+            out.append(str(c.attrs.get("href") or ""))
+        elif c.type == "text":
+            out += _URL.findall(c.content)
+    return out
 
 
 def ist_major(version: str) -> bool:
@@ -143,13 +185,39 @@ def ist_major(version: str) -> bool:
 
 
 def bruch_im_changelog(changelog: str, version: str) -> "bool | None":
-    """Whether the section of `version` in the CHANGELOG records a break; None when it has no such section."""
-    # The section ends at the next heading of the same or a higher level (Codex riegel_r4); code is no bold.
-    m = re.search(r"^## \[" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^#{1,2}[ \t]|\Z)", changelog, re.M | re.S)
-    if m is None:
+    """Whether the section of `version` in the CHANGELOG records a break; None when it has no such section. Read from the
+    tokens of the parser (Codex riegel_r5): the section starts at the rendered heading of level 2 `[<version>]` and ends
+    at the next rendered heading of level 1 or 2; a break is the word breaking in the text of strong emphasis, never in
+    code, never in a heading inside a fence."""
+    toks = _md().parse(changelog)
+    anfang = ende = None
+    for i, t in enumerate(toks):
+        if t.type != "heading_open":
+            continue
+        stufe, inhalt = int(t.tag[1]), toks[i + 1].content if i + 1 < len(toks) else ""
+        if anfang is None and stufe == 2 and re.match(r"\[" + re.escape(version) + r"\]", inhalt):
+            anfang = i + 3
+        elif anfang is not None and stufe <= 2:
+            ende = i
+            break
+    if anfang is None:
         return None
-    ohne_code = _CODE.sub(" ", m.group(1))
-    return any("\n\n" not in f.group(2) and _BRUCH.search(f.group(2)) for f in _FETT.finditer(ohne_code))
+    for t in toks[anfang:ende]:
+        if t.type != "inline" or not t.children:
+            continue
+        tiefe, stueck = 0, ""
+        for c in t.children:
+            if c.type == "strong_open":
+                tiefe, stueck = tiefe + 1, stueck if tiefe else ""
+            elif c.type == "strong_close":
+                tiefe -= 1
+                if tiefe == 0 and _BRUCH.search(stueck):
+                    return True
+            elif tiefe and c.type == "text":
+                stueck += c.content
+            elif tiefe and c.type in ("softbreak", "hardbreak"):
+                stueck += " "
+    return False
 
 
 def _am_tag(url: str, version: str) -> bool:
@@ -180,8 +248,7 @@ def readme_kopf(readme: str) -> "tuple[str | None, str | None]":
 def _saetze(text: str) -> int:
     """The sentences of a line of text: each . ! or ? before white space or the end, outside code spans and link targets,
     with the abbreviations e.g., i.e., etc., vs. and cf. not counted."""
-    ohne = re.sub(r"`[^`\n]*`", "x", text)
-    ohne = re.sub(r"\]\([^)\s]*\)", "]", ohne)
+    ohne = _text_ohne_code(text)    # code spans and link targets as the parser reads them (Codex riegel_r5)
     ohne = re.sub(r"\b(?:e\.g|i\.e|etc|vs|cf)\.", "x", ohne, flags=re.I)
     return len(re.findall(r"[.!?](?=\s|$)", ohne.strip()))
 
@@ -386,7 +453,7 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
             befunde.append("the section Check it yourself does not state the limit of a signature in the words of the README "
                            "or the release notes")
         if version is not None and not any(_REPO.search(u) and _am_tag(u, version)
-                                           for z in pruefen for u in _URL.findall(z)):
+                                           for z in pruefen for u in _links(z)):   # a rendered link (Codex riegel_r5)
             befunde.append(f"the section Check it yourself links nothing of the repository at the tag v{version}")
     else:
         befunde.append(L.halt)
@@ -403,8 +470,9 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
             innen = huelle.group(1)
             if not innen.strip():
                 befunde.append("the collapsed technical text is empty")
-            ohne_spans = re.sub(r"`[^`\n]*`", "", innen)
-            if ohne_spans.count("<details>") != ohne_spans.count("</details>"):
+            html = "".join(t.content for t in _md().parse(innen) if t.type == "html_block") + "".join(
+                c.content for t in _md().parse(innen) if t.type == "inline" for c in (t.children or []) if c.type == "html_inline")
+            if html.count("<details>") != html.count("</details>"):   # HTML as the parser reads it, not text in code
                 befunde.append("the collapsed technical text leaves a <details> open or closes one too many")
             if technical is not None and innen != technical:
                 befunde.append("the collapsed technical text is not the technical text byte for byte")

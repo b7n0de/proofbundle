@@ -257,6 +257,9 @@ jobs:
           git show "$GITHUB_SHA:release_notes/RELEASE_NOTES_v${V}_house_form.md" > /tmp/release_notes.md
           # LEER IST KEIN BESTEHEN — das Werkzeug bricht bei leerem Text selbst ab, und `-eo pipefail`
           # (defaults-Block oben) laesst einen fehlgeschlagenen Aufruf nicht durchrutschen.
+          # The check reads bold, code, headings and links with a CommonMark parser, as GitHub renders them, not with
+          # patterns (Codex riegel_r5). Pinned with its one requirement and without resolving further, like rfc8785 below.
+          python -m pip install --no-deps "markdown-it-py==4.0.0" "mdurl==0.1.2"
           python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
             --label "release-notes $GITHUB_REF_NAME" --house-form \
             --version "${GITHUB_REF_NAME#v}" --readme README.md \
