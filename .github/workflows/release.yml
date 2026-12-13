@@ -85,6 +85,10 @@ jobs:
       # `make_latest` war ein Step-Output und damit ausserhalb des Jobs unsichtbar; seit die
       # Veroeffentlichung ein eigener Job ist, muss er ueber die Jobgrenze.
       make-latest: ${{ steps.relmeta.outputs.make_latest }}
+      # THE DIGEST OF THE CHECKED PAGE, recorded before the draft (13 December 2026). Both read-backs of the page compare
+      # with it: the draft in `check-draft-page`, the published release in `publish-release`. Neither compares with the
+      # other read, so a read that went wrong once cannot make a second one look right.
+      notes-sha256: ${{ steps.notes.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -165,6 +169,7 @@ jobs:
         run: python scripts/check_version_and_changelog.py --repo . --tag "$GITHUB_REF_NAME"
 
       - name: Formpruefer ueber Tag-Text und Release-Notiz (Release-Standard 6.0.0, Bedingung 8)
+        id: notes
         # WARUM DIESER SCHRITT HIER STEHT. Der Release-Standard nennt einen "Formpruefer und
         # Benennungs-Gate ueber Release-Notiz und Tag-Text". GEMESSEN am 2026-09-07: es gab keinen.
         # `claims_hygiene_check.py` scannt 49 Dokumente und laeuft in ci.yml — aber der Tag-Text ist
@@ -236,18 +241,19 @@ jobs:
           # Release-Lauf scheitern, was billiger ist als eine Notiz ueber einen Baum, den niemand
           # ausgeliefert hat. Fuer einen neuen Release ist `release_commit` der Commit, der getaggt
           # wird — die Spitze des Release-Zweigs, also bekannt, bevor der Tag faellt.
-          python scripts/render_release.py --version "${GITHUB_REF_NAME#v}" \
-            --aus /tmp/release_notes.md
+          # THE PAGE IS THE REVIEWED FILE OF THE TAG (owner word of 13 December 2026: the page of 7.0.0 was swapped by hand
+          # for the last time; from the next release it comes from this run). The technical text is rendered here from the
+          # source, with every check of render_release.py. The page is the house-form file of this version as the tagged
+          # commit holds it, read from the commit object with `git show`, not from the working tree, so no file a step
+          # wrote before can stand in for it. `--house-form` holds it to the form of the README (head, sections, the limits
+          # 3500 and 400) and its collapsed block to the rendered technical text byte for byte, so the checks of the
+          # renderer still bind the page. A version without that file stops here, before the draft.
+          # Cases: tests/test_release_page_house_form.py and tests/test_the_release_page_is_the_file_of_the_tag.py.
+          V="${GITHUB_REF_NAME#v}"
+          python scripts/render_release.py --version "$V" --aus /tmp/release_notes_technical.md
+          git show "$GITHUB_SHA:release_notes/RELEASE_NOTES_v${V}_house_form.md" > /tmp/release_notes.md
           # LEER IST KEIN BESTEHEN — das Werkzeug bricht bei leerem Text selbst ab, und `-eo pipefail`
           # (defaults-Block oben) laesst einen fehlgeschlagenen Aufruf nicht durchrutschen.
-          # THE PAGE IN THE FORM OF THE README (2026-12-11). The page of 7.0.0 went out in the old form although the
-          # owner had asked three times for the form of the README; every check here read its words and none its form.
-          # `--house-form` holds the rendered notes to that form (head of the README, sections, the limits 3500 and 400),
-          # so a page in another form stops the release here, before the draft. Cases: tests/test_release_page_house_form.py.
-          # The technical text is rendered on its own and the collapsed block of the page must hold it byte for byte; until
-          # render_release.py writes the head of the house form, the page is the technical text alone and this step stops.
-          python scripts/render_release.py --version "${GITHUB_REF_NAME#v}" \
-            --aus /tmp/release_notes_technical.md
           python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
             --label "release-notes $GITHUB_REF_NAME" --house-form \
             --version "${GITHUB_REF_NAME#v}" --readme README.md \
@@ -255,8 +261,12 @@ jobs:
           # DER DIGEST WIRD FESTGEHALTEN — und weiter unten GEGENGEPRUEFT. Die erste Fassung
           # schrieb ihn nur und nannte das einen Nachweis; eine Gegenlesung hat das zu Recht als
           # beruhigende Zeile ohne Pruefung bezeichnet. Ein Digest, den niemand vergleicht, belegt
-          # nichts. Der Entwurfsschritt prueft ihn jetzt unmittelbar vor der Uebergabe.
+          # nichts. Der Entwurfsschritt prueft ihn jetzt unmittelbar vor der Uebergabe, und beide
+          # Rueckleseschritte der Seite vergleichen mit ihm (Ausgang notes-sha256).
           sha256sum /tmp/release_notes.md | tee /tmp/release_notes.md.sha256
+          notes_sha256="$(cut -d' ' -f1 /tmp/release_notes.md.sha256)"
+          test -n "$notes_sha256"
+          echo "sha256=$notes_sha256" >> "$GITHUB_OUTPUT"
 
       - name: Build sdist and wheel (the ONLY build in this workflow)
         # THE FRONTEND AND THE BACKEND AT FIXED VERSIONS. Without a pin the
@@ -507,6 +517,34 @@ jobs:
           prerelease: ${{ steps.relmeta.outputs.prerelease }}
           make_latest: ${{ steps.relmeta.outputs.make_latest }}
 
+  check-draft-page:
+    # THE DRAFT PAGE IS READ BACK BEFORE ANYTHING IS UPLOADED (13 December 2026). The draft step gives GitHub the checked
+    # file; this job reads the page GitHub stores and compares it with the digest recorded from that file. It is its own
+    # job and not a step of build-and-attest: a failed check there would fail the job that made the draft, and
+    # orphan-draft-notice, which fires only after a build that succeeded, would leave that draft unreported. publish-pypi
+    # needs this job, so a page that is not the checked file stops the release before the upload. The job runs only the
+    # standard-library check of the tagged commit; nothing is installed, and no credential stays in .git/config.
+    needs: build-and-attest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # a draft is visible only with write access
+    steps:
+      - name: Check out the tag for the read-back check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The draft page is the checked file, read back from GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL_ID: ${{ needs.build-and-attest.outputs.release-id }}
+          NOTES_SHA256: ${{ needs.build-and-attest.outputs.notes-sha256 }}
+        run: |
+          test -n "$REL_ID"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > /tmp/release_page_draft.json
+          python3 -I scripts/release_page_matches_notes.py --release-json /tmp/release_page_draft.json --repo "$GITHUB_REPOSITORY" --release-id "$REL_ID" --tag "$GITHUB_REF_NAME" --expect-sha256 "$NOTES_SHA256" --expect-draft true
+
   publish-pypi:
     # Publishes with PyPI Trusted Publishing (OIDC) — no API token. Requires a one-time human
     # step: configure b7n0de/proofbundle + this workflow as a trusted publisher on pypi.org
@@ -519,7 +557,7 @@ jobs:
     # Release, sondern nur einen dauerhaften Entwurf (den `orphan-draft-notice` meldet). Zwei
     # Kommentare in einer Datei lehrten damit Gegenteiliges, und der veraltete stand im
     # beruhigenden von beiden.
-    needs: build-and-attest
+    needs: [build-and-attest, check-draft-page]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -593,10 +631,13 @@ jobs:
     # Job-Ergebnisse: bei `pypi=success` und `publish-release=failure` feuerte nichts — der
     # Zustand, gegen den dieser Job ausdruecklich gebaut wurde. Der Riegel wurde strenger, sein
     # Melder nicht mitgezogen.
-    needs: [build-and-attest, publish-pypi, publish-release]
+    # 13 December 2026: check-draft-page sits between the draft and the upload, so a failed read-back of the draft page
+    # leaves a draft as well, and the notice names it.
+    needs: [build-and-attest, check-draft-page, publish-pypi, publish-release]
     if: >-
       always() && needs.build-and-attest.result == 'success'
-      && (needs.publish-pypi.result != 'success' || needs.publish-release.result != 'success')
+      && (needs.check-draft-page.result != 'success' || needs.publish-pypi.result != 'success'
+          || needs.publish-release.result != 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -604,6 +645,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           REL_ID: ${{ needs.build-and-attest.outputs.release-id }}
+          PAGE: ${{ needs.check-draft-page.result }}
           PYPI: ${{ needs.publish-pypi.result }}
           PUB: ${{ needs.publish-release.result }}
         run: |
@@ -613,7 +655,7 @@ jobs:
           # `FetchRelease`-Wettlauf-Funktion). Im Doppel-Release-Fall, den diese Datei selbst als
           # real bezeichnet, haette `--yes` das VEROEFFENTLICHTE Release treffen koennen. Eine
           # Loeschempfehlung darf nicht unbestimmter sein als der Riegel daneben.
-          echo "::warning title=Entwurf bleibt liegen::publish-pypi=$PYPI publish-release=$PUB — der Release-Entwurf $TAG (id ${REL_ID:-unbekannt}) wurde NICHT veroeffentlicht. Kein DOI, kein oeffentliches Release. Entweder die Ursache beheben und den Lauf wiederholen, oder den Entwurf gezielt ueber seine ID verwerfen: gh api -X DELETE repos/$GITHUB_REPOSITORY/releases/${REL_ID:-<id>}"
+          echo "::warning title=Entwurf bleibt liegen::check-draft-page=$PAGE publish-pypi=$PYPI publish-release=$PUB — der Release-Entwurf $TAG (id ${REL_ID:-unbekannt}) wurde NICHT veroeffentlicht. Kein DOI, kein oeffentliches Release. Entweder die Ursache beheben und den Lauf wiederholen, oder den Entwurf gezielt ueber seine ID verwerfen: gh api -X DELETE repos/$GITHUB_REPOSITORY/releases/${REL_ID:-<id>}"
 
   publish-release:
     # DER SCHRITT, DER DEN DOI PRAEGT — und er laeuft jetzt ZULETZT.
@@ -636,6 +678,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out the tag for the read-back check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Publish the draft release (this is what mints the DOI)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -690,3 +737,18 @@ jobs:
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$REL_ID" \
             -F draft=false -f make_latest="$MAKE_LATEST" >/dev/null
           echo "Release $TAG (id $REL_ID) veroeffentlicht — nach dem PyPI-Upload, nicht davor."
+
+      - name: The published page is the checked file, read back from GitHub
+        # THE SECOND READ-BACK (13 December 2026). Publishing a draft changes its state, not its text; this step measures
+        # that instead of assuming it, against the digest recorded from the checked file before the draft, never against
+        # the first read. It runs after the DOI is minted, so a failure here cannot hold the release back; it makes a
+        # changed page loud on the run that published it.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REL_ID: ${{ needs.build-and-attest.outputs.release-id }}
+          NOTES_SHA256: ${{ needs.build-and-attest.outputs.notes-sha256 }}
+        run: |
+          test -n "$REL_ID"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > /tmp/release_page_published.json
+          python3 -I scripts/release_page_matches_notes.py --release-json /tmp/release_page_published.json --repo "$GITHUB_REPOSITORY" --release-id "$REL_ID" --tag "$TAG" --expect-sha256 "$NOTES_SHA256" --expect-draft false
