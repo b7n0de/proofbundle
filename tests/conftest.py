@@ -264,28 +264,28 @@ _ROOT_NAMEN = {"REPO", "ROOT", "REPO_ROOT", "_REPO_ROOT", "PROJECT_ROOT"}
 # The two chain helpers stand at module level since 2026-12-14, unchanged, so that the module rule below and the
 # per-function rule (`inline_pfade_je_testfunktion`) count parent steps with ONE reading of a __file__ chain.
 def _schritte(knoten):
-    """Zahl der parent-Schritte auf einer __file__-Kette, sonst None.
+    """The number of parent steps on a __file__ chain, otherwise None.
 
-    GEZAEHLT STATT GERATEN. `.parent` und `.parents[n]` ohne Tiefenpruefung zu akzeptieren war
-    eine Ueberdehnung: `Path(__file__).parent` ist das tests-Verzeichnis. Erst wenn die Zahl der
-    Schritte genau der Entfernung DIESES Moduls zur Repo-Wurzel entspricht, ist es die Wurzel.
+    COUNTED, NOT GUESSED. Accepting `.parent` and `.parents[n]` without a depth check was an overreach:
+    `Path(__file__).parent` is the tests directory. Only when the number of steps equals the distance of
+    THIS module to the repository root is it the root.
     """
     import ast  # noqa: PLC0415 - only needed on the from-sdist path
-    if isinstance(knoten, ast.Subscript):                       # …parents[n] -> n+1 Schritte
+    if isinstance(knoten, ast.Subscript):                       # …parents[n] -> n+1 steps
         n = _schritte(knoten.value)
         if n is None:
             return None
         idx = knoten.slice
         if isinstance(idx, ast.Constant) and isinstance(idx.value, int):
             return n + idx.value + 1
-        return None                                             # variabler Index: unbestimmbar
+        return None                                             # a variable index: undeterminable
     if isinstance(knoten, ast.Attribute):
         if knoten.attr == "parent":
             n = _schritte(knoten.value)
             return None if n is None else n + 1
         if knoten.attr == "parents":
-            return _schritte(knoten.value)                      # zaehlt erst mit dem Subscript
-        return _schritte(knoten.value)                          # .resolve() usw. durchreichen
+            return _schritte(knoten.value)                      # counts only together with the subscript
+        return _schritte(knoten.value)                          # .resolve() and the like pass through
     if isinstance(knoten, ast.Call):
         if _ist_dateiquelle(knoten):
             return 0
@@ -294,7 +294,7 @@ def _schritte(knoten):
 
 
 def _ist_dateiquelle(knoten) -> bool:
-    """``Path(__file__)`` bzw. eine Kette darauf, OHNE dass schon ein parent genommen wurde."""
+    """``Path(__file__)`` or a chain on it, BEFORE any parent has been taken."""
     import ast  # noqa: PLC0415 - only needed on the from-sdist path
     if isinstance(knoten, ast.Call):
         if (isinstance(knoten.func, ast.Name) and knoten.func.id in ("Path", "PosixPath")
