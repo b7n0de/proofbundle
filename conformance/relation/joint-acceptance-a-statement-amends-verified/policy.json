@@ -1,0 +1,22 @@
+{
+ "schema": "proofbundle/trust-policy/v0.2",
+ "policy_id": "joint-acceptance-attempt",
+ "relations": {
+  "relation_signer": {
+   "amends": {
+    "mode": "pinned",
+    "keys": [
+     "RXtev0mPBtofrx08QJj5mkfHPakxz5IkK6KQDDrzjRs="
+    ]
+   }
+  },
+  "require_relation_resolution": [
+   "amends"
+  ],
+  "require_relation_target": {
+   "amends": [
+    "3a580e9832e98a986fd281d3ff8f5ba42b0163270e70368c541aabd2047d0a15"
+   ]
+  }
+ }
+}

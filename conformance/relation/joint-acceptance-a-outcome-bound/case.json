@@ -1,0 +1,26 @@
+{
+  "caseId": "joint-acceptance-a-outcome-bound",
+  "kind": "outcome_binding",
+  "input": "receipt.json",
+  "pub": "pub.b64",
+  "expected": {
+    "exitCode": 0
+  },
+  "attribution": "PayGod (hamadalmunyif), synthetic nonfinancial specimen PG-OBL-001-NF and the proposed mapping, b7n0de/proofbundle issue 55; b7n0de joint vector (conformance/relation/generate_joint_acceptance_vectors.py, 2026-12-14)",
+  "specRefs": [
+    "docs/predicates/relation.md",
+    "docs/predicates/action-outcome.md"
+  ],
+  "rationale": "Delivery attempt A, matched: the outcome verifies under the executor key, bound to the decision receipt (content root, parametersDigest, two keys, two identities, decidedAt <= performedAt < expiresAt), to the report bytes as its effect, and to the audience and nonce the relying party assigned to attempt A. No acceptance is given and the check still exits 0: a missing acceptance is a relying-party condition, not an outcome-verification failure. agreement.json is the agreement whose digest the decision's inputSnapshot entry agreement-revision-r1 carries; comparing those bytes is left to the relying party.",
+  "testKeys": "deterministic Ed25519 TEST keys derived from fixed public seeds in conformance/relation/generate_joint_acceptance_vectors.py — never use them for anything else",
+  "binding": {
+    "aud": "relying-party-test",
+    "nonce": "challenge-attempt-A",
+    "decision": "decision.json",
+    "decisionPub": "decision_pub.b64",
+    "decisionMakerId": "https://example.org/joint-acceptance/decision-maker-test",
+    "executorId": "https://example.org/joint-acceptance/executor-test",
+    "effect": "artifact.json",
+    "verificationTime": "2026-12-14T09:10:00Z"
+  }
+}

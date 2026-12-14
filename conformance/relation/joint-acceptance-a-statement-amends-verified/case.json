@@ -1,0 +1,24 @@
+{
+  "caseId": "joint-acceptance-a-statement-amends-verified",
+  "kind": "relation_statement",
+  "input": "receipt.json",
+  "pub": "pub.b64",
+  "expected": {
+    "exitCode": 0,
+    "lineage": "VERIFIED"
+  },
+  "attribution": "PayGod (hamadalmunyif), synthetic nonfinancial specimen PG-OBL-001-NF and the proposed mapping, b7n0de/proofbundle issue 55; b7n0de joint vector (conformance/relation/generate_joint_acceptance_vectors.py, 2026-12-14)",
+  "specRefs": [
+    "docs/predicates/relation.md",
+    "docs/predicates/action-outcome.md"
+  ],
+  "rationale": "The acceptance for attempt A: a relation statement under the pinned service key with one amends edge over the content root of outcome A, with outcome A attached under the executor key, require_relation_resolution for amends and require_relation_target pinned to outcome A. Exit 0, lineage VERIFIED. amends stands in for an acceptance in this test; none of the seven relations means accepted. The first relation-statement vector whose target is an action outcome.",
+  "testKeys": "deterministic Ed25519 TEST keys derived from fixed public seeds in conformance/relation/generate_joint_acceptance_vectors.py — never use them for anything else",
+  "related": [
+    "related_o.json"
+  ],
+  "relatedPubs": [
+    "hZxLHF5njsthZI4IsUUXnFrz4hNJpVZTDHqlOQkLDkw="
+  ],
+  "policy": "policy.json"
+}
