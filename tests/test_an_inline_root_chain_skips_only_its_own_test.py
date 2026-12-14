@@ -63,9 +63,22 @@ def test_calls_a_helper():
 '''
 
 
-def _tree(root: pathlib.Path, *, with_conftest: bool) -> pathlib.Path:
+# Codex on pull request 593, P2: one body reads a promised, absent asset through a named root and a pruned file
+# through an inline chain. The promised absence must stay loud; the first version skipped the test.
+GEMISCHT = '''from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def test_mixed_reads():
+    (REPO / "examples" / "a.json").read_text(encoding="utf-8")
+    return (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+'''
+
+
+def _tree(root: pathlib.Path, *, with_conftest: bool, modul: str = MODUL) -> pathlib.Path:
     (root / "tests").mkdir(parents=True)
-    (root / "tests" / "test_x.py").write_text(MODUL, encoding="utf-8")
+    (root / "tests" / "test_x.py").write_text(modul, encoding="utf-8")
     (root / "MANIFEST.in").write_text("graft examples\n", encoding="utf-8")
     if with_conftest:
         shutil.copy2(CONFTEST, root / "tests" / "conftest.py")
@@ -98,6 +111,13 @@ class TheRuleNamesTheReadingTestOnly(unittest.TestCase):
         self.assertNotIn("test_promised",
                          cf.inline_pfade_je_testfunktion(self.tmp / "tests" / "test_x.py", wurzel=self.tmp))
 
+    def test_a_promised_absence_in_the_module_vetoes_every_skip(self):
+        anderer = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, anderer, True)
+        _tree(anderer, with_conftest=False, modul=GEMISCHT)
+        self.assertEqual(cf.inline_pfade_je_testfunktion(anderer / "tests" / "test_x.py", wurzel=anderer), {})
+        self.assertIs(cf.modul_ist_repo_kontext(anderer / "tests" / "test_x.py", wurzel=anderer), False)
+
     def test_a_module_outside_the_root_names_nothing(self):
         anderswo = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, anderswo, True)
@@ -107,10 +127,10 @@ class TheRuleNamesTheReadingTestOnly(unittest.TestCase):
 class InARealRun(unittest.TestCase):
     """The rule where it acts: pytest_collection_modifyitems in a tree without repo markers, as an extracted sdist."""
 
-    def _run(self, with_conftest: bool) -> subprocess.CompletedProcess:
+    def _run(self, with_conftest: bool, modul: str = MODUL) -> subprocess.CompletedProcess:
         root = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
-        _tree(root, with_conftest=with_conftest)
+        _tree(root, with_conftest=with_conftest, modul=modul)
         return subprocess.run(
             [sys.executable, "-m", "pytest", "tests/", "-q", "-rs", "-p", "no:cacheprovider", "-p", "no:randomly"],
             cwd=str(root), capture_output=True, text=True, timeout=600,
@@ -121,6 +141,12 @@ class InARealRun(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("4 passed, 2 skipped", r.stdout)
         self.assertEqual(r.stdout.count("through an inline chain from __file__"), 2, r.stdout)
+
+    def test_a_promised_absence_stays_loud_in_a_mixed_body(self):
+        r = self._run(with_conftest=True, modul=GEMISCHT)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("1 failed", r.stdout)
+        self.assertNotIn("through an inline chain from __file__", r.stdout)
 
     def test_GATE_META_without_the_rule_the_same_run_fails(self):
         """The same tree without conftest.py: nothing skips, and the two reads fail. Without this case the one above

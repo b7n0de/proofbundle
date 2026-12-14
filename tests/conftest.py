@@ -963,7 +963,11 @@ def inline_pfade_je_testfunktion(pfad: pathlib.Path, wurzel: pathlib.Path = _REP
     chain is the read. So only that function is skipped, and its siblings keep running.
 
     The same rules as the module rule: the depth is counted from this file's place under `wurzel`, a build output is
-    no absence, and a path MANIFEST.in promises makes the function fail loudly instead of skip. NAMED LIMITS: a
+    no absence, and a path MANIFEST.in promises makes the function fail loudly instead of skip. A PROMISED ABSENCE
+    ANYWHERE IN THE MODULE VETOES EVERY SKIP OF THIS RULE (Codex on pull request 593, P2): a test that reads
+    `REPO / "examples" / "a.json"`, promised by `graft examples` and absent, and an inline pruned path in the same
+    body was skipped by the first version, which hid the packaging failure the module rule keeps loud on purpose.
+    The veto is per module, the conservative direction: a promised absence is never hidden. NAMED LIMITS: a
     chain in a helper the test calls is not attributed (the module rule and `_REPO_CONTEXT_TESTS` stay for that);
     a method name shared by two classes of one module skips both, the conservative direction."""
     import ast  # noqa: PLC0415 - only needed on the from-sdist path
@@ -973,6 +977,10 @@ def inline_pfade_je_testfunktion(pfad: pathlib.Path, wurzel: pathlib.Path = _REP
         tiefe = len(pfad.resolve().relative_to(wurzel.resolve()).parts)
         baum = ast.parse(quelle)
     except (OSError, ValueError, SyntaxError):
+        return {}
+    # the veto: any path the module rule reads that is absent and promised keeps every test of the module running
+    if any(_manifest_verspricht(rel, wurzel) for rel in _wurzel_relative_pfade(quelle, tiefe)
+           if not (wurzel / rel).exists() and not _ist_bauartefakt(wurzel, rel)):
         return {}
     ergebnis: dict[str, list[str]] = {}
     for f in ast.walk(baum):
