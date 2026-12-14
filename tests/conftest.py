@@ -261,6 +261,51 @@ def baumkontext(wurzel: pathlib.Path = _REPO_ROOT) -> tuple[str | None, str]:
 _ROOT_NAMEN = {"REPO", "ROOT", "REPO_ROOT", "_REPO_ROOT", "PROJECT_ROOT"}
 
 
+# The two chain helpers stand at module level since 2026-12-14, unchanged, so that the module rule below and the
+# per-function rule (`inline_pfade_je_testfunktion`) count parent steps with ONE reading of a __file__ chain.
+def _schritte(knoten):
+    """Zahl der parent-Schritte auf einer __file__-Kette, sonst None.
+
+    GEZAEHLT STATT GERATEN. `.parent` und `.parents[n]` ohne Tiefenpruefung zu akzeptieren war
+    eine Ueberdehnung: `Path(__file__).parent` ist das tests-Verzeichnis. Erst wenn die Zahl der
+    Schritte genau der Entfernung DIESES Moduls zur Repo-Wurzel entspricht, ist es die Wurzel.
+    """
+    import ast  # noqa: PLC0415 - only needed on the from-sdist path
+    if isinstance(knoten, ast.Subscript):                       # …parents[n] -> n+1 Schritte
+        n = _schritte(knoten.value)
+        if n is None:
+            return None
+        idx = knoten.slice
+        if isinstance(idx, ast.Constant) and isinstance(idx.value, int):
+            return n + idx.value + 1
+        return None                                             # variabler Index: unbestimmbar
+    if isinstance(knoten, ast.Attribute):
+        if knoten.attr == "parent":
+            n = _schritte(knoten.value)
+            return None if n is None else n + 1
+        if knoten.attr == "parents":
+            return _schritte(knoten.value)                      # zaehlt erst mit dem Subscript
+        return _schritte(knoten.value)                          # .resolve() usw. durchreichen
+    if isinstance(knoten, ast.Call):
+        if _ist_dateiquelle(knoten):
+            return 0
+        return _schritte(knoten.func)
+    return None
+
+
+def _ist_dateiquelle(knoten) -> bool:
+    """``Path(__file__)`` bzw. eine Kette darauf, OHNE dass schon ein parent genommen wurde."""
+    import ast  # noqa: PLC0415 - only needed on the from-sdist path
+    if isinstance(knoten, ast.Call):
+        if (isinstance(knoten.func, ast.Name) and knoten.func.id in ("Path", "PosixPath")
+                and any(isinstance(a, ast.Name) and a.id == "__file__" for a in knoten.args)):
+            return True
+        return _ist_dateiquelle(knoten.func)
+    if isinstance(knoten, ast.Attribute):
+        return _ist_dateiquelle(knoten.value)
+    return False
+
+
 def _wurzel_relative_pfade(quelle: str, tiefe: int | None = None) -> set[str]:
     """String literals used as ``<repo-root-ish> / "literal"`` in this module's source.
 
@@ -300,45 +345,6 @@ def _wurzel_relative_pfade(quelle: str, tiefe: int | None = None) -> set[str]:
         abgeleitet ist. Der Name spielt keine Rolle mehr, die Herkunft schon.
         """
         return _schritte(knoten) == tiefe if tiefe is not None else False
-
-    def _schritte(knoten):
-        """Zahl der parent-Schritte auf einer __file__-Kette, sonst None.
-
-        GEZAEHLT STATT GERATEN. `.parent` und `.parents[n]` ohne Tiefenpruefung zu akzeptieren war
-        eine Ueberdehnung: `Path(__file__).parent` ist das tests-Verzeichnis. Erst wenn die Zahl der
-        Schritte genau der Entfernung DIESES Moduls zur Repo-Wurzel entspricht, ist es die Wurzel.
-        """
-        if isinstance(knoten, ast.Subscript):                       # …parents[n] -> n+1 Schritte
-            n = _schritte(knoten.value)
-            if n is None:
-                return None
-            idx = knoten.slice
-            if isinstance(idx, ast.Constant) and isinstance(idx.value, int):
-                return n + idx.value + 1
-            return None                                             # variabler Index: unbestimmbar
-        if isinstance(knoten, ast.Attribute):
-            if knoten.attr == "parent":
-                n = _schritte(knoten.value)
-                return None if n is None else n + 1
-            if knoten.attr == "parents":
-                return _schritte(knoten.value)                      # zaehlt erst mit dem Subscript
-            return _schritte(knoten.value)                          # .resolve() usw. durchreichen
-        if isinstance(knoten, ast.Call):
-            if _ist_dateiquelle(knoten):
-                return 0
-            return _schritte(knoten.func)
-        return None
-
-    def _ist_dateiquelle(knoten) -> bool:
-        """``Path(__file__)`` bzw. eine Kette darauf, OHNE dass schon ein parent genommen wurde."""
-        if isinstance(knoten, ast.Call):
-            if (isinstance(knoten.func, ast.Name) and knoten.func.id in ("Path", "PosixPath")
-                    and any(isinstance(a, ast.Name) and a.id == "__file__" for a in knoten.args)):
-                return True
-            return _ist_dateiquelle(knoten.func)
-        if isinstance(knoten, ast.Attribute):
-            return _ist_dateiquelle(knoten.value)
-        return False
 
     # Lokale Namen, die NACHWEISLICH eine aus __file__ abgeleitete Wurzel tragen. Ermittelt aus den
     # Zuweisungen des Moduls — eine Zuweisung ist der Beleg, den der blosse Name nicht liefert.
@@ -939,12 +945,67 @@ def modul_ist_repo_kontext(pfad: pathlib.Path, wurzel: pathlib.Path = _REPO_ROOT
     return bool(fehlend)
 
 
+def inline_pfade_je_testfunktion(pfad: pathlib.Path, wurzel: pathlib.Path = _REPO_ROOT) -> dict[str, list[str]]:
+    """{test function name: the absent, unpromised root-relative paths its OWN body reads through an inline chain
+    from ``__file__``}.
+
+    WHY A SECOND RULE NEXT TO THE MODULE RULE (2026-12-14). `_wurzel_relative_pfade` sees a root only as a name:
+    one of `_ROOT_NAMEN`, or a local name ASSIGNED a chain from `__file__` at the exact depth. The same chain written
+    inline, `Path(__file__).resolve().parent.parent / "CHANGELOG.md"`, was invisible to it. Measured from the extracted
+    sdist of d7d3db49: two tests of test_a_tlog_proof_is_built_from_a_bundle_read_like_its_verifier_c700e5 read
+    CHANGELOG.md that way and FAILED instead of skipping, and hermetic-cleanroom was red for it.
+
+    WHY PER FUNCTION AND NOT PER MODULE. Letting the module rule see inline chains was measured as well: 0 failed, but
+    23 tests that pass from the sdist today were skipped with them, nine in the same module and fourteen in
+    test_wire_bytes_strict.py, whose module-level `RUST_DIR` names the pruned `tools/` and whose tests already
+    handle its absence. The module docstring above says an item's reads cannot be attributed statically without
+    guessing; for an inline chain that stands lexically in a test function's own body they can, because the
+    chain is the read. So only that function is skipped, and its siblings keep running.
+
+    The same rules as the module rule: the depth is counted from this file's place under `wurzel`, a build output is
+    no absence, and a path MANIFEST.in promises makes the function fail loudly instead of skip. NAMED LIMITS: a
+    chain in a helper the test calls is not attributed (the module rule and `_REPO_CONTEXT_TESTS` stay for that);
+    a method name shared by two classes of one module skips both, the conservative direction."""
+    import ast  # noqa: PLC0415 - only needed on the from-sdist path
+    wurzel = pathlib.Path(wurzel)
+    try:
+        quelle = pfad.read_text(encoding="utf-8", errors="ignore")
+        tiefe = len(pfad.resolve().relative_to(wurzel.resolve()).parts)
+        baum = ast.parse(quelle)
+    except (OSError, ValueError, SyntaxError):
+        return {}
+    ergebnis: dict[str, list[str]] = {}
+    for f in ast.walk(baum):
+        if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) or not f.name.startswith("test"):
+            continue
+        gelesen: set[str] = set()
+        # only the whole chain counts: `A / "docs" / "X.md"` is one read of docs/X.md, not also one of docs
+        innen = {id(x.left) for x in ast.walk(f) if isinstance(x, ast.BinOp) and isinstance(x.op, ast.Div)}
+        for x in ast.walk(f):
+            if not (isinstance(x, ast.BinOp) and isinstance(x.op, ast.Div)) or id(x) in innen:
+                continue
+            teile, k = [], x
+            while (isinstance(k, ast.BinOp) and isinstance(k.op, ast.Div)
+                   and isinstance(k.right, ast.Constant) and isinstance(k.right.value, str)):
+                teile.insert(0, k.right.value)
+                k = k.left
+            if teile and _schritte(k) == tiefe:
+                gelesen.add("/".join(teile))
+        fehlend = sorted(rel for rel in gelesen
+                         if not (wurzel / rel).exists() and not _ist_bauartefakt(wurzel, rel))
+        if fehlend and not any(_manifest_verspricht(rel, wurzel) for rel in fehlend):
+            ergebnis.setdefault(f.name, [])
+            ergebnis[f.name] = sorted(set(ergebnis[f.name]) | set(fehlend))
+    return ergebnis
+
+
 def pytest_collection_modifyitems(config, items):
     if running_in_repo_checkout():
         return  # a real checkout: run everything (the CI path — coverage unchanged, pure no-op)
     skip = pytest.mark.skip(reason="repo-context test: asserts repo/CI/Rust/docs layout not shipped in the "
                                    "sdist — N/A outside a git checkout (PKG-2026-0718-01)")
     entschieden: dict[str, bool] = {}
+    je_funktion: dict[str, dict[str, list[str]]] = {}
     for item in items:
         datei = pathlib.Path(str(getattr(item, "fspath", "")))
         stem = datei.stem
@@ -955,6 +1016,15 @@ def pytest_collection_modifyitems(config, items):
         # dependency is not visible as a path literal (an env probe, a subprocess into the tree).
         if entschieden[stem] or f"{stem}::{method}" in _REPO_CONTEXT_TESTS:
             item.add_marker(skip)
+            continue
+        # The per-function rule (see inline_pfade_je_testfunktion): only this test reads the pruned path.
+        if stem not in je_funktion:
+            je_funktion[stem] = inline_pfade_je_testfunktion(datei)
+        if je_funktion[stem].get(method):
+            item.add_marker(pytest.mark.skip(
+                reason=f"repo-context test: its own body reads {', '.join(je_funktion[stem][method])} through an "
+                       f"inline chain from __file__, which the sdist does not ship — N/A outside a git checkout "
+                       f"(PKG-2026-0718-01)"))
 
 
 # ── Ein Importfehler darf das SAMMELN nicht abbrechen ────────────────────────────────────────────
