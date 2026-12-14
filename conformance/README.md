@@ -217,6 +217,19 @@ the wall clock advances. `exitCode` is the CLI exit contract; `lineage` is the r
 state, where `null` and `NOT_EVALUATED` are the same observation; `errorContains` holds when the
 string occurs in the verifier's JSON report or its error output.
 
+### `outcome_binding`
+
+`outcome verify` with the relying party's own inputs, the half of the joint acceptance vectors of issue
+55 (`relation/joint-acceptance-*`, made by `relation/generate_joint_acceptance_vectors.py` with fixed
+test keys) that no relation statement can carry. The case's `binding` object holds them: `aud` and
+`nonce` (passed as `--aud` and `--nonce`), `decision` and `decisionPub` (the bound decision receipt and
+a file holding its key, `--decision` and `--decision-pub`), `decisionMakerId`, `executorId`, `effect`
+(a file holding the effect bytes) and `verificationTime`. Files are confined to the case directory; an
+unknown key, an empty value, a file outside the case or a key that is not base64 fails the case. The
+expected axes are those of `outcome_relation`. The Rust second verifier takes none of these inputs, so
+the kind is named in `tools/pb_verify_rs/crosscheck.py` rather than run differentially; the two
+relation-statement cases of the same vectors run in the differential.
+
 ### `content_root_vector`
 
 Action-chain content-root vectors (`action_chain_content_roots/`, Phase 1 / R51): language-neutral

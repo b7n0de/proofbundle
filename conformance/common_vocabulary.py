@@ -80,7 +80,7 @@ POLICY_VERDICTS = frozenset({"ALLOW", "DENY", "REFUSE", "ESCALATE", "DEFER", "OB
 #: zweite ist die, die niemand mitpflegt, weil sie im Alltag nicht ausgefuehrt wird.
 CASE_KINDS = frozenset({
     "decision_crossimpl", "native_bundle", "decision_relation", "outcome_relation",
-    "relation_statement", "provenance_version_status", "envelope_profile_rule",
+    "relation_statement", "outcome_binding", "provenance_version_status", "envelope_profile_rule",
     "agent_review_predicate",
     "cap1_document",
     "content_root_vector",
