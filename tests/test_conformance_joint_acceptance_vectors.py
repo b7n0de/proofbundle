@@ -328,3 +328,99 @@ def test_the_kind_is_known_to_vocabulary_schema_runner_and_crosscheck():
     assert "outcome_binding" in _runner()._DISPATCH
     crosscheck = (REPO / "tools" / "pb_verify_rs" / "crosscheck.py").read_text(encoding="utf-8")
     assert '"outcome_binding": (' in crosscheck
+
+
+def test_an_unusable_path_or_a_key_that_is_not_utf8_is_a_case_fail(tmp_path):
+    """A binding file name with a NUL character and a key file that is not UTF-8 text: each is a FAIL of this case
+    with its own reason, returned by the handler, not an exception (Codex issue55 r2, P1)."""
+    rc = _runner()
+    d = _copy(OUTCOME_CASES[0], tmp_path)
+    (d / "key_not_utf8.b64").write_bytes(b"\xff\xfe" + (d / "decision_pub.b64").read_bytes())
+    base = _case(d)
+    variants = {
+        "NUL in a file name": ({**base, "binding": {**base["binding"], "decision": "decision.json\x00x"}},
+                               "no usable path"),
+        "key file not UTF-8": ({**base, "binding": {**base["binding"], "decisionPub": "key_not_utf8.b64"}},
+                               "cannot be read as UTF-8 text"),
+    }
+    for what, (case, reason) in variants.items():
+        result = rc._check_outcome_binding(case, d)
+        assert result["ok"] is False and reason in result["detail"], (what, result)
+
+
+def test_the_same_inputs_fail_per_case_in_the_neighbouring_handlers(tmp_path):
+    """The same class at the other places that take a file name from a case: the relation harness (a related file
+    name with a NUL, a pub file that is not UTF-8), the content-root vectors and the native bundles (an input with a
+    NUL). Each returns a FAIL of its case with a reason."""
+    rc = _runner()
+    s = _copy(STATEMENT_CASES[0], tmp_path)
+    case = _case(s)
+    result = rc._check_relation_statement({**case, "related": ["related_o.json\x00x"]}, s)
+    assert result["ok"] is False and "missing or escapes" in result["detail"], result
+    (s / "pub_not_utf8.b64").write_bytes(b"\xff" + (s / "pub.b64").read_bytes())
+    result = rc._check_relation_statement({**case, "pub": "pub_not_utf8.b64"}, s)
+    assert result["ok"] is False and "cannot be read as UTF-8 text" in result["detail"], result
+    c = tmp_path / "content_root"
+    shutil.copytree(REPO / "conformance" / "action_chain_content_roots" / "key-order", c)
+    case = _case(c)
+    result = rc._check_content_root_vector({**case, "input": "statement.json\x00x"}, c)
+    assert result["ok"] is False and "missing or escapes" in result["detail"], result
+    b = tmp_path / "bundle"
+    shutil.copytree(REPO / "conformance" / "bundle" / "corrupted-signature", b)
+    case = _case(b)
+    result = rc._check_native_bundle({**case, "input": "bundle.json\x00x"}, b)
+    assert result["ok"] is False and "is no usable path" in result["detail"], result
+
+
+def test_a_link_made_between_the_check_and_the_write_changes_nothing_outside(tmp_path, monkeypatch):
+    """The window between checking an existing file and writing it (Codex issue55 r2, P1). Right after the check of
+    receipt.json, a second hard link to it appears, or the name is replaced by a symbolic link to an outside file.
+    The generator never writes into the old file: the second name keeps the old bytes, the outside file is unchanged,
+    and receipt.json is a plain file with the new bytes."""
+    gen = _generator()
+    want = (REL / OUTCOME_CASES[0] / "receipt.json").read_bytes()
+    real_lstat, real_fstat = os.lstat, os.fstat
+    for kind in ("hardlink", "symlink"):
+        out = tmp_path / f"out_{kind}"
+        folder = out / OUTCOME_CASES[0]
+        folder.mkdir(parents=True)
+        target = folder / "receipt.json"
+        target.write_bytes(b"old bytes")
+        old_ino = target.stat().st_ino
+        second, outside = tmp_path / f"second_{kind}.json", tmp_path / f"outside_{kind}.json"
+        outside.write_bytes(b"untouched")
+        fired = []
+
+        def act(kind=kind, target=target, second=second, outside=outside, fired=fired):
+            if fired:
+                return
+            fired.append(kind)
+            if kind == "hardlink":
+                os.link(target, second)
+            else:
+                os.rename(target, second)
+                os.symlink(outside, target)
+
+        def lstat(path, *a, **k):
+            st = real_lstat(path, *a, **k)
+            if path == "receipt.json" and k.get("dir_fd") is not None:
+                act()
+            return st
+
+        def fstat(fd):
+            # the form before round 2 checked an opened file with fstat; the same moment, so the probe also fits it
+            st = real_fstat(fd)
+            if st.st_ino == old_ino:
+                act()
+            return st
+        monkeypatch.setattr(os, "lstat", lstat)
+        monkeypatch.setattr(os, "fstat", fstat)
+        try:
+            gen.main(out)
+        finally:
+            monkeypatch.undo()
+        assert fired == [kind], (kind, "the check of receipt.json never ran")
+        assert second.read_bytes() == b"old bytes", kind
+        assert outside.read_bytes() == b"untouched", kind
+        assert not target.is_symlink() and target.read_bytes() == want, kind
+        assert sorted(p.name for p in folder.iterdir()) == sorted(p.name for p in (REL / OUTCOME_CASES[0]).iterdir())

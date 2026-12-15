@@ -138,20 +138,57 @@ def _bytes_of(fname: str, obj) -> bytes:
     return (json.dumps(obj, indent=indent, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-#: Opening flags that never follow a link: a case folder or a file that is a symbolic link is refused, so a
-#: link planted in OUT_DIR cannot redirect a write to a file outside it (Codex issue55 r1, P1).
+#: A case folder is opened relative to OUT_DIR and never through a link, so a link planted in OUT_DIR cannot
+#: redirect a write outside it (Codex issue55 r1, P1).
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-_FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
+#: A file's bytes go into a NEW file under a fresh name that must not exist yet, never through a link; it is renamed
+#: over the old name only when complete (Codex issue55 r2, P1).
+_NEW_FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+
+
+def _replace_file(d_fd: int, label: str, fname: str, data: bytes) -> None:
+    """Put DATA under FNAME in the folder open as D_FD, without ever opening an existing file for writing.
+
+    An existing FNAME must be one regular file with one hard link, else HALT (the documented rule: writing it would
+    change the other name as well). The bytes go into a file created exclusively next to it, which is renamed over
+    FNAME once complete. So a hard link someone adds to the old file after the check keeps the old bytes, and a link
+    someone puts in place of FNAME after the check is replaced as a name, never followed."""
+    try:
+        st = os.lstat(fname, dir_fd=d_fd)
+    except FileNotFoundError:
+        st = None
+    if st is not None and (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1):
+        what = "a symbolic link" if stat.S_ISLNK(st.st_mode) else f"{st.st_nlink} links"
+        sys.exit(f"HALT: {label}/{fname} is not a single regular file ({what}); not written")
+    tmp = f".{fname}.{os.getpid()}.new"
+    try:
+        fd = os.open(tmp, _NEW_FILE_FLAGS, 0o644, dir_fd=d_fd)
+    except OSError as e:
+        sys.exit(f"HALT: {label}/{tmp} cannot be created as a new file ({e.strerror}); not written")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, fname, src_dir_fd=d_fd, dst_dir_fd=d_fd)
+    except BaseException as e:
+        try:
+            os.unlink(tmp, dir_fd=d_fd)
+        except OSError:
+            pass
+        if isinstance(e, OSError):
+            sys.exit(f"HALT: {label}/{fname} was not replaced ({e.strerror}); the old file is as it was")
+        raise
 
 
 def write_folder(name: str, files: dict, out: pathlib.Path) -> None:
-    """Write one case folder under OUT_DIR through directory descriptors, never following a link.
+    """Write one case folder under OUT_DIR through directory descriptors, never through a link.
 
-    The folder and every file are opened relative to the descriptor of their parent with O_NOFOLLOW, so a
-    folder or file that is a symbolic link fails instead of being written through, and nothing can be
-    swapped between the check and the write. An existing file with more than one hard link is refused too:
-    writing it would change the other name as well. Any refusal stops the run (HALT); the external target
-    is never opened for writing."""
+    The folder is opened relative to the descriptor of OUT_DIR with O_NOFOLLOW, so a folder that is a symbolic link
+    fails instead of being written through, and renaming folders during the run does not move the writes. Each file
+    is replaced by _replace_file. Any refusal stops the run (HALT); a file outside OUT_DIR is never opened for writing.
+
+    Assumed: whoever else can write OUT_DIR or a case folder can still replace or read the results once they are
+    there. What this guards is only that the generator itself never writes into another file, through a link or
+    through a second name."""
     try:
         out_fd = os.open(out, _DIR_FLAGS)
     except OSError as e:
@@ -167,18 +204,7 @@ def write_folder(name: str, files: dict, out: pathlib.Path) -> None:
             sys.exit(f"HALT: {name} in OUT_DIR is not a plain directory ({e.strerror}); nothing written into it")
         try:
             for fname, obj in files.items():
-                data = _bytes_of(fname, obj)
-                try:
-                    fd = os.open(fname, _FILE_FLAGS, 0o644, dir_fd=d_fd)
-                except OSError as e:
-                    sys.exit(f"HALT: {name}/{fname} is a link or cannot be opened as a file ({e.strerror}); not written")
-                with os.fdopen(fd, "wb") as fh:
-                    st = os.fstat(fh.fileno())
-                    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-                        sys.exit(f"HALT: {name}/{fname} is not a single regular file "
-                                 f"({st.st_nlink} links); not written")
-                    fh.truncate(0)
-                    fh.write(data)
+                _replace_file(d_fd, name, fname, _bytes_of(fname, obj))
         finally:
             os.close(d_fd)
     finally:
