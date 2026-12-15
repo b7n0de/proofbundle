@@ -166,11 +166,28 @@ def _require_no_acl(fd: int, what: str) -> None:
         sys.exit(f"HALT: {what} carries an ACL ({', '.join(found)}); nothing is written into it")
 
 
-def _make_private_dir(name: str, dir_fd, what: str) -> tuple:
-    """Create the folder NAME, which must not exist yet (relative to DIR_FD, or as a path if DIR_FD is None), open it
-    without following a link, set its mode to exactly 0700 and check that it belongs to the user running the generator,
+def _require_stable_parent(pfd: int, what: str) -> None:
+    """Codex issue55 r5, P1: between creating a new folder and opening it, whoever may rename entries in its parent could
+    put another folder in its place. HALT before anything is created unless no other user can: the parent belongs to the
+    user running the generator or to root, and it either carries the sticky bit (then only the owner of an entry, the owner
+    of the parent and root may rename that entry) or no other user may write it (no write bit for group or others, no ACL).
+    This narrows the owner's choice A, which left the parent unchecked; it is named in the docstring, CHANGELOG and PR."""
+    st = os.fstat(pfd)
+    if st.st_uid not in (os.geteuid(), 0):
+        sys.exit(f"HALT: the parent of {what} belongs to another user, who could put another folder in its place; nothing written")
+    if st.st_mode & stat.S_ISVTX:
+        return
+    if st.st_mode & 0o022:
+        sys.exit(f"HALT: the parent of {what} may be written by another user (mode {stat.S_IMODE(st.st_mode):o}, no sticky "
+                 "bit), who could put another folder in its place; nothing written")
+    _require_no_acl(pfd, f"the parent of {what}")
+
+
+def _make_private_dir(name: str, dir_fd: int, what: str) -> tuple:
+    """Create the folder NAME relative to DIR_FD, which must not exist yet, with mode 0700, open it without following a
+    link and check, before anything changes it, that it belongs to the user running the generator, has exactly mode 0700,
     carries no ACL and is empty. Returns (descriptor, stat). Otherwise HALT before anything is written into it; the new
-    folder may then remain, empty."""
+    folder may then remain, empty. The mode is never set afterwards: a umask that takes bits from 0700 stops the run."""
     try:
         os.mkdir(name, 0o700, dir_fd=dir_fd)
     except FileExistsError:
@@ -182,7 +199,6 @@ def _make_private_dir(name: str, dir_fd, what: str) -> tuple:
     except OSError as e:
         sys.exit(f"HALT: {what} cannot be opened as a plain directory ({e.strerror}); nothing is written into it")
     try:
-        os.fchmod(fd, 0o700)
         st = os.fstat(fd)
         if st.st_uid != os.geteuid():
             sys.exit(f"HALT: {what} does not belong to the user running the generator; nothing is written into it")
@@ -191,6 +207,9 @@ def _make_private_dir(name: str, dir_fd, what: str) -> tuple:
         _require_no_acl(fd, what)
         if os.listdir(fd):
             sys.exit(f"HALT: {what} is not empty; nothing is written into it")
+    except OSError as e:
+        os.close(fd)
+        sys.exit(f"HALT: {what} cannot be checked ({e.strerror}); nothing is written into it")
     except BaseException:
         os.close(fd)
         raise
@@ -206,54 +225,72 @@ def _still_names(path: pathlib.Path, st: os.stat_result) -> bool:
     return stat.S_ISDIR(now.st_mode) and (now.st_dev, now.st_ino) == (st.st_dev, st.st_ino)
 
 
-def _scope(written: list, folders: dict) -> str:
-    rest = [n for n in folders if n not in written]
-    if not written:
+def _scope(done: list, partial: tuple | None, folders: dict) -> str:
+    """Which case folders a stop leaves behind: written completely, written in part (with the files written) and not written."""
+    teil = partial if partial and partial[1] else None
+    if not done and not teil:
         return "no case folder was written"
-    return f"written before the stop: {', '.join(written)}; not written: {', '.join(rest) or 'none'}"
+    rest = [n for n in folders if n not in done and not (teil and n == teil[0])]
+    out = [f"written before the stop: {', '.join(done) or 'none'}"]
+    if teil:
+        out.append(f"partly written: {teil[0]} ({', '.join(teil[1])})")
+    out.append(f"not written: {', '.join(rest) or 'none'}")
+    return "; ".join(out)
 
 
 def write_all(out: pathlib.Path, folders: dict) -> None:
     """Write FOLDERS ({case folder: {file name: bytes}}) into OUT_DIR, a NEW folder the generator creates itself.
 
-    The boundary (the owner's choice A after Codex issue55 r4): OUT_DIR must not exist yet. The generator creates it and
-    each case folder in it with mode 0700, checks that each belongs to the user running it, carries no ACL and is empty,
-    and halts before the first byte goes into it otherwise, also on a platform where it cannot check for an ACL. So no
-    other user may enter OUT_DIR, and no other user can create, rename, replace, link or read an entry in it. Every file
-    is created new through directory descriptors, never through a link.
+    The boundary (the owner's choice A after Codex issue55 r4, narrowed after r5): OUT_DIR must not exist yet. Before it is
+    created, its parent must be safe from other users (_require_stable_parent: it belongs to the user or root and has the
+    sticky bit or no write for others), so no other user can put another folder in its place between creating and
+    opening it. The generator creates OUT_DIR and each case folder with mode 0700, checks before the first byte that each
+    belongs to the user running it, has exactly that mode, carries no ACL and is empty, and halts otherwise, also on a
+    platform where it cannot check for an ACL. Every file is created new through directory descriptors, never through a
+    link. So no other user can create, rename, replace, link or read an entry in OUT_DIR.
 
-    The parent of OUT_DIR is not checked. If another user may rename entries there, OUT_DIR can be moved while the
-    generator writes; the generator cannot prevent that. It checks right after creating OUT_DIR and again after the last
-    file that the path OUT_DIR still names the folder it writes, and halts with a message if not: before the first byte,
-    or after the last one, with the files in the moved folder and not at the path.
-
-    A stop names which case folders were written before it. Not covered, stated: the same user and root can change
-    anything they like between any two steps."""
-    out_fd, out_st = _make_private_dir(str(out), None, f"OUT_DIR {out}")
-    written = []
+    Right after creating OUT_DIR and at the final check after the last file, the generator checks that the path OUT_DIR
+    names the folder it writes. If OUT_DIR no longer names it at the final check, the generator reports that the path has
+    changed; a move undone before that check is not seen. A stop names the case folders written completely, in part and
+    not at all. Not covered, stated: the same user and root can change anything they like between any two steps."""
+    name = out.name
+    if name in ("", ".", ".."):
+        sys.exit(f"HALT: OUT_DIR {out} does not name a new folder")
+    try:
+        pfd = os.open(out.parent, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as e:
+        sys.exit(f"HALT: the parent of OUT_DIR {out} cannot be opened ({e.strerror}); nothing written")
+    try:
+        _require_stable_parent(pfd, f"OUT_DIR {out}")
+        out_fd, out_st = _make_private_dir(name, pfd, f"OUT_DIR {out}")
+    finally:
+        os.close(pfd)
+    done, partial = [], None
     try:
         if not _still_names(out, out_st):
             sys.exit(f"HALT: the path {out} no longer names the folder the generator created; nothing written")
-        for name, files in folders.items():
+        for cname, files in folders.items():
+            partial = (cname, [])
             try:
-                d_fd, _ = _make_private_dir(name, out_fd, f"{name} in OUT_DIR")
+                d_fd, _ = _make_private_dir(cname, out_fd, f"{cname} in OUT_DIR")
             except SystemExit as e:
-                sys.exit(f"{e.code}; {_scope(written, folders)}")
+                sys.exit(f"{e.code}; {_scope(done, partial, folders)}")
             try:
                 for fname, data in files.items():
                     fd = os.open(fname, _NEW_FILE_FLAGS, 0o644, dir_fd=d_fd)
+                    partial[1].append(fname)
                     with os.fdopen(fd, "wb") as fh:
                         fh.write(data)
             except OSError as e:
-                sys.exit(f"HALT: {name}/{fname} could not be written ({e.strerror}); {name} is incomplete; "
-                         f"{_scope(written, folders)}")
+                sys.exit(f"HALT: {cname}/{fname} could not be written ({e.strerror}); {_scope(done, partial, folders)}")
             finally:
                 os.close(d_fd)
-            written.append(name)
-            print("wrote", name)
+            done.append(cname)
+            partial = None
+            print("wrote", cname)
         if not _still_names(out, out_st):
-            sys.exit(f"HALT: the path {out} no longer names the folder the generator wrote; the {len(written)} case "
-                     f"folders are in that folder wherever it is now, not at {out}")
+            sys.exit(f"HALT: the path {out} no longer names the folder the generator wrote, at the final check; the "
+                     f"{len(done)} case folders are in that folder, not at {out}")
     finally:
         os.close(out_fd)
 

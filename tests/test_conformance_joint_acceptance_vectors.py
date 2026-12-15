@@ -340,10 +340,27 @@ def test_an_inherited_acl_stops_before_anything_is_written(tmp_path):
     why = _default_acl_for_another_user(parent)
     if why:
         pytest.skip(why)
+    # the sticky bit lets the parent pass its own check, so the ACL is met where it matters: on the new folder itself
+    parent.chmod(0o1777)
     out = parent / "out"
     p = _run_generator(out)
-    assert p.returncode != 0 and "carries an ACL" in (p.stdout + p.stderr), p
+    assert p.returncode != 0 and f"OUT_DIR {out} carries an ACL" in (p.stdout + p.stderr), p
     assert list(out.iterdir()) == []
+
+
+@NEEDS_ACL_CHECK
+def test_a_parent_with_an_acl_and_no_sticky_bit_stops_before_anything_is_created(tmp_path):
+    """Codex issue55 r5, P1: an ACL on the parent may let another user rename entries in it, whatever its mode bits say."""
+    parent = tmp_path / "parent_acl"
+    parent.mkdir()
+    why = _default_acl_for_another_user(parent)
+    if why:
+        pytest.skip(why)
+    parent.chmod(0o755)
+    out = parent / "out"
+    p = _run_generator(out)
+    assert p.returncode != 0 and "the parent of OUT_DIR" in (p.stdout + p.stderr) and "carries an ACL" in (p.stdout + p.stderr), p
+    assert not out.exists()
 
 
 def test_a_platform_without_an_acl_check_stops_before_anything_is_written(tmp_path, monkeypatch):
@@ -354,12 +371,12 @@ def test_a_platform_without_an_acl_check_stops_before_anything_is_written(tmp_pa
         gen.main(out)
     monkeypatch.undo()
     assert "cannot be checked for an ACL on this platform" in str(e.value.code), e.value.code
-    assert list(out.iterdir()) == []
+    assert not out.exists()  # since the parent check, it stops before OUT_DIR is even created
 
 
-def test_a_folder_that_is_not_the_users_own_stops_before_anything_is_written(tmp_path, monkeypatch):
-    """A folder that does not belong to the user running the generator (simulated: the generator sees another user id
-    than the owner of the new folder; a real second user needs root) stops it before the first byte."""
+def test_a_parent_of_another_user_stops_before_anything_is_created(tmp_path, monkeypatch):
+    """Codex issue55 r5, P1: the owner of the parent can rename entries in it. A parent of another user (simulated: the
+    generator sees another user id than the owner of the parent; a real second user needs root) stops it before mkdir."""
     gen = _generator()
     real = os.geteuid()
     monkeypatch.setattr(os, "geteuid", lambda: real + 1)
@@ -367,8 +384,45 @@ def test_a_folder_that_is_not_the_users_own_stops_before_anything_is_written(tmp
     with pytest.raises(SystemExit) as e:
         gen.main(out)
     monkeypatch.undo()
+    assert "the parent of OUT_DIR" in str(e.value.code) and "belongs to another user" in str(e.value.code), e.value.code
+    assert not out.exists()
+
+
+def test_a_new_folder_that_is_not_the_users_own_is_refused_before_anything_changes_it(tmp_path, monkeypatch):
+    """The check of the new folder itself (simulated as above): it refuses before anything is written into the folder,
+    and the generator no longer sets a mode afterwards, so nothing changes it."""
+    gen = _generator()
+    parent_fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    real, changed = os.geteuid(), []
+    monkeypatch.setattr(os, "geteuid", lambda: real + 1)
+    monkeypatch.setattr(os, "fchmod", lambda fd, mode: changed.append(mode))
+    try:
+        with pytest.raises(SystemExit) as e:
+            gen._make_private_dir("x", parent_fd, "x in the parent")
+    finally:
+        monkeypatch.undo()
+        os.close(parent_fd)
     assert "does not belong to the user running the generator" in str(e.value.code), e.value.code
-    assert list(out.iterdir()) == []
+    assert changed == [], ("the folder was changed before it was refused", changed)
+    assert stat.S_IMODE((tmp_path / "x").stat().st_mode) == 0o700 and list((tmp_path / "x").iterdir()) == []
+
+
+@NEEDS_ACL_CHECK
+def test_a_parent_open_to_other_users_stops_before_anything_is_created(tmp_path):
+    """Codex issue55 r5, P1: whoever may write the parent could put another folder in place of the new one between
+    creating and opening it. A parent writable by others without the sticky bit stops the generator before mkdir; with
+    the sticky bit (as in /tmp) only the owner of an entry may rename it, and the run goes through (control)."""
+    open_parent, sticky_parent = tmp_path / "open", tmp_path / "sticky"
+    open_parent.mkdir()
+    sticky_parent.mkdir()
+    open_parent.chmod(0o777)
+    sticky_parent.chmod(0o1777)
+    p = _run_generator(open_parent / "out")
+    assert p.returncode != 0 and "may be written by another user" in (p.stdout + p.stderr), p
+    assert list(open_parent.iterdir()) == []
+    p = _run_generator(sticky_parent / "out")
+    assert p.returncode == 0, p
+    assert sorted(x.name for x in (sticky_parent / "out").iterdir()) == sorted(CASES)
 
 
 def _after_first_file(monkeypatch, act):
@@ -416,16 +470,17 @@ def test_a_stop_in_the_middle_names_what_was_written(tmp_path, monkeypatch):
     two folders written before the stop and the ones not written; it does not claim that nothing was written."""
     gen = _generator()
     real_open = os.open
-    seen = {"folders": 0, "open": {}}
+    names = {}
+    third = "joint-acceptance-a-statement-amends-verified"
 
     def wrapper(path, flags, mode=0o777, *, dir_fd=None):
-        # case folders are opened relative to OUT_DIR; count them in order (a closed descriptor number can come back)
-        if flags & os.O_CREAT and dir_fd is not None and path == "receipt.json" and seen["open"].get(dir_fd) == 3:
+        # a case folder is known by its name, not by the order of opening (a closed descriptor number can come back,
+        # and OUT_DIR is opened relative to its parent too)
+        if flags & os.O_CREAT and dir_fd is not None and path == "receipt.json" and names.get(dir_fd) == third:
             raise OSError(28, "No space left on device")
         fd = real_open(path, flags, mode, dir_fd=dir_fd)
-        if flags & os.O_DIRECTORY and dir_fd is not None:
-            seen["folders"] += 1
-            seen["open"][fd] = seen["folders"]
+        if flags & os.O_DIRECTORY and path in CASES:
+            names[fd] = path
         return fd
     monkeypatch.setattr(os, "open", wrapper)
     out = tmp_path / "out"
@@ -521,3 +576,61 @@ def test_the_same_inputs_fail_per_case_in_the_neighbouring_handlers(tmp_path):
     case = _case(b)
     result = rc._check_native_bundle({**case, "input": "bundle.json\x00x"}, b)
     assert result["ok"] is False and "is no usable path" in result["detail"], result
+
+
+ORDER = ["joint-acceptance-a-outcome-bound", "joint-acceptance-a-under-b-outcome-nonce-mismatch",
+         "joint-acceptance-a-statement-amends-verified", "joint-acceptance-a-under-b-statement-unchanged"]
+
+
+@NEEDS_ACL_CHECK
+def test_a_stop_after_a_file_names_the_folder_as_partly_written(tmp_path, monkeypatch):
+    """Codex issue55 r5, P1: a write error after the first file of the third folder. The message names the two folders
+    written completely, the third as partly written with its file, and only the fourth as not written."""
+    gen = _generator()
+    real_open = os.open
+    names = {}
+
+    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
+        # a case folder is known by its name, not by the order of opening (OUT_DIR is opened relative to its parent too)
+        if flags & os.O_CREAT and dir_fd is not None and path == "pub.b64" and names.get(dir_fd) == ORDER[2]:
+            raise OSError(28, "No space left on device")
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if flags & os.O_DIRECTORY and path in ORDER:
+            names[fd] = path
+        return fd
+    monkeypatch.setattr(os, "open", wrapper)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        gen.main(out)
+    monkeypatch.undo()
+    msg = str(e.value.code)
+    assert (f"written before the stop: {ORDER[0]}, {ORDER[1]}; partly written: {ORDER[2]} (receipt.json); "
+            f"not written: {ORDER[3]}") in msg, msg
+
+
+@NEEDS_ACL_CHECK
+def test_a_setup_error_in_a_later_folder_names_what_was_written(tmp_path, monkeypatch):
+    """Codex issue55 r5, P1: an error while checking the third case folder (its listing fails). The message carries the
+    two folders written before it; the error does not escape as a bare exception."""
+    gen = _generator()
+    real_listdir, real_open = os.listdir, os.open
+    seen = {"fds": set()}
+
+    def opener(path, flags, mode=0o777, *, dir_fd=None):
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if flags & os.O_DIRECTORY and path == ORDER[2]:
+            seen["fds"].add(fd)
+        return fd
+
+    def listdir(p="."):
+        if isinstance(p, int) and p in seen["fds"]:
+            raise OSError(5, "Input/output error")
+        return real_listdir(p)
+    monkeypatch.setattr(os, "open", opener)
+    monkeypatch.setattr(os, "listdir", listdir)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        gen.main(out)
+    monkeypatch.undo()
+    msg = str(e.value.code)
+    assert "Input/output error" in msg and f"written before the stop: {ORDER[0]}, {ORDER[1]}" in msg, msg
