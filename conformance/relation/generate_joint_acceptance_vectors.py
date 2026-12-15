@@ -277,7 +277,7 @@ def write_all(out: pathlib.Path, folders: dict) -> None:
                 sys.exit(f"{e.code}; {_scope(done, partial, folders)}")
             try:
                 for fname, data in files.items():
-                    fd = os.open(fname, _NEW_FILE_FLAGS, 0o644, dir_fd=d_fd)
+                    fd = os.open(fname, _NEW_FILE_FLAGS, 0o600, dir_fd=d_fd)
                     partial[1].append(fname)
                     with os.fdopen(fd, "wb") as fh:
                         fh.write(data)

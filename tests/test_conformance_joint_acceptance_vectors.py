@@ -429,7 +429,7 @@ def _after_first_file(monkeypatch, act):
     """Call ACT() once, right after the generator created its first result file."""
     real_open, fired = os.open, []
 
-    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
+    def wrapper(path, flags, mode=0o600, *, dir_fd=None):
         fd = real_open(path, flags, mode, dir_fd=dir_fd)
         if not fired and dir_fd is not None and flags & os.O_CREAT:
             fired.append(path)
@@ -473,7 +473,7 @@ def test_a_stop_in_the_middle_names_what_was_written(tmp_path, monkeypatch):
     names = {}
     third = "joint-acceptance-a-statement-amends-verified"
 
-    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
+    def wrapper(path, flags, mode=0o600, *, dir_fd=None):
         # a case folder is known by its name, not by the order of opening (a closed descriptor number can come back,
         # and OUT_DIR is opened relative to its parent too)
         if flags & os.O_CREAT and dir_fd is not None and path == "receipt.json" and names.get(dir_fd) == third:
@@ -590,7 +590,7 @@ def test_a_stop_after_a_file_names_the_folder_as_partly_written(tmp_path, monkey
     real_open = os.open
     names = {}
 
-    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
+    def wrapper(path, flags, mode=0o600, *, dir_fd=None):
         # a case folder is known by its name, not by the order of opening (OUT_DIR is opened relative to its parent too)
         if flags & os.O_CREAT and dir_fd is not None and path == "pub.b64" and names.get(dir_fd) == ORDER[2]:
             raise OSError(28, "No space left on device")
@@ -616,7 +616,7 @@ def test_a_setup_error_in_a_later_folder_names_what_was_written(tmp_path, monkey
     real_listdir, real_open = os.listdir, os.open
     seen = {"fds": set()}
 
-    def opener(path, flags, mode=0o777, *, dir_fd=None):
+    def opener(path, flags, mode=0o600, *, dir_fd=None):
         fd = real_open(path, flags, mode, dir_fd=dir_fd)
         if flags & os.O_DIRECTORY and path == ORDER[2]:
             seen["fds"].add(fd)
