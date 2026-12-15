@@ -41,12 +41,14 @@ derive them from this file.
 Times. Fixed instants on 2026-12-14; the bound decision is evaluated AS OF 09:10:00Z
 (--verification-time), so the cases do not expire with the wall clock.
 
-Rerun: python conformance/relation/generate_joint_acceptance_vectors.py [OUT_DIR] (rewrites the four case
-folders with the same bytes; OUT_DIR defaults to this folder, and tests write to a scratch folder and compare
-bytes). Never hand-edit the generated files.
+Rerun: python conformance/relation/generate_joint_acceptance_vectors.py OUT_DIR. OUT_DIR must not exist yet: the
+generator creates it and writes the four case folders into it, with the same bytes on every run. Copying them into
+conformance/relation is a step of the user; tests write to a new scratch folder and compare the bytes with the committed
+ones. Never hand-edit the generated files.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -138,146 +140,122 @@ def _bytes_of(fname: str, obj) -> bytes:
     return (json.dumps(obj, indent=indent, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-#: A case folder is opened relative to OUT_DIR and never through a link, so a link planted in OUT_DIR cannot
-#: redirect a write outside it (Codex issue55 r1, P1).
+#: A folder is opened relative to its parent and never through a link (Codex issue55 r1, P1).
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-#: A file's bytes go into a NEW file under a fresh name that must not exist yet, never through a link; it is renamed
-#: into place only when complete (Codex issue55 r2, P1).
+#: A file is created new under a name that must not exist yet, never through a link (Codex issue55 r2, P1).
 _NEW_FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+#: Extended attributes that carry an access control list on Linux (POSIX, NFSv4, richacl). A folder with one may be open
+#: to another user whatever its mode bits say (Codex issue55 r4, P1).
+_ACL_XATTRS = frozenset({"system.posix_acl_access", "system.posix_acl_default", "system.nfs4_acl", "system.richacl"})
 
 
-def _require_private(fd: int, what: str, *, private_staging: bool = False) -> os.stat_result:
-    """The precondition the write boundary rests on (Codex issue55 r3, P1, the owner's choice A): the directory open as
-    FD belongs to the user running the generator and no other user may write it. A staging directory must also be
-    closed to others entirely (mode 0700), so nobody else can even reach a file while it is being written. Otherwise
-    HALT before anything is written."""
-    st = os.fstat(fd)
-    if st.st_uid != os.geteuid():
-        sys.exit(f"HALT: {what} does not belong to the user running the generator; nothing written")
-    if (st.st_mode & 0o077) if private_staging else _others_may_write(st):
-        sys.exit(f"HALT: {what} is open to other users (mode {stat.S_IMODE(st.st_mode):o}); nothing written")
-    return st
-
-
-def _others_may_write(st: os.stat_result) -> bool:
-    """True if a user other than the owner may write the directory: write for others, or write for a group that is
-    not the owner's own private group (same id as the owner's primary group, same name as the owner, no listed
-    members). A umask of 002 with user private groups, the default on many Linux systems, stays allowed."""
-    if st.st_mode & 0o002:
-        return True
-    if not st.st_mode & 0o020:
-        return False
+def _require_no_acl(fd: int, what: str) -> None:
+    """HALT unless the folder open as FD carries no ACL. Where the platform offers no way to list extended attributes
+    (os.listxattr, Linux), the generator cannot tell and stops."""
+    listxattr = getattr(os, "listxattr", None)
+    if listxattr is None:
+        sys.exit(f"HALT: {what} cannot be checked for an ACL on this platform; nothing is written into it")
     try:
-        import grp  # noqa: PLC0415
-        import pwd  # noqa: PLC0415
-        g, own = grp.getgrgid(st.st_gid), pwd.getpwuid(os.geteuid())
-    except (ImportError, KeyError):
-        return True
-    return not (st.st_gid == own.pw_gid and g.gr_name == own.pw_name and not g.gr_mem)
-
-
-def _replace_file(d_fd: int, stage_fd: int, label: str, fname: str, data: bytes, still_in_place) -> None:
-    """Put DATA under FNAME in the case folder open as D_FD, without ever opening an existing file for writing.
-
-    An existing FNAME must be one regular file with one hard link, else HALT (the documented rule). The bytes go into
-    a file created exclusively in the private staging directory STAGE_FD. Before the bytes and again before the
-    rename, that file must have exactly one link, and STILL_IN_PLACE() must confirm that the case folder is still the
-    entry it was opened as in OUT_DIR; else HALT, the file is removed from the staging directory and nothing reaches
-    the case folder. Then it is renamed into the case folder. So a hard link added to the old file keeps the old
-    bytes, a link put in place of FNAME is replaced as a name, and no other user can link or move what is being
-    written, because the staging directory, OUT_DIR and the case folder are closed to them."""
-    try:
-        st = os.lstat(fname, dir_fd=d_fd)
-    except FileNotFoundError:
-        st = None
-    if st is not None and (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1):
-        what = "a symbolic link" if stat.S_ISLNK(st.st_mode) else f"{st.st_nlink} links"
-        sys.exit(f"HALT: {label}/{fname} is not a single regular file ({what}); not written")
-    tmp = f"{fname}.new"
-    try:
-        fd = os.open(tmp, _NEW_FILE_FLAGS, 0o600, dir_fd=stage_fd)
+        names = set(listxattr(fd))
     except OSError as e:
-        sys.exit(f"HALT: {label}/{fname} cannot be created as a new file ({e.strerror}); not written")
+        if e.errno in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            return  # a file system without extended attributes holds no ACL either
+        sys.exit(f"HALT: the ACL of {what} cannot be read ({e.strerror}); nothing is written into it")
+    found = sorted(names & _ACL_XATTRS)
+    if found:
+        sys.exit(f"HALT: {what} carries an ACL ({', '.join(found)}); nothing is written into it")
+
+
+def _make_private_dir(name: str, dir_fd, what: str) -> tuple:
+    """Create the folder NAME, which must not exist yet (relative to DIR_FD, or as a path if DIR_FD is None), open it
+    without following a link, set its mode to exactly 0700 and check that it belongs to the user running the generator,
+    carries no ACL and is empty. Returns (descriptor, stat). Otherwise HALT before anything is written into it; the new
+    folder may then remain, empty."""
     try:
-        with os.fdopen(fd, "wb") as fh:
-            if os.fstat(fh.fileno()).st_nlink != 1:
-                raise RuntimeError(f"HALT: the new file for {label}/{fname} got a second name before its bytes; nothing written")
-            fh.write(data)
-            fh.flush()
-            os.fchmod(fh.fileno(), 0o644)
-            if os.fstat(fh.fileno()).st_nlink != 1:
-                raise RuntimeError(f"HALT: the new file for {label}/{fname} got a second name; not put in place")
-        if not still_in_place():
-            raise RuntimeError(f"HALT: the case folder {label} is no longer the folder it was opened as in OUT_DIR; not written")
-        os.replace(tmp, fname, src_dir_fd=stage_fd, dst_dir_fd=d_fd)
-    except BaseException as e:
-        try:
-            os.unlink(tmp, dir_fd=stage_fd)
-        except OSError:
-            pass
-        if isinstance(e, RuntimeError):
-            sys.exit(str(e))
-        if isinstance(e, OSError):
-            sys.exit(f"HALT: {label}/{fname} was not replaced ({e.strerror}); the old file is as it was")
+        os.mkdir(name, 0o700, dir_fd=dir_fd)
+    except FileExistsError:
+        sys.exit(f"HALT: {what} already exists; the generator writes only into a new folder it creates itself")
+    except OSError as e:
+        sys.exit(f"HALT: {what} cannot be created ({e.strerror})")
+    try:
+        fd = os.open(name, _DIR_FLAGS, dir_fd=dir_fd)
+    except OSError as e:
+        sys.exit(f"HALT: {what} cannot be opened as a plain directory ({e.strerror}); nothing is written into it")
+    try:
+        os.fchmod(fd, 0o700)
+        st = os.fstat(fd)
+        if st.st_uid != os.geteuid():
+            sys.exit(f"HALT: {what} does not belong to the user running the generator; nothing is written into it")
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            sys.exit(f"HALT: {what} has mode {stat.S_IMODE(st.st_mode):o}, not 700; nothing is written into it")
+        _require_no_acl(fd, what)
+        if os.listdir(fd):
+            sys.exit(f"HALT: {what} is not empty; nothing is written into it")
+    except BaseException:
+        os.close(fd)
         raise
+    return fd, st
 
 
-def write_folder(name: str, files: dict, out: pathlib.Path) -> None:
-    """Write one case folder under OUT_DIR through directory descriptors, never through a link.
-
-    Precondition, enforced: OUT_DIR and the case folder belong to the user running the generator and no other user may
-    write them, else HALT before anything is written. Under that precondition no other user can create, rename or
-    replace an entry in them. The folder is opened relative to OUT_DIR with O_NOFOLLOW; each file is written in a
-    private staging directory (mode 0700) inside OUT_DIR and renamed into the case folder by _replace_file, which
-    halts if the new file got a second name or the case folder was moved. A file outside OUT_DIR is never opened for
-    writing.
-
-    Not covered, stated: the same user and root can change anything they like between any two steps; a process with
-    their rights is trusted. Whoever can write OUT_DIR can also replace or read the results once they are there."""
+def _still_names(path: pathlib.Path, st: os.stat_result) -> bool:
+    """True if PATH names, without following a link, the folder whose stat is ST."""
     try:
-        out_fd = os.open(out, _DIR_FLAGS)
-    except OSError as e:
-        sys.exit(f"HALT: OUT_DIR {out} is not a plain directory ({e.strerror}); nothing written")
-    try:
-        _require_private(out_fd, f"OUT_DIR {out}")
-        try:
-            os.mkdir(name, 0o755, dir_fd=out_fd)
-        except FileExistsError:
-            pass
-        try:
-            d_fd = os.open(name, _DIR_FLAGS, dir_fd=out_fd)
-        except OSError as e:
-            sys.exit(f"HALT: {name} in OUT_DIR is not a plain directory ({e.strerror}); nothing written into it")
-        stage = f".{name}.{os.getpid()}.staging"
-        try:
-            d_st = _require_private(d_fd, f"{name} in OUT_DIR")
+        now = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(now.st_mode) and (now.st_dev, now.st_ino) == (st.st_dev, st.st_ino)
 
-            def still_in_place() -> bool:
-                try:
-                    now = os.lstat(name, dir_fd=out_fd)
-                except OSError:
-                    return False
-                return stat.S_ISDIR(now.st_mode) and (now.st_dev, now.st_ino) == (d_st.st_dev, d_st.st_ino)
+
+def _scope(written: list, folders: dict) -> str:
+    rest = [n for n in folders if n not in written]
+    if not written:
+        return "no case folder was written"
+    return f"written before the stop: {', '.join(written)}; not written: {', '.join(rest) or 'none'}"
+
+
+def write_all(out: pathlib.Path, folders: dict) -> None:
+    """Write FOLDERS ({case folder: {file name: bytes}}) into OUT_DIR, a NEW folder the generator creates itself.
+
+    The boundary (the owner's choice A after Codex issue55 r4): OUT_DIR must not exist yet. The generator creates it and
+    each case folder in it with mode 0700, checks that each belongs to the user running it, carries no ACL and is empty,
+    and halts before the first byte goes into it otherwise, also on a platform where it cannot check for an ACL. So no
+    other user may enter OUT_DIR, and no other user can create, rename, replace, link or read an entry in it. Every file
+    is created new through directory descriptors, never through a link.
+
+    The parent of OUT_DIR is not checked. If another user may rename entries there, OUT_DIR can be moved while the
+    generator writes; the generator cannot prevent that. It checks right after creating OUT_DIR and again after the last
+    file that the path OUT_DIR still names the folder it writes, and halts with a message if not: before the first byte,
+    or after the last one, with the files in the moved folder and not at the path.
+
+    A stop names which case folders were written before it. Not covered, stated: the same user and root can change
+    anything they like between any two steps."""
+    out_fd, out_st = _make_private_dir(str(out), None, f"OUT_DIR {out}")
+    written = []
+    try:
+        if not _still_names(out, out_st):
+            sys.exit(f"HALT: the path {out} no longer names the folder the generator created; nothing written")
+        for name, files in folders.items():
             try:
-                os.mkdir(stage, 0o700, dir_fd=out_fd)
+                d_fd, _ = _make_private_dir(name, out_fd, f"{name} in OUT_DIR")
+            except SystemExit as e:
+                sys.exit(f"{e.code}; {_scope(written, folders)}")
+            try:
+                for fname, data in files.items():
+                    fd = os.open(fname, _NEW_FILE_FLAGS, 0o644, dir_fd=d_fd)
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(data)
             except OSError as e:
-                sys.exit(f"HALT: staging directory {stage} cannot be created in OUT_DIR ({e.strerror}); nothing written")
-            stage_fd = os.open(stage, _DIR_FLAGS, dir_fd=out_fd)
-            try:
-                _require_private(stage_fd, f"staging directory {stage}", private_staging=True)
-                for fname, obj in files.items():
-                    _replace_file(d_fd, stage_fd, name, fname, _bytes_of(fname, obj), still_in_place)
+                sys.exit(f"HALT: {name}/{fname} could not be written ({e.strerror}); {name} is incomplete; "
+                         f"{_scope(written, folders)}")
             finally:
-                os.close(stage_fd)
-                try:
-                    os.rmdir(stage, dir_fd=out_fd)
-                except OSError:
-                    pass
-        finally:
-            os.close(d_fd)
+                os.close(d_fd)
+            written.append(name)
+            print("wrote", name)
+        if not _still_names(out, out_st):
+            sys.exit(f"HALT: the path {out} no longer names the folder the generator wrote; the {len(written)} case "
+                     f"folders are in that folder wherever it is now, not at {out}")
     finally:
         os.close(out_fd)
-    print("wrote", name)
 
 
 def case(case_id: str, kind: str, expected: dict, rationale: str, **extra) -> dict:
@@ -364,9 +342,14 @@ def build(*, decision_overrides: dict | None = None, outcome_overrides: dict | N
             "action_digest": action_digest, "outcome_root": outcome_root}
 
 
-def main(out: pathlib.Path = HERE) -> None:
+def main(out: pathlib.Path) -> None:
     check_specimen()
     v = build()
+    folders: dict = {}
+
+    def write_folder(name: str, files: dict, _out) -> None:
+        # every case is built first; write_all then writes them all, so a computation error leaves no folder behind
+        folders[name] = {fname: _bytes_of(fname, obj) for fname, obj in files.items()}
     decision, outcome, acceptance, acceptance_policy = v["decision"], v["outcome"], v["acceptance"], v["acceptance_policy"]
     executor_pub, service_pub, maker_pub = v["executor_pub"], v["service_pub"], v["maker_pub"]
 
@@ -420,8 +403,12 @@ def main(out: pathlib.Path = HERE) -> None:
         "validity.nonce (joint-acceptance-a-under-b-outcome-nonce-mismatch), so a relying party has to run "
         "both checks.",
         related=["related_o.json"], relatedPubs=[executor_pub], policy="policy.json")}, out)
+    write_all(out, folders)
     print("done")
 
 
 if __name__ == "__main__":
-    main(pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE)
+    if len(sys.argv) != 2:
+        print("usage: generate_joint_acceptance_vectors.py OUT_DIR  (a new folder; the generator creates it)", file=sys.stderr)
+        sys.exit(2)
+    main(pathlib.Path(sys.argv[1]))

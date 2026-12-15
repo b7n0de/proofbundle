@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -39,16 +40,24 @@ def _copy(name: str, tmp_path: pathlib.Path) -> pathlib.Path:
     return d
 
 
+#: The generator checks a new folder for an ACL through os.listxattr (Linux). Where that is missing it stops by design
+#: (the owner's choice A after Codex issue55 r4), so the tests that run it cannot run there either.
+NEEDS_ACL_CHECK = pytest.mark.skipif(not hasattr(os, "listxattr"),
+                                     reason="the generator stops where it cannot check a folder for an ACL (no os.listxattr)")
+
+
+@NEEDS_ACL_CHECK
 def test_the_generator_rewrites_the_committed_bytes(tmp_path):
+    out = tmp_path / "out"
     env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
-    subprocess.run([sys.executable, str(REL / "generate_joint_acceptance_vectors.py"), str(tmp_path)],
+    subprocess.run([sys.executable, str(REL / "generate_joint_acceptance_vectors.py"), str(out)],
                    check=True, env=env, capture_output=True)
-    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(CASES)
+    assert sorted(p.name for p in out.iterdir()) == sorted(CASES)
     for name in CASES:
         want = sorted(p.name for p in (REL / name).iterdir())
-        assert sorted(p.name for p in (tmp_path / name).iterdir()) == want
+        assert sorted(p.name for p in (out / name).iterdir()) == want
         for f in want:
-            assert (tmp_path / name / f).read_bytes() == (REL / name / f).read_bytes(), f"{name}/{f} differs"
+            assert (out / name / f).read_bytes() == (REL / name / f).read_bytes(), f"{name}/{f} differs"
 
 
 def test_the_specimen_bytes_are_the_published_ones():
@@ -258,37 +267,177 @@ def test_the_written_out_test_seeds_are_the_documented_ones():
                                       + role.encode("ascii")).digest(), role
 
 
-def _run_generator(out: pathlib.Path):
+def _run_generator(out: pathlib.Path, umask=None):
     env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
+    pre = (lambda: os.umask(umask)) if umask is not None else None
     return subprocess.run([sys.executable, str(REL / "generate_joint_acceptance_vectors.py"), str(out)],
-                          env=env, capture_output=True, text=True)
+                          env=env, capture_output=True, text=True, preexec_fn=pre)
 
 
-def test_the_generator_does_not_write_through_a_folder_link(tmp_path):
-    out, outside = tmp_path / "out", tmp_path / "outside"
-    out.mkdir()
-    outside.mkdir()
-    (outside / "receipt.json").write_text("untouched", encoding="utf-8")
-    (out / OUTCOME_CASES[0]).symlink_to(outside, target_is_directory=True)
-    p = _run_generator(out)
-    assert p.returncode != 0 and "is not a plain directory" in (p.stdout + p.stderr), p
-    assert sorted(x.name for x in outside.iterdir()) == ["receipt.json"]
-    assert (outside / "receipt.json").read_text(encoding="utf-8") == "untouched"
-
-
-def test_the_generator_does_not_write_through_a_file_link_or_a_hard_link(tmp_path):
-    for kind in ("symlink", "hardlink"):
-        out, outside = tmp_path / f"out_{kind}", tmp_path / f"outside_{kind}.json"
-        (out / OUTCOME_CASES[0]).mkdir(parents=True)
-        outside.write_text("untouched", encoding="utf-8")
-        target = out / OUTCOME_CASES[0] / "receipt.json"
-        if kind == "symlink":
-            target.symlink_to(outside)
-        else:
-            os.link(outside, target)
+def test_out_dir_must_be_a_new_folder(tmp_path):
+    """The owner's choice A after Codex issue55 r4: the generator writes only into a folder it creates itself. An OUT_DIR
+    that already exists, as a folder, as a link to a folder, as a file or as a dangling link, stops it before anything
+    is written, and whatever the name points to stays as it was."""
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "receipt.json").write_text("untouched", encoding="utf-8")
+    folder, link, file_, dangling = (tmp_path / n for n in ("folder", "link", "file", "dangling"))
+    folder.mkdir()
+    link.symlink_to(target, target_is_directory=True)
+    file_.write_text("untouched", encoding="utf-8")
+    dangling.symlink_to(tmp_path / "nowhere")
+    for out in (folder, link, file_, dangling):
         p = _run_generator(out)
-        assert p.returncode != 0 and "HALT" in (p.stdout + p.stderr), (kind, p)
-        assert outside.read_text(encoding="utf-8") == "untouched", kind
+        assert p.returncode != 0 and "already exists" in (p.stdout + p.stderr), (out.name, p)
+    assert list(folder.iterdir()) == []
+    assert sorted(x.name for x in target.iterdir()) == ["receipt.json"]
+    assert (target / "receipt.json").read_text(encoding="utf-8") == "untouched"
+    assert file_.read_text(encoding="utf-8") == "untouched"
+    assert not (tmp_path / "nowhere").exists()
+
+
+def test_no_out_dir_is_a_usage_error():
+    env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
+    p = subprocess.run([sys.executable, str(REL / "generate_joint_acceptance_vectors.py")], env=env, capture_output=True, text=True)
+    assert p.returncode == 2 and "usage" in p.stderr, p
+
+
+@NEEDS_ACL_CHECK
+def test_the_new_folders_are_private_whatever_the_umask(tmp_path):
+    for umask in (0o000, 0o022, 0o077):
+        out = tmp_path / f"out_{umask:03o}"
+        p = _run_generator(out, umask)
+        assert p.returncode == 0, (umask, p)
+        for d in [out] + [out / n for n in CASES]:
+            st = d.stat()
+            assert stat.S_IMODE(st.st_mode) == 0o700 and st.st_uid == os.geteuid(), (umask, d, oct(st.st_mode))
+
+
+def _default_acl_for_another_user(parent: pathlib.Path) -> str | None:
+    """Give PARENT a default ACL that grants another user write access to every new folder in it, with setfacl. Returns
+    None when that works, else the reason it cannot be set here."""
+    setfacl = shutil.which("setfacl")
+    if setfacl is None:
+        return "setfacl is not installed"
+    other = 65534 if os.geteuid() != 65534 else 65533
+    p = subprocess.run([setfacl, "-d", "-m", f"u:{other}:rwx", str(parent)], capture_output=True, text=True)
+    if p.returncode != 0:
+        return f"setfacl failed: {p.stderr.strip()[:120]}"
+    probe = parent / "probe"
+    probe.mkdir()
+    has = "system.posix_acl_access" in os.listxattr(probe)
+    probe.rmdir()
+    return None if has else "a new folder did not inherit the default ACL on this file system"
+
+
+@NEEDS_ACL_CHECK
+def test_an_inherited_acl_stops_before_anything_is_written(tmp_path):
+    """Codex issue55 r4, P1: mode bits alone do not prove that no other user may write. The parent of OUT_DIR hands a
+    default ACL for another user to every new folder; the new OUT_DIR inherits it, and the generator stops before the
+    first byte. The folder it created stays empty."""
+    parent = tmp_path / "with_acl"
+    parent.mkdir()
+    why = _default_acl_for_another_user(parent)
+    if why:
+        pytest.skip(why)
+    out = parent / "out"
+    p = _run_generator(out)
+    assert p.returncode != 0 and "carries an ACL" in (p.stdout + p.stderr), p
+    assert list(out.iterdir()) == []
+
+
+def test_a_platform_without_an_acl_check_stops_before_anything_is_written(tmp_path, monkeypatch):
+    gen = _generator()
+    monkeypatch.delattr(os, "listxattr", raising=False)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        gen.main(out)
+    monkeypatch.undo()
+    assert "cannot be checked for an ACL on this platform" in str(e.value.code), e.value.code
+    assert list(out.iterdir()) == []
+
+
+def test_a_folder_that_is_not_the_users_own_stops_before_anything_is_written(tmp_path, monkeypatch):
+    """A folder that does not belong to the user running the generator (simulated: the generator sees another user id
+    than the owner of the new folder; a real second user needs root) stops it before the first byte."""
+    gen = _generator()
+    real = os.geteuid()
+    monkeypatch.setattr(os, "geteuid", lambda: real + 1)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        gen.main(out)
+    monkeypatch.undo()
+    assert "does not belong to the user running the generator" in str(e.value.code), e.value.code
+    assert list(out.iterdir()) == []
+
+
+def _after_first_file(monkeypatch, act):
+    """Call ACT() once, right after the generator created its first result file."""
+    real_open, fired = os.open, []
+
+    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if not fired and dir_fd is not None and flags & os.O_CREAT:
+            fired.append(path)
+            act()
+        return fd
+    monkeypatch.setattr(os, "open", wrapper)
+    return fired
+
+
+@NEEDS_ACL_CHECK
+def test_a_moved_out_dir_is_reported_and_the_path_gets_no_result(tmp_path, monkeypatch):
+    """Codex issue55 r4, P1: OUT_DIR is moved while the generator writes, once to another place and once with another
+    folder put at its path. The generator cannot prevent the move; it reports at the end that the path no longer names
+    the folder it wrote, and no result byte reaches the path or the folder now at it."""
+    gen = _generator()
+    for kind in ("moved", "replaced"):
+        out, elsewhere = tmp_path / f"out_{kind}", tmp_path / f"elsewhere_{kind}"
+
+        def act(out=out, elsewhere=elsewhere, kind=kind):
+            os.rename(out, elsewhere)
+            if kind == "replaced":
+                out.mkdir()
+        fired = _after_first_file(monkeypatch, act)
+        with pytest.raises(SystemExit) as e:
+            gen.main(out)
+        monkeypatch.undo()
+        assert fired and "no longer names the folder the generator wrote" in str(e.value.code), (kind, e.value.code)
+        if kind == "moved":
+            assert not out.exists(), kind
+        else:
+            assert list(out.iterdir()) == [], kind
+        assert sorted(x.name for x in elsewhere.iterdir()) == sorted(CASES), kind
+
+
+@NEEDS_ACL_CHECK
+def test_a_stop_in_the_middle_names_what_was_written(tmp_path, monkeypatch):
+    """Codex issue55 r4, P1 (scope of "nothing written"): a write error in the third case folder. The message names the
+    two folders written before the stop and the ones not written; it does not claim that nothing was written."""
+    gen = _generator()
+    real_open = os.open
+    seen = {"folders": 0, "open": {}}
+
+    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
+        # case folders are opened relative to OUT_DIR; count them in order (a closed descriptor number can come back)
+        if flags & os.O_CREAT and dir_fd is not None and path == "receipt.json" and seen["open"].get(dir_fd) == 3:
+            raise OSError(28, "No space left on device")
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if flags & os.O_DIRECTORY and dir_fd is not None:
+            seen["folders"] += 1
+            seen["open"][fd] = seen["folders"]
+        return fd
+    monkeypatch.setattr(os, "open", wrapper)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as e:
+        gen.main(out)
+    monkeypatch.undo()
+    msg = str(e.value.code)
+    assert "No space left on device" in msg and "written before the stop:" in msg, msg
+    order = ["joint-acceptance-a-outcome-bound", "joint-acceptance-a-under-b-outcome-nonce-mismatch",
+             "joint-acceptance-a-statement-amends-verified", "joint-acceptance-a-under-b-statement-unchanged"]
+    assert f"written before the stop: {order[0]}, {order[1]}; not written: {order[2]}, {order[3]}" in msg, msg
+    assert "nothing written" not in msg, msg
 
 
 def test_the_binding_object_is_fail_closed(tmp_path):
@@ -372,126 +521,3 @@ def test_the_same_inputs_fail_per_case_in_the_neighbouring_handlers(tmp_path):
     case = _case(b)
     result = rc._check_native_bundle({**case, "input": "bundle.json\x00x"}, b)
     assert result["ok"] is False and "is no usable path" in result["detail"], result
-
-
-def test_a_link_made_between_the_check_and_the_write_changes_nothing_outside(tmp_path, monkeypatch):
-    """The window between checking an existing file and writing it (Codex issue55 r2, P1). Right after the check of
-    receipt.json, a second hard link to it appears, or the name is replaced by a symbolic link to an outside file.
-    The generator never writes into the old file: the second name keeps the old bytes, the outside file is unchanged,
-    and receipt.json is a plain file with the new bytes."""
-    gen = _generator()
-    want = (REL / OUTCOME_CASES[0] / "receipt.json").read_bytes()
-    real_lstat, real_fstat = os.lstat, os.fstat
-    for kind in ("hardlink", "symlink"):
-        out = tmp_path / f"out_{kind}"
-        folder = out / OUTCOME_CASES[0]
-        folder.mkdir(parents=True)
-        target = folder / "receipt.json"
-        target.write_bytes(b"old bytes")
-        old_ino = target.stat().st_ino
-        second, outside = tmp_path / f"second_{kind}.json", tmp_path / f"outside_{kind}.json"
-        outside.write_bytes(b"untouched")
-        fired = []
-
-        def act(kind=kind, target=target, second=second, outside=outside, fired=fired):
-            if fired:
-                return
-            fired.append(kind)
-            if kind == "hardlink":
-                os.link(target, second)
-            else:
-                os.rename(target, second)
-                os.symlink(outside, target)
-
-        def lstat(path, *a, **k):
-            st = real_lstat(path, *a, **k)
-            if path == "receipt.json" and k.get("dir_fd") is not None:
-                act()
-            return st
-
-        def fstat(fd):
-            # the form before round 2 checked an opened file with fstat; the same moment, so the probe also fits it
-            st = real_fstat(fd)
-            if st.st_ino == old_ino:
-                act()
-            return st
-        monkeypatch.setattr(os, "lstat", lstat)
-        monkeypatch.setattr(os, "fstat", fstat)
-        try:
-            gen.main(out)
-        finally:
-            monkeypatch.undo()
-        assert fired == [kind], (kind, "the check of receipt.json never ran")
-        assert second.read_bytes() == b"old bytes", kind
-        assert outside.read_bytes() == b"untouched", kind
-        assert not target.is_symlink() and target.read_bytes() == want, kind
-        assert sorted(p.name for p in folder.iterdir()) == sorted(p.name for p in (REL / OUTCOME_CASES[0]).iterdir())
-
-
-def test_an_out_dir_open_to_other_users_stops_the_generator(tmp_path):
-    """The precondition of the write boundary (owner's choice A after Codex issue55 r3): OUT_DIR writable by others
-    stops the run before anything is written."""
-    out = tmp_path / "out"
-    out.mkdir()
-    out.chmod(0o777)
-    p = _run_generator(out)
-    assert p.returncode != 0 and "open to other users" in (p.stdout + p.stderr), p
-    assert list(out.iterdir()) == []
-
-
-def test_a_case_folder_open_to_other_users_stops_the_generator(tmp_path):
-    out = tmp_path / "out"
-    folder = out / OUTCOME_CASES[0]
-    folder.mkdir(parents=True)
-    folder.chmod(0o777)
-    p = _run_generator(out)
-    assert p.returncode != 0 and "open to other users" in (p.stdout + p.stderr), p
-    assert list(folder.iterdir()) == []
-    assert sorted(x.name for x in out.iterdir()) == [OUTCOME_CASES[0]]
-
-
-def _hook_new_file(monkeypatch, act):
-    """Call ACT(name, dir_fd) once, right after the generator created a new file in its staging directory."""
-    real_open, fired = os.open, []
-
-    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
-        fd = real_open(path, flags, mode, dir_fd=dir_fd)
-        if not fired and isinstance(path, str) and path.endswith(".new") and dir_fd is not None:
-            fired.append(path)
-            act(path, dir_fd)
-        return fd
-    monkeypatch.setattr(os, "open", wrapper)
-    return fired
-
-
-def test_a_second_name_for_the_new_file_is_refused_before_its_bytes(tmp_path, monkeypatch):
-    """Codex issue55 r3, P1: a hard link to the new file made right after it was created. The generator halts before
-    writing a byte; the second name outside OUT_DIR holds no result bytes, and nothing reaches the case folder."""
-    gen = _generator()
-    out, outside = tmp_path / "out", tmp_path / "outside"
-    out.mkdir()
-    outside.mkdir()
-    fired = _hook_new_file(monkeypatch, lambda name, dfd: os.link(name, outside / "second_name", src_dir_fd=dfd))
-    with pytest.raises(SystemExit) as e:
-        gen.main(out)
-    monkeypatch.undo()
-    assert fired and "second name" in str(e.value.code), e.value.code
-    assert (outside / "second_name").read_bytes() == b""
-    assert sorted(x.name for x in out.iterdir()) == [OUTCOME_CASES[0]]
-    assert list((out / OUTCOME_CASES[0]).iterdir()) == []
-
-
-def test_a_moved_case_folder_is_refused_before_the_rename(tmp_path, monkeypatch):
-    """Codex issue55 r3, P1: the open case folder is moved out of OUT_DIR before its file is put in place. The
-    generator halts before the rename; the moved folder outside OUT_DIR receives no result file."""
-    gen = _generator()
-    out, outside = tmp_path / "out", tmp_path / "outside"
-    out.mkdir()
-    outside.mkdir()
-    fired = _hook_new_file(monkeypatch, lambda name, dfd: os.rename(out / OUTCOME_CASES[0], outside / OUTCOME_CASES[0]))
-    with pytest.raises(SystemExit) as e:
-        gen.main(out)
-    monkeypatch.undo()
-    assert fired and "no longer the folder" in str(e.value.code), e.value.code
-    assert list((outside / OUTCOME_CASES[0]).iterdir()) == []
-    assert list(out.iterdir()) == []
