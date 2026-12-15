@@ -91,7 +91,8 @@
           "minLength": 1
         }
       },
-      "description": "outcome_binding only: the relying party's inputs to `outcome verify`. `decision` and `effect` name files in the case directory (confined), `decisionPub` names a file there holding the decision maker's base64 key; the other keys are values passed as --aud, --nonce, --decision-maker-id, --executor-id and --verification-time."
+      "description": "outcome_binding only: the relying party's inputs to `outcome verify`; all eight keys are required. `decision` and `effect` name files in the case directory (confined), `decisionPub` names a file there holding the decision maker's 32-byte Ed25519 public key in base64; the other keys are values passed as --aud, --nonce, --decision-maker-id, --executor-id and --verification-time.",
+      "required": ["aud", "nonce", "decision", "decisionPub", "decisionMakerId", "executorId", "effect", "verificationTime"]
     },
     "relatedPubs": {
       "type": "array",

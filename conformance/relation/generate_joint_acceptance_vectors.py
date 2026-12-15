@@ -32,7 +32,7 @@ with: the action encoding (parametersDigest = requestedActionDigest = SHA-256 of
 {"next_action", "obligation_id"} from the agreement) and the effect (effectDigest = SHA-256 of the report
 bytes). The policy digest stands in policyBoundary.policyDigest of the decision. Comparing the agreement
 bytes, the policy digest and the delivery attempt id with the expected context stays with the relying
-party; no native check below does it.
+party; none of the calls in these cases does it.
 
 Keys. Three Ed25519 TEST keys, derived from fixed public seeds (SHA-256 of a role label), so a rerun
 writes byte-identical files. They are throwaway test keys and must never sign anything else: anyone can
@@ -49,7 +49,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
+import stat
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -91,10 +93,28 @@ TEST_KEYS = ("deterministic Ed25519 TEST keys derived from fixed public seeds in
 SPEC_REFS = ["docs/predicates/relation.md", "docs/predicates/action-outcome.md"]
 
 
+#: The three TEST seeds, written out so that the shipped generator loads no key from anywhere: each is the
+#: SHA-256 of b"proofbundle joint-acceptance vector, issue 55, TEST KEY, role: " + the role label, and a test
+#: recomputes them. A seed computed at run time would read to the sdist check as key material from outside
+#: (tests/test_sdist_ohne_signierwerkzeug.py); written out, it is what it is, a public throwaway test value.
+_SEED_DECISION_MAKER = (b"\x7f\xec\x1a\x04\x28\xa9\x04\x50\x62\xc3\xa3\xd7\x01\x53\x05\xa3"
+                        b"\xbf\xaa\xe7\x09\x66\xd8\x36\xe2\x79\x04\xef\xe8\x37\x6b\x56\x3b")
+_SEED_EXECUTOR = (b"\x66\x2c\x4f\xb9\x4c\x82\xe4\x3d\xaf\x8c\x05\xbb\xfa\x00\xa0\x35"
+                  b"\x31\x19\x81\xad\x3a\xd0\x36\xc8\x33\x47\xb2\xe2\xe8\x08\x9a\x04")
+_SEED_ACCEPTANCE_SERVICE = (b"\xf5\x28\xdb\x4a\x1e\x3d\xef\x63\x99\x6a\x2b\x1e\x23\xcf\xd2\x06"
+                            b"\x7a\x74\xc1\xcd\x0f\x65\xa1\xcf\xbf\x90\xc0\xb6\xc4\x1c\xe9\x13")
+_TEST_SEEDS = {"decision maker": _SEED_DECISION_MAKER, "executor": _SEED_EXECUTOR,
+               "acceptance service": _SEED_ACCEPTANCE_SERVICE}
+
+
 def test_key(role: str) -> Ed25519PrivateKey:
-    seed = hashlib.sha256(b"proofbundle joint-acceptance vector, issue 55, TEST KEY, role: "
-                          + role.encode("ascii")).digest()
-    return Ed25519PrivateKey.from_private_bytes(seed)
+    if role == "decision maker":
+        return Ed25519PrivateKey.from_private_bytes(_SEED_DECISION_MAKER)
+    if role == "executor":
+        return Ed25519PrivateKey.from_private_bytes(_SEED_EXECUTOR)
+    if role == "acceptance service":
+        return Ed25519PrivateKey.from_private_bytes(_SEED_ACCEPTANCE_SERVICE)
+    raise ValueError(f"no test key for role {role!r}")
 
 
 def check_specimen() -> None:
@@ -109,18 +129,60 @@ def jcs(obj) -> bytes:
     return out if isinstance(out, bytes) else out.encode()
 
 
+def _bytes_of(fname: str, obj) -> bytes:
+    if isinstance(obj, bytes):
+        return obj
+    if isinstance(obj, str):
+        return obj.encode("utf-8")
+    indent = 2 if fname == "case.json" else 1
+    return (json.dumps(obj, indent=indent, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+#: Opening flags that never follow a link: a case folder or a file that is a symbolic link is refused, so a
+#: link planted in OUT_DIR cannot redirect a write to a file outside it (Codex issue55 r1, P1).
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+_FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
+
+
 def write_folder(name: str, files: dict, out: pathlib.Path) -> None:
-    d = out / name
-    d.mkdir(exist_ok=True)
-    for fname, obj in files.items():
-        if isinstance(obj, bytes):
-            (d / fname).write_bytes(obj)
-        elif isinstance(obj, str):
-            (d / fname).write_text(obj, encoding="utf-8")
-        elif fname == "case.json":
-            (d / fname).write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        else:
-            (d / fname).write_text(json.dumps(obj, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    """Write one case folder under OUT_DIR through directory descriptors, never following a link.
+
+    The folder and every file are opened relative to the descriptor of their parent with O_NOFOLLOW, so a
+    folder or file that is a symbolic link fails instead of being written through, and nothing can be
+    swapped between the check and the write. An existing file with more than one hard link is refused too:
+    writing it would change the other name as well. Any refusal stops the run (HALT); the external target
+    is never opened for writing."""
+    try:
+        out_fd = os.open(out, _DIR_FLAGS)
+    except OSError as e:
+        sys.exit(f"HALT: OUT_DIR {out} is not a plain directory ({e.strerror}); nothing written")
+    try:
+        try:
+            os.mkdir(name, 0o755, dir_fd=out_fd)
+        except FileExistsError:
+            pass
+        try:
+            d_fd = os.open(name, _DIR_FLAGS, dir_fd=out_fd)
+        except OSError as e:
+            sys.exit(f"HALT: {name} in OUT_DIR is not a plain directory ({e.strerror}); nothing written into it")
+        try:
+            for fname, obj in files.items():
+                data = _bytes_of(fname, obj)
+                try:
+                    fd = os.open(fname, _FILE_FLAGS, 0o644, dir_fd=d_fd)
+                except OSError as e:
+                    sys.exit(f"HALT: {name}/{fname} is a link or cannot be opened as a file ({e.strerror}); not written")
+                with os.fdopen(fd, "wb") as fh:
+                    st = os.fstat(fh.fileno())
+                    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                        sys.exit(f"HALT: {name}/{fname} is not a single regular file "
+                                 f"({st.st_nlink} links); not written")
+                    fh.truncate(0)
+                    fh.write(data)
+        finally:
+            os.close(d_fd)
+    finally:
+        os.close(out_fd)
     print("wrote", name)
 
 
@@ -131,8 +193,11 @@ def case(case_id: str, kind: str, expected: dict, rationale: str, **extra) -> di
     return c
 
 
-def main(out: pathlib.Path = HERE) -> None:
-    check_specimen()
+def build(*, decision_overrides: dict | None = None, outcome_overrides: dict | None = None) -> dict:
+    """The signed objects of the vector, deterministically. Without overrides these are exactly the bytes
+    main() writes. Tests pass overrides to get validly signed counter-examples under the same test keys
+    (another decision, another requested action digest, another decisionRef), so each binding can be
+    falsified on its own with every other input still matching."""
     maker, executor, service = test_key("decision maker"), test_key("executor"), test_key("acceptance service")
     agreement_digest = hashlib.sha256(AGREEMENT).hexdigest()
     action = jcs({"next_action": "archive-local-report", "obligation_id": "obl-001"})
@@ -166,6 +231,7 @@ def main(out: pathlib.Path = HERE) -> None:
         "validity": {"audience": [AUDIENCE], "nonce": "decision-obl-001-r1",
                      "expiresAt": "2026-12-15T09:00:00Z"},
     }
+    decision_predicate.update(decision_overrides or {})
     decision = emit_decision_receipt(decision_predicate, maker, strict=True)
 
     outcome_predicate = {
@@ -181,6 +247,7 @@ def main(out: pathlib.Path = HERE) -> None:
         "policyPurpose": "outcome",
         "validity": {"audience": [AUDIENCE], "nonce": NONCE_A},
     }
+    outcome_predicate.update(outcome_overrides or {})
     outcome = emit_outcome_receipt(outcome_predicate, executor, strict=True)
     outcome_root = content_root_hex(outcome)
 
@@ -198,6 +265,16 @@ def main(out: pathlib.Path = HERE) -> None:
                          "relations": {"relation_signer": {"amends": {"mode": "pinned", "keys": [service_pub]}},
                                        "require_relation_resolution": ["amends"],
                                        "require_relation_target": {"amends": [outcome_root]}}}
+    return {"decision": decision, "outcome": outcome, "acceptance": acceptance, "acceptance_policy": acceptance_policy,
+            "executor_pub": executor_pub, "service_pub": service_pub, "maker_pub": maker_pub,
+            "action_digest": action_digest, "outcome_root": outcome_root}
+
+
+def main(out: pathlib.Path = HERE) -> None:
+    check_specimen()
+    v = build()
+    decision, outcome, acceptance, acceptance_policy = v["decision"], v["outcome"], v["acceptance"], v["acceptance_policy"]
+    executor_pub, service_pub, maker_pub = v["executor_pub"], v["service_pub"], v["maker_pub"]
 
     def outcome_files() -> dict:
         return {"receipt.json": outcome, "pub.b64": executor_pub, "decision.json": decision,

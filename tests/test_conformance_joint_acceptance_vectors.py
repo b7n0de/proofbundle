@@ -82,18 +82,57 @@ def test_every_case_is_in_the_manifest_and_passes_the_runner():
         assert result["ok"] is True, result
 
 
-def test_the_nonce_alone_decides_between_a_and_a_under_b(tmp_path):
+def _generator():
+    sys.path.insert(0, str(REL))
+    import generate_joint_acceptance_vectors  # noqa: PLC0415
+    return generate_joint_acceptance_vectors
+
+
+def _verify(rc, case: dict, d: pathlib.Path, monkeypatch) -> tuple:
+    """(runner result, exit, the set of `*_ok` checks that are False, the error list) of one outcome_binding run.
+    The CLI runs in-process inside the runner; its --json report is read here so each test can name the check
+    that refused, not only that something did (Codex issue55 r1, P1)."""
+    import contextlib  # noqa: PLC0415
+    import io  # noqa: PLC0415
+
+    import proofbundle.cli as cli  # noqa: PLC0415
+    real, seen = cli.main, {}
+
+    def spy(argv):
+        # the runner redirects stdout itself; catch the report here and hand it on, so the runner judges the same bytes
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rcode = real(argv)
+        seen.update(rc=rcode, out=buf.getvalue())
+        sys.stdout.write(buf.getvalue())
+        return rcode
+    monkeypatch.setattr(cli, "main", spy)
+    result = rc._check_outcome_binding(case, d)
+    monkeypatch.setattr(cli, "main", real)
+    try:
+        report = json.loads(seen.get("out") or "{}")
+    except ValueError:
+        report = {}
+    false = {k for k, v in report.items() if k.endswith("_ok") and v is False}
+    return result, seen.get("rc"), false, [str(e) for e in report.get("errors") or []]
+
+
+def test_the_nonce_alone_decides_between_a_and_a_under_b(tmp_path, monkeypatch):
     rc = _runner()
     a = _copy(OUTCOME_CASES[0], tmp_path)
+    result, code, false, errors = _verify(rc, _case(a), a, monkeypatch)
+    assert result["ok"] is True and code == 0 and false == set() and errors == []
     case = _case(a)
     case["binding"]["nonce"] = "challenge-attempt-B"
-    assert rc._check_outcome_binding(case, a)["ok"] is False
+    result, code, false, errors = _verify(rc, case, a, monkeypatch)
+    assert result["ok"] is False and code == 2 and false == {"nonce_ok"}, (false, errors)
+    assert len(errors) == 1 and errors[0].startswith("nonce mismatch"), errors
     b = _copy(OUTCOME_CASES[1], tmp_path)
     case = _case(b)
     case["binding"]["nonce"] = "challenge-attempt-A"
-    assert rc._check_outcome_binding(case, b)["ok"] is False
     case["expected"] = {"exitCode": 0}
-    assert rc._check_outcome_binding(case, b)["ok"] is True
+    result, code, false, errors = _verify(rc, case, b, monkeypatch)
+    assert result["ok"] is True and code == 0 and false == set()
 
 
 #: every axis the relying party binds, as the generator writes it; dropping one from the cases must fail here
@@ -105,20 +144,149 @@ def test_both_outcome_cases_bind_every_axis():
         assert set(_case(REL / name)["binding"]) == BINDING_AXES, name
 
 
-def test_each_axis_of_the_binding_is_checked(tmp_path):
-    """The matched case with one axis wrong at a time: each must fail, so no axis is carried without being checked."""
+#: one wrong input at a time, every other input still matching: the check that refuses and the start of its reason
+AXIS_REFUSALS = {
+    "aud": ("another-relying-party", {"audience_ok"}, "audience mismatch"),
+    "nonce": ("challenge-attempt-B", {"nonce_ok"}, "nonce mismatch"),
+    "decisionMakerId": ("https://example.org/someone-else", {"bound_decision_ok"},
+                        "decisionMaker.id of the bound decision is not the expected decision maker"),
+    "executorId": ("https://example.org/another-executor", {"executor_id_ok"}, "executor.id is not the expected executor"),
+    "effect": ("other_effect.json", {"effect_bytes_ok"}, "effect bytes do not match effectDigest"),
+    "decisionPub": ("other_pub.b64", {"bound_decision_ok"},
+                    "the bound decision receipt does not pass decision verify under the decision key"),
+    "decision": ("other_decision.json", {"bound_decision_ok"},
+                 "decisionRef is not the content root of the bound decision receipt"),
+}
+
+
+def test_each_axis_fails_for_its_own_reason(tmp_path, monkeypatch):
+    """Each binding input wrong on its own, every other input matching and the wrong one still well formed (a
+    validly signed other decision, a real other key, other effect bytes): the refusal names that axis."""
+    rc, gen = _runner(), _generator()
+    d = _copy(OUTCOME_CASES[0], tmp_path)
+    other = gen.build(decision_overrides={"decisionId": "urn:uuid:5a1e5a1e-0001-4001-8001-0000000000ff"})
+    (d / "other_effect.json").write_bytes(b'{"failed":1,"passed":2,"suite":"demo-suite","tests":["a","b","c"]}')
+    (d / "other_pub.b64").write_text(other["service_pub"], encoding="utf-8")
+    (d / "other_decision.json").write_text(json.dumps(other["decision"], indent=1) + "\n", encoding="utf-8")
+    base = _case(d)
+    result, code, false, errors = _verify(rc, base, d, monkeypatch)
+    assert result["ok"] is True and code == 0 and false == set() and errors == [], (false, errors)
+    assert set(AXIS_REFUSALS) | {"verificationTime"} == BINDING_AXES
+    for axis, (value, expect_false, reason) in AXIS_REFUSALS.items():
+        case = {**base, "binding": {**base["binding"], axis: value}}
+        result, code, false, errors = _verify(rc, case, d, monkeypatch)
+        assert result["ok"] is False and code == 2, (axis, result)
+        assert false == expect_false, (axis, false, errors)
+        assert any(e.startswith(reason) for e in errors), (axis, errors)
+
+
+def test_decision_reference_and_action_digest_fail_apart(tmp_path, monkeypatch):
+    """Two validly re-signed outcomes under the same executor key: one points decisionRef at another decision, the
+    other requests another action. Each refuses with its own step-4 reason, the other inputs unchanged."""
+    import hashlib as _h  # noqa: PLC0415
+    rc, gen = _runner(), _generator()
+    sys.path.insert(0, str(REL))
+    from generate_vectors import content_root_hex  # noqa: PLC0415
+    other = gen.build(decision_overrides={"decisionId": "urn:uuid:5a1e5a1e-0001-4001-8001-0000000000ff"})
+    variants = {
+        "decisionRef": ({"decisionRef": {"sha256": content_root_hex(other["decision"])}},
+                        "decisionRef is not the content root of the bound decision receipt"),
+        "requestedActionDigest": ({"requestedActionDigest": {"sha256": _h.sha256(b"another action").hexdigest()}},
+                                  "requestedActionDigest is not the parametersDigest of the bound decision"),
+    }
+    for name, (override, reason) in variants.items():
+        d = tmp_path / name
+        shutil.copytree(REL / OUTCOME_CASES[0], d)
+        signed = gen.build(outcome_overrides=override)["outcome"]
+        (d / "receipt.json").write_text(json.dumps(signed, indent=1) + "\n", encoding="utf-8")
+        result, code, false, errors = _verify(rc, _case(d), d, monkeypatch)
+        assert result["ok"] is False and code == 2 and false == {"bound_decision_ok"}, (name, false, errors)
+        assert errors == [reason + " (step 4), fail-closed"], (name, errors)
+
+
+def test_the_evaluation_time_binds_the_decision_window(tmp_path, monkeypatch):
+    """A validly signed decision that expires at 09:08Z: evaluated AS OF 09:07Z the case holds, AS OF 09:10Z the
+    bound decision is expired. (A future instant is refused as a usage error before any binding is checked, so it
+    cannot stand for this axis.)"""
+    rc, gen = _runner(), _generator()
+    v = gen.build(decision_overrides={"validity": {"audience": [gen.AUDIENCE], "nonce": "decision-obl-001-r1",
+                                                   "expiresAt": "2026-12-14T09:08:00Z"}})
+    d = _copy(OUTCOME_CASES[0], tmp_path)
+    (d / "decision.json").write_text(json.dumps(v["decision"], indent=1) + "\n", encoding="utf-8")
+    (d / "receipt.json").write_text(json.dumps(v["outcome"], indent=1) + "\n", encoding="utf-8")
+    base = _case(d)
+    result, code, false, errors = _verify(rc, {**base, "binding": {**base["binding"], "verificationTime": "2026-12-14T09:07:00Z"}},
+                                          d, monkeypatch)
+    assert result["ok"] is True and code == 0 and false == set(), (false, errors)
+    result, code, false, errors = _verify(rc, {**base, "binding": {**base["binding"], "verificationTime": "2026-12-14T09:10:00Z"}},
+                                          d, monkeypatch)
+    assert result["ok"] is False and code == 2 and false == {"bound_decision_ok"}, (false, errors)
+    assert any("decision receipt is expired" in e for e in errors), errors
+
+
+def test_every_axis_is_required(tmp_path):
     rc = _runner()
     d = _copy(OUTCOME_CASES[0], tmp_path)
-    (d / "other_effect.json").write_bytes(b'{"failed":1,"passed":2,"suite":"demo-suite","tests":["a","b","c"]}')
-    (d / "other_pub.b64").write_text((REL / STATEMENT_CASES[0] / "pub.b64").read_text(encoding="utf-8"), encoding="utf-8")
     base = _case(d)
-    wrong = {"aud": "another-relying-party", "nonce": "challenge-attempt-B", "decisionMakerId": "https://example.org/someone-else",
-             "executorId": "https://example.org/another-executor", "effect": "other_effect.json",
-             "decisionPub": "other_pub.b64", "verificationTime": "2026-12-16T00:00:00Z", "decision": "receipt.json"}
-    assert rc._check_outcome_binding(base, d)["ok"] is True
-    for axis, value in wrong.items():
-        case = {**base, "binding": {**base["binding"], axis: value}}
-        assert rc._check_outcome_binding(case, d)["ok"] is False, axis
+    for axis in sorted(BINDING_AXES):
+        case = {**base, "binding": {k: v for k, v in base["binding"].items() if k != axis}}
+        result = rc._check_outcome_binding(case, d)
+        assert result["ok"] is False and f"binding lacks keys ['{axis}']" in result["detail"], (axis, result)
+
+
+def test_the_decision_key_must_be_a_32_byte_key(tmp_path):
+    rc = _runner()
+    d = _copy(OUTCOME_CASES[0], tmp_path)
+    base = _case(d)
+    for name, text in {"empty": "", "blank": "  \n\t ", "31_bytes": base64.b64encode(b"k" * 31).decode(),
+                       "33_bytes": base64.b64encode(b"k" * 33).decode()}.items():
+        (d / f"key_{name}.b64").write_text(text, encoding="utf-8")
+        case = {**base, "binding": {**base["binding"], "decisionPub": f"key_{name}.b64"}}
+        result = rc._check_outcome_binding(case, d)
+        assert result["ok"] is False and "is not a 32-byte Ed25519 public key" in result["detail"], (name, result)
+
+
+def test_the_written_out_test_seeds_are_the_documented_ones():
+    """The generator ships with its three TEST seeds written out (the sdist must not carry a key-loading path);
+    each must still be exactly the derivation its comment names, so the keys stay reproducible from the text."""
+    gen = _generator()
+    assert set(gen._TEST_SEEDS) == {"decision maker", "executor", "acceptance service"}
+    for role, seed in gen._TEST_SEEDS.items():
+        assert seed == hashlib.sha256(b"proofbundle joint-acceptance vector, issue 55, TEST KEY, role: "
+                                      + role.encode("ascii")).digest(), role
+
+
+def _run_generator(out: pathlib.Path):
+    env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
+    return subprocess.run([sys.executable, str(REL / "generate_joint_acceptance_vectors.py"), str(out)],
+                          env=env, capture_output=True, text=True)
+
+
+def test_the_generator_does_not_write_through_a_folder_link(tmp_path):
+    out, outside = tmp_path / "out", tmp_path / "outside"
+    out.mkdir()
+    outside.mkdir()
+    (outside / "receipt.json").write_text("untouched", encoding="utf-8")
+    (out / OUTCOME_CASES[0]).symlink_to(outside, target_is_directory=True)
+    p = _run_generator(out)
+    assert p.returncode != 0 and "is not a plain directory" in (p.stdout + p.stderr), p
+    assert sorted(x.name for x in outside.iterdir()) == ["receipt.json"]
+    assert (outside / "receipt.json").read_text(encoding="utf-8") == "untouched"
+
+
+def test_the_generator_does_not_write_through_a_file_link_or_a_hard_link(tmp_path):
+    for kind in ("symlink", "hardlink"):
+        out, outside = tmp_path / f"out_{kind}", tmp_path / f"outside_{kind}.json"
+        (out / OUTCOME_CASES[0]).mkdir(parents=True)
+        outside.write_text("untouched", encoding="utf-8")
+        target = out / OUTCOME_CASES[0] / "receipt.json"
+        if kind == "symlink":
+            target.symlink_to(outside)
+        else:
+            os.link(outside, target)
+        p = _run_generator(out)
+        assert p.returncode != 0 and "HALT" in (p.stdout + p.stderr), (kind, p)
+        assert outside.read_text(encoding="utf-8") == "untouched", kind
 
 
 def test_the_binding_object_is_fail_closed(tmp_path):

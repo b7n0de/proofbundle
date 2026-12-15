@@ -397,9 +397,11 @@ def _check_outcome_binding(case: dict, case_dir: pathlib.Path, *, require_anchor
     """`outcome verify` with the relying party's own inputs (issue 55, joint acceptance vectors): the expected
     audience and nonce, the bound decision receipt under its key and expected maker, the expected executor,
     the effect bytes and the evaluation time. Runs through the same harness as outcome_relation, so the exit
-    code, the common label and `errorContains` are judged the same way. Fail-closed floor: `binding` must be a
-    non-empty object of known keys with string values, the files must lie in the case directory and the key
-    must be base64; anything else is a per-case FAIL, never an argument the CLI would read some other way."""
+    code, the common label and `errorContains` are judged the same way. Fail-closed floor: `binding` must name
+    exactly the eight known keys, each with a non-empty string value, the files must lie in the case directory
+    and the key file must hold a 32-byte Ed25519 public key in base64; anything else is a per-case FAIL, never
+    an argument the CLI would read some other way. A binding with fewer keys would describe fewer bindings than
+    the case claims (Codex issue55 r1, P1)."""
     del require_anchors
     import base64  # noqa: PLC0415
     cid = case["caseId"]
@@ -410,6 +412,9 @@ def _check_outcome_binding(case: dict, case_dir: pathlib.Path, *, require_anchor
     if unknown:
         return _fail(cid, f"unknown binding keys {unknown} (allowed: "
                           f"{sorted({**_BINDING_VALUES, **_BINDING_FILES, **_BINDING_KEYS})})")
+    missing = sorted({*_BINDING_VALUES, *_BINDING_FILES, *_BINDING_KEYS} - set(binding))
+    if missing:
+        return _fail(cid, f"binding lacks keys {missing}; all eight are required (fail-closed)")
     if any(not isinstance(v, str) or not v for v in binding.values()):
         return _fail(cid, "every binding value must be a non-empty string")
     # `--flag=value` keeps a value that starts with "-" (a base64url nonce can) a value; as a separate argument
@@ -427,9 +432,11 @@ def _check_outcome_binding(case: dict, case_dir: pathlib.Path, *, require_anchor
         if key in _BINDING_KEYS:
             value = f.read_text(encoding="utf-8").strip()
             try:
-                base64.b64decode(value, validate=True)
+                raw = base64.b64decode(value, validate=True)
             except Exception:
                 return _fail(cid, f"binding {key} is not valid base64")
+            if len(raw) != 32:
+                return _fail(cid, f"binding {key} is not a 32-byte Ed25519 public key (decodes to {len(raw)} bytes)")
             extra.append(f"{flag}={value}")
         else:
             extra.append(f"{flag}={f}")
