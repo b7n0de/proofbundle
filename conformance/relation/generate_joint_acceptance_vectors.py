@@ -142,17 +142,50 @@ def _bytes_of(fname: str, obj) -> bytes:
 #: redirect a write outside it (Codex issue55 r1, P1).
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 #: A file's bytes go into a NEW file under a fresh name that must not exist yet, never through a link; it is renamed
-#: over the old name only when complete (Codex issue55 r2, P1).
+#: into place only when complete (Codex issue55 r2, P1).
 _NEW_FILE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 
 
-def _replace_file(d_fd: int, label: str, fname: str, data: bytes) -> None:
-    """Put DATA under FNAME in the folder open as D_FD, without ever opening an existing file for writing.
+def _require_private(fd: int, what: str, *, private_staging: bool = False) -> os.stat_result:
+    """The precondition the write boundary rests on (Codex issue55 r3, P1, the owner's choice A): the directory open as
+    FD belongs to the user running the generator and no other user may write it. A staging directory must also be
+    closed to others entirely (mode 0700), so nobody else can even reach a file while it is being written. Otherwise
+    HALT before anything is written."""
+    st = os.fstat(fd)
+    if st.st_uid != os.geteuid():
+        sys.exit(f"HALT: {what} does not belong to the user running the generator; nothing written")
+    if (st.st_mode & 0o077) if private_staging else _others_may_write(st):
+        sys.exit(f"HALT: {what} is open to other users (mode {stat.S_IMODE(st.st_mode):o}); nothing written")
+    return st
 
-    An existing FNAME must be one regular file with one hard link, else HALT (the documented rule: writing it would
-    change the other name as well). The bytes go into a file created exclusively next to it, which is renamed over
-    FNAME once complete. So a hard link someone adds to the old file after the check keeps the old bytes, and a link
-    someone puts in place of FNAME after the check is replaced as a name, never followed."""
+
+def _others_may_write(st: os.stat_result) -> bool:
+    """True if a user other than the owner may write the directory: write for others, or write for a group that is
+    not the owner's own private group (same id as the owner's primary group, same name as the owner, no listed
+    members). A umask of 002 with user private groups, the default on many Linux systems, stays allowed."""
+    if st.st_mode & 0o002:
+        return True
+    if not st.st_mode & 0o020:
+        return False
+    try:
+        import grp  # noqa: PLC0415
+        import pwd  # noqa: PLC0415
+        g, own = grp.getgrgid(st.st_gid), pwd.getpwuid(os.geteuid())
+    except (ImportError, KeyError):
+        return True
+    return not (st.st_gid == own.pw_gid and g.gr_name == own.pw_name and not g.gr_mem)
+
+
+def _replace_file(d_fd: int, stage_fd: int, label: str, fname: str, data: bytes, still_in_place) -> None:
+    """Put DATA under FNAME in the case folder open as D_FD, without ever opening an existing file for writing.
+
+    An existing FNAME must be one regular file with one hard link, else HALT (the documented rule). The bytes go into
+    a file created exclusively in the private staging directory STAGE_FD. Before the bytes and again before the
+    rename, that file must have exactly one link, and STILL_IN_PLACE() must confirm that the case folder is still the
+    entry it was opened as in OUT_DIR; else HALT, the file is removed from the staging directory and nothing reaches
+    the case folder. Then it is renamed into the case folder. So a hard link added to the old file keeps the old
+    bytes, a link put in place of FNAME is replaced as a name, and no other user can link or move what is being
+    written, because the staging directory, OUT_DIR and the case folder are closed to them."""
     try:
         st = os.lstat(fname, dir_fd=d_fd)
     except FileNotFoundError:
@@ -160,20 +193,30 @@ def _replace_file(d_fd: int, label: str, fname: str, data: bytes) -> None:
     if st is not None and (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1):
         what = "a symbolic link" if stat.S_ISLNK(st.st_mode) else f"{st.st_nlink} links"
         sys.exit(f"HALT: {label}/{fname} is not a single regular file ({what}); not written")
-    tmp = f".{fname}.{os.getpid()}.new"
+    tmp = f"{fname}.new"
     try:
-        fd = os.open(tmp, _NEW_FILE_FLAGS, 0o644, dir_fd=d_fd)
+        fd = os.open(tmp, _NEW_FILE_FLAGS, 0o600, dir_fd=stage_fd)
     except OSError as e:
-        sys.exit(f"HALT: {label}/{tmp} cannot be created as a new file ({e.strerror}); not written")
+        sys.exit(f"HALT: {label}/{fname} cannot be created as a new file ({e.strerror}); not written")
     try:
         with os.fdopen(fd, "wb") as fh:
+            if os.fstat(fh.fileno()).st_nlink != 1:
+                raise RuntimeError(f"HALT: the new file for {label}/{fname} got a second name before its bytes; nothing written")
             fh.write(data)
-        os.replace(tmp, fname, src_dir_fd=d_fd, dst_dir_fd=d_fd)
+            fh.flush()
+            os.fchmod(fh.fileno(), 0o644)
+            if os.fstat(fh.fileno()).st_nlink != 1:
+                raise RuntimeError(f"HALT: the new file for {label}/{fname} got a second name; not put in place")
+        if not still_in_place():
+            raise RuntimeError(f"HALT: the case folder {label} is no longer the folder it was opened as in OUT_DIR; not written")
+        os.replace(tmp, fname, src_dir_fd=stage_fd, dst_dir_fd=d_fd)
     except BaseException as e:
         try:
-            os.unlink(tmp, dir_fd=d_fd)
+            os.unlink(tmp, dir_fd=stage_fd)
         except OSError:
             pass
+        if isinstance(e, RuntimeError):
+            sys.exit(str(e))
         if isinstance(e, OSError):
             sys.exit(f"HALT: {label}/{fname} was not replaced ({e.strerror}); the old file is as it was")
         raise
@@ -182,18 +225,21 @@ def _replace_file(d_fd: int, label: str, fname: str, data: bytes) -> None:
 def write_folder(name: str, files: dict, out: pathlib.Path) -> None:
     """Write one case folder under OUT_DIR through directory descriptors, never through a link.
 
-    The folder is opened relative to the descriptor of OUT_DIR with O_NOFOLLOW, so a folder that is a symbolic link
-    fails instead of being written through, and renaming folders during the run does not move the writes. Each file
-    is replaced by _replace_file. Any refusal stops the run (HALT); a file outside OUT_DIR is never opened for writing.
+    Precondition, enforced: OUT_DIR and the case folder belong to the user running the generator and no other user may
+    write them, else HALT before anything is written. Under that precondition no other user can create, rename or
+    replace an entry in them. The folder is opened relative to OUT_DIR with O_NOFOLLOW; each file is written in a
+    private staging directory (mode 0700) inside OUT_DIR and renamed into the case folder by _replace_file, which
+    halts if the new file got a second name or the case folder was moved. A file outside OUT_DIR is never opened for
+    writing.
 
-    Assumed: whoever else can write OUT_DIR or a case folder can still replace or read the results once they are
-    there. What this guards is only that the generator itself never writes into another file, through a link or
-    through a second name."""
+    Not covered, stated: the same user and root can change anything they like between any two steps; a process with
+    their rights is trusted. Whoever can write OUT_DIR can also replace or read the results once they are there."""
     try:
         out_fd = os.open(out, _DIR_FLAGS)
     except OSError as e:
         sys.exit(f"HALT: OUT_DIR {out} is not a plain directory ({e.strerror}); nothing written")
     try:
+        _require_private(out_fd, f"OUT_DIR {out}")
         try:
             os.mkdir(name, 0o755, dir_fd=out_fd)
         except FileExistsError:
@@ -202,9 +248,31 @@ def write_folder(name: str, files: dict, out: pathlib.Path) -> None:
             d_fd = os.open(name, _DIR_FLAGS, dir_fd=out_fd)
         except OSError as e:
             sys.exit(f"HALT: {name} in OUT_DIR is not a plain directory ({e.strerror}); nothing written into it")
+        stage = f".{name}.{os.getpid()}.staging"
         try:
-            for fname, obj in files.items():
-                _replace_file(d_fd, name, fname, _bytes_of(fname, obj))
+            d_st = _require_private(d_fd, f"{name} in OUT_DIR")
+
+            def still_in_place() -> bool:
+                try:
+                    now = os.lstat(name, dir_fd=out_fd)
+                except OSError:
+                    return False
+                return stat.S_ISDIR(now.st_mode) and (now.st_dev, now.st_ino) == (d_st.st_dev, d_st.st_ino)
+            try:
+                os.mkdir(stage, 0o700, dir_fd=out_fd)
+            except OSError as e:
+                sys.exit(f"HALT: staging directory {stage} cannot be created in OUT_DIR ({e.strerror}); nothing written")
+            stage_fd = os.open(stage, _DIR_FLAGS, dir_fd=out_fd)
+            try:
+                _require_private(stage_fd, f"staging directory {stage}", private_staging=True)
+                for fname, obj in files.items():
+                    _replace_file(d_fd, stage_fd, name, fname, _bytes_of(fname, obj), still_in_place)
+            finally:
+                os.close(stage_fd)
+                try:
+                    os.rmdir(stage, dir_fd=out_fd)
+                except OSError:
+                    pass
         finally:
             os.close(d_fd)
     finally:

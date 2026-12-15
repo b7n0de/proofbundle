@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 REL = REPO / "conformance" / "relation"
 OUTCOME_CASES = ("joint-acceptance-a-outcome-bound", "joint-acceptance-a-under-b-outcome-nonce-mismatch")
@@ -424,3 +426,72 @@ def test_a_link_made_between_the_check_and_the_write_changes_nothing_outside(tmp
         assert outside.read_bytes() == b"untouched", kind
         assert not target.is_symlink() and target.read_bytes() == want, kind
         assert sorted(p.name for p in folder.iterdir()) == sorted(p.name for p in (REL / OUTCOME_CASES[0]).iterdir())
+
+
+def test_an_out_dir_open_to_other_users_stops_the_generator(tmp_path):
+    """The precondition of the write boundary (owner's choice A after Codex issue55 r3): OUT_DIR writable by others
+    stops the run before anything is written."""
+    out = tmp_path / "out"
+    out.mkdir()
+    out.chmod(0o777)
+    p = _run_generator(out)
+    assert p.returncode != 0 and "open to other users" in (p.stdout + p.stderr), p
+    assert list(out.iterdir()) == []
+
+
+def test_a_case_folder_open_to_other_users_stops_the_generator(tmp_path):
+    out = tmp_path / "out"
+    folder = out / OUTCOME_CASES[0]
+    folder.mkdir(parents=True)
+    folder.chmod(0o777)
+    p = _run_generator(out)
+    assert p.returncode != 0 and "open to other users" in (p.stdout + p.stderr), p
+    assert list(folder.iterdir()) == []
+    assert sorted(x.name for x in out.iterdir()) == [OUTCOME_CASES[0]]
+
+
+def _hook_new_file(monkeypatch, act):
+    """Call ACT(name, dir_fd) once, right after the generator created a new file in its staging directory."""
+    real_open, fired = os.open, []
+
+    def wrapper(path, flags, mode=0o777, *, dir_fd=None):
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if not fired and isinstance(path, str) and path.endswith(".new") and dir_fd is not None:
+            fired.append(path)
+            act(path, dir_fd)
+        return fd
+    monkeypatch.setattr(os, "open", wrapper)
+    return fired
+
+
+def test_a_second_name_for_the_new_file_is_refused_before_its_bytes(tmp_path, monkeypatch):
+    """Codex issue55 r3, P1: a hard link to the new file made right after it was created. The generator halts before
+    writing a byte; the second name outside OUT_DIR holds no result bytes, and nothing reaches the case folder."""
+    gen = _generator()
+    out, outside = tmp_path / "out", tmp_path / "outside"
+    out.mkdir()
+    outside.mkdir()
+    fired = _hook_new_file(monkeypatch, lambda name, dfd: os.link(name, outside / "second_name", src_dir_fd=dfd))
+    with pytest.raises(SystemExit) as e:
+        gen.main(out)
+    monkeypatch.undo()
+    assert fired and "second name" in str(e.value.code), e.value.code
+    assert (outside / "second_name").read_bytes() == b""
+    assert sorted(x.name for x in out.iterdir()) == [OUTCOME_CASES[0]]
+    assert list((out / OUTCOME_CASES[0]).iterdir()) == []
+
+
+def test_a_moved_case_folder_is_refused_before_the_rename(tmp_path, monkeypatch):
+    """Codex issue55 r3, P1: the open case folder is moved out of OUT_DIR before its file is put in place. The
+    generator halts before the rename; the moved folder outside OUT_DIR receives no result file."""
+    gen = _generator()
+    out, outside = tmp_path / "out", tmp_path / "outside"
+    out.mkdir()
+    outside.mkdir()
+    fired = _hook_new_file(monkeypatch, lambda name, dfd: os.rename(out / OUTCOME_CASES[0], outside / OUTCOME_CASES[0]))
+    with pytest.raises(SystemExit) as e:
+        gen.main(out)
+    monkeypatch.undo()
+    assert fired and "no longer the folder" in str(e.value.code), e.value.code
+    assert list((outside / OUTCOME_CASES[0]).iterdir()) == []
+    assert list(out.iterdir()) == []
