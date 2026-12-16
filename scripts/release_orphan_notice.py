@@ -12,10 +12,14 @@ So the notice reads the releases of the repository (`gh api repos/<repo>/release
 included with write access) and reports what carries the tag: each draft by its id, each published release by its id, or
 that none does. A listing it cannot read is said to be NOT MEASURED, never "nothing lies".
 
-LIMITS. It sees the newest 100 releases of the repository; a draft of this run is the newest, so it is among them. The
-results of the jobs are printed as they came and decide nothing. It always exits 0: the run is already red where it
-failed, and this job only has to say what is there. It reads its arguments and the one file they name, writes nothing,
-no network, standard library only.
+SAYS ONLY WHAT IT READ (Codex, reading r1 of the release page slice, 16 December 2026, P1 3). A listing without a release of
+the tag does not show that the run stopped before a draft: a draft may have been deleted or moved to another tag since. A
+published release in the listing does not show when it was published. So the notice says what the listing holds and calls
+the rest NOT MEASURED. When the run named a release id, the release read directly by that id is reported as well.
+
+LIMITS. It sees the newest releases of the repository, at most 100, and says how many it read. The results of the jobs are
+printed as they came and decide nothing. It always exits 0: the run is already red where it failed, and this job only has
+to say what is there. It reads its arguments and the files they name, writes nothing, no network, standard library only.
 """
 from __future__ import annotations
 
@@ -36,8 +40,19 @@ def lies_liste(roh: bytes) -> "list | None":
     return daten
 
 
-def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnisse: str) -> list:
-    """The annotation lines for the log of the run, in the order they are printed."""
+def lies_objekt(roh: bytes) -> "dict | None":
+    """One release object read by its id, or None when it is not one."""
+    try:
+        daten = json.loads(roh.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return daten if isinstance(daten, dict) else None
+
+
+def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnisse: str,
+            nach_id: "dict | None" = None, nach_id_gelesen: bool = False) -> list:
+    """The annotation lines for the log of the run, in the order they are printed. `nach_id` is the release read directly
+    by `release_id`; `nach_id_gelesen` says whether such a read was asked for."""
     vorn = f"{ergebnisse}." if ergebnisse else "The job results were not given."
     if liste is None:
         return [f"::warning title=Release state not readable::{vorn} The releases of {repo} could not be read, so whether a "
@@ -54,19 +69,27 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
                       f"is not published: no DOI, no public release. Fix the cause and run again, or discard the draft by "
                       f"its id: gh api -X DELETE repos/{repo}/releases/{entwuerfe[0]}")
     if oeffentlich:
-        zeilen.append(f"::warning title=The release is published, a later step failed::{vorn} The release {tag} (id "
-                      f"{', '.join(oeffentlich)}) IS public, so its DOI may be minted. The failure lies after publishing, "
-                      f"for example in the read-back of the published page. Do not delete it; read the log of "
-                      f"publish-release.")
+        zeilen.append(f"::warning title=A release of this tag is published::{vorn} The release {tag} (id "
+                      f"{', '.join(oeffentlich)}) IS public, so its DOI may be minted. When it was published is not "
+                      f"determined by this listing. Do not delete it; read the log of publish-release.")
     if unklar:
         zeilen.append(f"::warning title=Release state not readable::{vorn} The release {tag} (id {', '.join(unklar)}) "
                       f"names no draft state; whether it is public is NOT MEASURED.")
     if not eigene:
-        zeilen.append(f"::notice title=No release of this tag::{vorn} No release of {repo} with the tag {tag} among the "
-                      f"newest {len(liste)} releases; the run stopped before a draft was made.")
+        zeilen.append(f"::notice title=No release of this tag::{vorn} None of the {len(liste)} releases of {repo} read "
+                      f"(the newest, at most 100) carries the tag {tag}. Whether this run made a draft before is NOT "
+                      f"MEASURED: a draft deleted or moved to another tag since leaves no trace in this listing.")
     if release_id and release_id not in entwuerfe + oeffentlich + unklar:
         zeilen.append(f"::warning title=The release of this run is not listed::The run named the release id {release_id}, "
                       f"which the listing does not show with the tag {tag}.")
+    if release_id and nach_id_gelesen:
+        if nach_id is None or str(nach_id.get("id")) != release_id:
+            zeilen.append(f"::warning title=Release state not readable::The release id {release_id} of this run could not "
+                          f"be read directly; its state is NOT MEASURED.")
+        else:
+            zustand = {True: "a draft", False: "public"}.get(nach_id.get("draft"), "of no readable draft state")
+            zeilen.append(f"::notice title=The release of this run, read by its id::The release id {release_id} carries "
+                          f"the tag {nach_id.get('tag_name')!r} and is {zustand}, read directly by its id.")
     return zeilen
 
 
@@ -77,12 +100,21 @@ def main(argv=None) -> int:
     p.add_argument("--tag", required=True)
     p.add_argument("--release-id", default="", help="the id build-and-attest named, empty when it named none")
     p.add_argument("--results", default="", help="the job results, printed as they came")
+    p.add_argument("--release-by-id-json", type=Path, default=None,
+                   help="the release as `gh api repos/<repo>/releases/<id>` returned it, or an empty file")
     a = p.parse_args(argv)
     try:
         roh = a.releases_json.read_bytes()
     except OSError:
         roh = b""
-    for zeile in meldung(lies_liste(roh), a.repo, a.tag, a.release_id.strip(), a.results.strip()):
+    nach_id = None
+    if a.release_by_id_json is not None:
+        try:
+            nach_id = lies_objekt(a.release_by_id_json.read_bytes())
+        except OSError:
+            nach_id = None
+    for zeile in meldung(lies_liste(roh), a.repo, a.tag, a.release_id.strip(), a.results.strip(), nach_id,
+                         a.release_by_id_json is not None):
         print(zeile)
     return 0
 

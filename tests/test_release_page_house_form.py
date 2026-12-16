@@ -267,6 +267,16 @@ FAELLE = [
      lambda t: _im_pruefen(t, lambda a: a.replace("https://github.com/b7n0de/proofbundle/blob/v7.0.0/",
                                                   "https://example.org/b7n0de/proofbundle/v7.0.0/")),
      "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
+    # Codex, reading r1 of the release page slice, P1 4: HTML parsing drops a repeated attribute, so an anchor whose
+    # second href names the repository links another host.
+    ("the second href of an anchor names the repository",
+     lambda t: _im_pruefen(t, lambda a: a.replace(_NUR_ERSTE_ZEILE, "", 1).replace(
+         _RELEASE_LINK, '<a href="https://example.com" href="https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md">'
+         'RELEASE.md</a>', 1)),
+     "the section Check it yourself links nothing of the repository at the tag v7.0.0"),
+    # P1 5: an escaped closing asterisk leaves the keyword unbold; markdown-it-py renders no strong emphasis there.
+    ("a highlight whose closing bold is escaped", _ersetze("- **Renewal.** Older", "- **Renewal.\\** Older"),
+     "is not a highlight - **<keyword>** <one sentence>"),
 ]
 
 
@@ -316,6 +326,14 @@ GUELTIG = [
     ("a bare URL at the end of a sentence is the only link into the repository",
      lambda t: _im_pruefen(t, lambda a: a.replace(_NUR_ERSTE_ZEILE, "", 1).replace(
          _RELEASE_LINK + ".", "https://github.com/b7n0de/proofbundle/tree/v7.0.0.", 1))),
+    # The good cases of P1 4 and P2 8: the first of two href is the target, and GFM links a bare www. form.
+    ("the first href of an anchor is the only link into the repository",
+     lambda t: _im_pruefen(t, lambda a: a.replace(_NUR_ERSTE_ZEILE, "", 1).replace(
+         _RELEASE_LINK, '<a href="https://github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md" href="https://example.com">'
+         'RELEASE.md</a>', 1))),
+    ("a www autolink is the only link into the repository",
+     lambda t: _im_pruefen(t, lambda a: a.replace(_NUR_ERSTE_ZEILE, "", 1).replace(
+         _RELEASE_LINK, "www.github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md", 1))),
 ]
 
 
@@ -538,9 +556,24 @@ def test_the_parser_is_named_in_the_extras_the_check_runs_with():
         zeilen = re.search(r"^" + extra + r" = \[(.*?)\]$", toml, re.M | re.S)
         assert zeilen and '"markdown-it-py>=3,<5"' in zeilen.group(1), extra
     wf = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    einbau = wf.index('python -m pip install --no-deps "markdown-it-py==4.0.0" "mdurl==0.1.2"')
+    einbau = wf.index("python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt")
     assert einbau < wf.index("python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md")
     assert wf.rindex("\n      - name: ", 0, einbau) == wf.rindex("\n      - name: ", 0, wf.index("--house-form \\\n"))
+
+
+def test_the_release_installs_the_parser_by_hash_in_a_step_without_a_token():
+    """Codex, reading r1 of the release page slice, P1 7: the parser was installed without a hash, in a step that held a
+    token that can write. It comes from the one file that pins it by hash for pr-form.yml and ci.yml, and the step of the
+    check holds no token; none of its programs calls GitHub."""
+    import yaml  # noqa: PLC0415 - as in the other workflow cases of this suite
+    pins = [z for z in (REPO / ".github" / "pr-form-requirements.txt").read_text(encoding="utf-8").splitlines()
+            if z.strip() and not z.startswith("#")]
+    assert {z.split("==")[0] for z in pins} == {"markdown-it-py", "mdurl"}
+    assert all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*(?: --hash=sha256:[0-9a-f]{64})+", z) for z in pins), pins
+    wf = yaml.safe_load((REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+    schritt = [s for s in wf["jobs"]["build-and-attest"]["steps"] if s.get("id") == "notes"][0]
+    assert "python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt" in schritt["run"]
+    assert not any("token" in str(w).lower() or "secrets." in str(w) for w in (schritt.get("env") or {}).values())
 
 
 # ── Codex riegel_r6: link targets as GitHub renders them, and the tags of the collapsed text in their order ─────────────
@@ -554,6 +587,9 @@ def test_the_parser_is_named_in_the_extras_the_check_runs_with():
     ("See https://github.com/b7n0de/proofbundle/wiki/A_(b).", ["https://github.com/b7n0de/proofbundle/wiki/A_(b)"]),
     ("xhttps://github.com/b7n0de/proofbundle", []), ("`https://github.com/b7n0de/proofbundle`", []),
     ('<!-- <a href="https://github.com/b7n0de/proofbundle"> -->', []),
+    ('<a href="https://example.com" href="https://github.com/b7n0de/proofbundle">x</a>', ["https://example.com"]),   # P1 4
+    ("See www.github.com/b7n0de/proofbundle/tree/v7.0.0.", ["http://www.github.com/b7n0de/proofbundle/tree/v7.0.0"]),  # P2 8
+    ("`www.github.com/b7n0de/proofbundle`", []),
 ])
 def test_the_targets_of_a_line_as_github_renders_them(zeile, ziele):
     assert M._links(zeile) == ziele
@@ -584,6 +620,8 @@ def test_the_end_of_a_bare_url_by_the_autolink_rules(roh, ende):
     ("<details open>\n<summary>x</summary>\n\ny\n\n</details>\n\n", False),                  # an attribute hides no tag
     ("</details>\n\n<details>\n\n", True),                                                  # closes the container early
     ("<details>\n\n", True),
+    ("<details/>\n\n", True),               # Codex, reading r1 of the slice, P1 6: no void element, the slash closes nothing
+    ("<details/>\n\n</details>\n\n", False),
 ])
 def test_the_tags_of_the_collapsed_text_are_read_in_their_order(zusatz, offen):
     """Codex riegel_r6 finding 5: the count of <details> took a comment for a tag and let an early close pass when the

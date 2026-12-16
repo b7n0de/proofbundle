@@ -135,10 +135,11 @@ _PLAKETTEN = re.compile(r"\[!\[PyPI ([0-9][^\]\s]*)\]\(https://img\.shields\.io/
 _LEITSATZ = re.compile(r"\*\*[^*\n]+\*\*")
 _TRENNZEILE = re.compile(r"\|\s*:?-{3,}:?\s*\|\s*:?-{3,}:?\s*\|\s*:?-{3,}:?\s*\|")
 _PUNKT = re.compile(r"[-*] \*\*([^*\s][^*]*)\*\* (\S.*)")
-_URL = re.compile(r"https?://[^\s)<>\]\"']+", re.I)
+_URL = re.compile(r"(?:https?://|www\.)[^\s)<>\]\"']+", re.I)
 #: A bare URL as GitHub's autolink extension starts it (Codex riegel_r6 finding 3): at the start, after white space or after
-#: * _ ~ (, then a scheme and everything up to white space or `<`; its end is cut by _autolink_ende.
-_AUTOLINK = re.compile(r"(?:(?<=^)|(?<=[\s*_~(]))(https?://[^\s<]+)", re.I)
+#: * _ ~ (, then a scheme or `www.` (the extended www autolink of GFM, Codex reading r1 of the release page slice, P2 8) and
+#: everything up to white space or `<`; its end is cut by _autolink_ende, and a `www.` form links to http://.
+_AUTOLINK = re.compile(r"(?:(?<=^)|(?<=[\s*_~(]))((?:https?://|www\.)[^\s<]+)", re.I)
 _REPO_HOSTS = {"github.com", "www.github.com", "raw.githubusercontent.com"}
 _REPO = re.compile(r"b7n0de/proofbundle\b", re.I)
 _KEIN_TEXT = ("#", ">", "|", "-", "*", "+", "<", "```", "~~~", " ", "\t")
@@ -175,6 +176,19 @@ def _text_ohne_code(zeile: str) -> str:
                    if c.type == "code_inline" else "" for c in _inline(zeile))
 
 
+def _stichwort_fett(rest: str, stichwort: str) -> bool:
+    """The keyword of a highlight is rendered bold (Codex, reading r1 of the release page slice, P1 5): the inline tokens of
+    the item open with strong emphasis that holds exactly the keyword as text, then a text that starts with a space. A
+    pattern took `**Signed reports.\**` for a keyword that markdown-it-py renders as plain text."""
+    c = [x for x in _inline(rest) if not (x.type == "text" and x.content == "")]   # the parser opens with an empty text
+    if len(c) < 4 or c[0].type != "strong_open":
+        return False
+    j = next((i for i, x in enumerate(c) if x.type == "strong_close"), None)
+    if j is None or not all(x.type == "text" for x in c[1:j]) or "".join(x.content for x in c[1:j]) != stichwort:
+        return False
+    return j + 1 < len(c) and c[j + 1].type == "text" and c[j + 1].content.startswith(" ")
+
+
 def _autolink_ende(url: str) -> str:
     """A bare URL cut where GitHub's autolink extension ends it: no trailing ? ! . , : * _ ~, no closing bracket it does not
     open, no trailing entity reference such as `&amp;`."""
@@ -200,8 +214,10 @@ def _html_hrefs(html: str) -> list:
             self.hrefs = []
 
         def handle_starttag(self, tag, attrs):
+            # THE FIRST href COUNTS (Codex, reading r1 of the release page slice, P1 4): the HTML parsing standard drops a
+            # repeated attribute of a start tag, so a second href never is the target. html.parser keeps every one.
             if tag == "a":
-                self.hrefs += [str(w or "") for k, w in attrs if k == "href"]
+                self.hrefs += [str(w or "") for k, w in attrs if k == "href"][:1]
     a = _A()
     a.feed(html)
     a.close()
@@ -227,7 +243,8 @@ def _links(zeile: str) -> list:
             elif re.match(r"</a\s*>", c.content, re.I):
                 im_link -= 1
         elif c.type == "text" and im_link <= 0:
-            out += [_autolink_ende(u) for u in _AUTOLINK.findall(c.content)]
+            out += [("http://" + u if u[:4].lower() == "www." else u)
+                    for u in (_autolink_ende(u) for u in _AUTOLINK.findall(c.content))]
     return out
 
 
@@ -502,6 +519,8 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
     L.leer()
     while L.halt is None and L.i < len(L.z) and L.z[L.i][:2] in ("- ", "* "):
         m = _PUNKT.fullmatch(L.z[L.i])
+        if m and not _stichwort_fett(L.z[L.i][2:], m.group(1)):
+            m = None
         if not m:
             L.fehl("a highlight - **<keyword>** <one sentence>")
             break
@@ -573,7 +592,9 @@ def _details_geschlossen(innen: str) -> bool:
             self.tiefe += tag == "details"
 
         def handle_startendtag(self, tag, attrs):
-            pass
+            # `<details/>` OPENS (Codex, reading r1 of the release page slice, P1 6): details is no void element, and the
+            # HTML syntax ignores the slash of a start tag that is not one, so it opens like `<details>`.
+            self.handle_starttag(tag, attrs)
 
         def handle_endtag(self, tag):
             if tag == "details":

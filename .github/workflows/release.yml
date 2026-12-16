@@ -192,8 +192,8 @@ jobs:
         # checked file per `body_path` with `generate_release_notes: false`, so the checked text is the
         # published one. Since 13 December 2026 that file is the house-form page read from the tagged
         # commit, and the renderer makes the technical text the page collapses (see below).
-        env:
-          GH_TOKEN: ${{ github.token }}
+        # NO TOKEN IN THIS STEP (Codex, reading r1 of the release page slice, 16 December 2026, P1 7): none of its programs
+        # calls GitHub, and it installs and imports a package from the index.
         run: |
           # DER TAG MUSS ANNOTIERT SEIN, und das wird geprueft statt vorausgesetzt. GEMESSEN
           # 2026-09-07 von einer Gegenlesung: `git tag -l --format='%(contents)'` liefert bei einem
@@ -258,8 +258,9 @@ jobs:
           # LEER IST KEIN BESTEHEN — das Werkzeug bricht bei leerem Text selbst ab, und `-eo pipefail`
           # (defaults-Block oben) laesst einen fehlgeschlagenen Aufruf nicht durchrutschen.
           # The check reads bold, code, headings and links with a CommonMark parser, as GitHub renders them, not with
-          # patterns (Codex riegel_r5). Pinned with its one requirement and without resolving further, like rfc8785 below.
-          python -m pip install --no-deps "markdown-it-py==4.0.0" "mdurl==0.1.2"
+          # patterns (Codex riegel_r5). Installed by hash from the one file that pins it for pr-form.yml and the job test of
+          # ci.yml, so the release reads the page with the parser its tests run with (Codex, reading r1 of this slice, P1 7).
+          python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt
           python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
             --label "release-notes $GITHUB_REF_NAME" --house-form \
             --version "${GITHUB_REF_NAME#v}" --readme README.md \
@@ -504,6 +505,13 @@ jobs:
             done
           done
 
+      - name: The draft step is reached, after the gate, the audit-output step and the build
+        # A MARK, NOT A CHECK (Codex, reading r1 of the release page slice, P1 2). It has no condition, so it runs only when
+        # every step above succeeded. The two steps after the draft step read it, so they run after a failed or cancelled
+        # draft step and never after a failed gate.
+        id: before_draft
+        run: echo "reached=true" >> "$GITHUB_OUTPUT"
+
       - name: Create the GitHub Release as a DRAFT (no DOI yet)
         id: draft
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
@@ -523,26 +531,32 @@ jobs:
           prerelease: ${{ steps.relmeta.outputs.prerelease }}
           make_latest: ${{ steps.relmeta.outputs.make_latest }}
 
-      # A FAILED DRAFT STEP CAN LEAVE A DRAFT (Codex, reading r1 of the page from the tag, P0 1): the action creates the
-      # draft and then uploads its assets, so a failed upload fails this job after the draft exists, and the action names
-      # no release id. These two steps run only when the draft step itself failed: the gate, the step and the build had
-      # passed by then, so the code they run is the code the outside verifier compared. The listing is a `gh api` call
-      # with the token; the notice is the script of the tag and runs without it. orphan-draft-notice below covers the
-      # jobs after this one and needs this job's success, as tests/test_release_digests_resolve_at_the_tag.py asks of
-      # every job that runs under always().
+      # A FAILED OR CANCELLED DRAFT STEP CAN LEAVE A DRAFT (Codex, reading r1 of the page from the tag, P0 1, and reading r1
+      # of the release page slice, P1 2): the action creates the draft and then uploads its assets, so a failed or cancelled
+      # upload ends this job after the draft exists, and the action names no release id. These two steps run only when the
+      # mark before the draft step was set, so the gate, the step and the build had passed and the code they run is the code
+      # the outside verifier compared. The listing is a `gh api` call with the token; the notice is the script of the tag
+      # and runs without it. orphan-draft-notice below covers the jobs after this one and needs this job's success, as
+      # tests/test_release_digests_resolve_at_the_tag.py asks of every job that runs under always(). A run that is forced to
+      # stop or loses its runner runs neither: RELEASE.md says what to read on GitHub after any run that did not end green.
       - name: List the releases after a failed draft step
-        if: failure() && steps.draft.outcome == 'failure'
+        if: (failure() || cancelled()) && steps.before_draft.outputs.reached == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          REL_ID: ${{ steps.draft.outputs.id }}
         run: |
           # A listing that cannot be read is an empty file here, and the notice says NOT MEASURED for it.
           : "${RUNNER_TEMP:?}"
           if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"; then
             : > "$RUNNER_TEMP/releases.json"
           fi
+          : > "$RUNNER_TEMP/release_by_id.json"
+          if [ -n "${REL_ID:-}" ] && ! gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > "$RUNNER_TEMP/release_by_id.json"; then
+            : > "$RUNNER_TEMP/release_by_id.json"
+          fi
 
       - name: Say what the failed draft step left behind, measured on GitHub
-        if: failure() && steps.draft.outcome == 'failure'
+        if: (failure() || cancelled()) && steps.before_draft.outputs.reached == 'true'
         env:
           TAG: ${{ github.ref_name }}
           REL_ID: ${{ steps.draft.outputs.id }}
@@ -550,7 +564,8 @@ jobs:
           : "${RUNNER_TEMP:?}"
           python scripts/release_orphan_notice.py --releases-json "$RUNNER_TEMP/releases.json" \
             --repo "$GITHUB_REPOSITORY" --tag "$TAG" --release-id "${REL_ID:-}" \
-            --results "build-and-attest=failure at the draft step"
+            --release-by-id-json "$RUNNER_TEMP/release_by_id.json" \
+            --results "build-and-attest=failure or cancelled at the draft step"
 
   check-draft-page:
     # THE DRAFT PAGE IS READ BACK BEFORE ANYTHING IS UPLOADED (13 December 2026). The draft step gives GitHub the checked
@@ -674,12 +689,13 @@ jobs:
     # MEASURED, NOT INFERRED (Codex, reading r1 of the page from the tag, P0 1 and P1 1, 13 December 2026). The notice
     # fired only after a build that succeeded, but the draft step creates the draft and then uploads its assets: a failed
     # upload failed the build after the draft existed, and the action named no release id. And after a failed read-back
-    # of the published page it said the release was not published while it was. So it fires whenever a job of the run
-    # did not succeed, and scripts/release_orphan_notice.py reads the releases of the repository and says what carries
-    # the tag: a draft by its id, a published release by its id, none, or that the listing could not be read. Drafts are
+    # of the published page it said the release was not published while it was. So scripts/release_orphan_notice.py
+    # reads the releases of the repository and says what carries the tag: a draft by its id, a published release by its
+    # id, none, or that the listing could not be read, and the release of this run read directly by its id. Drafts are
     # listed only with write access, hence `contents: write`; the job changes nothing and installs nothing.
-    # 16 December 2026: a failed build-and-attest is reported by its own last two steps above, which run only after a
-    # failed draft step. This job runs after a build that succeeded, so it never runs code of the tag after a failed gate.
+    # 16 December 2026 (reading r1 of the release page slice): a failed or cancelled build-and-attest is reported by its
+    # own last two steps above, which run only after the mark before the draft step. This job runs after a build that
+    # succeeded and fires when a later job did not succeed, so it never runs code of the tag after a failed gate.
     needs: [build-and-attest, check-draft-page, publish-pypi, publish-release]
     if: >-
       always() && needs.build-and-attest.result == 'success' && (needs.check-draft-page.result != 'success'
@@ -697,11 +713,16 @@ jobs:
       - name: List the releases of the repository
         env:
           GH_TOKEN: ${{ github.token }}
+          REL_ID: ${{ needs.build-and-attest.outputs.release-id }}
         run: |
           # A listing that cannot be read is an empty file here, and the notice says NOT MEASURED for it.
           : "${RUNNER_TEMP:?}"
           if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"; then
             : > "$RUNNER_TEMP/releases.json"
+          fi
+          : > "$RUNNER_TEMP/release_by_id.json"
+          if [ -n "${REL_ID:-}" ] && ! gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" > "$RUNNER_TEMP/release_by_id.json"; then
+            : > "$RUNNER_TEMP/release_by_id.json"
           fi
 
       - name: Say what the run left behind, measured on GitHub
@@ -723,6 +744,7 @@ jobs:
           : "${RUNNER_TEMP:?}"
           python3 -I scripts/release_orphan_notice.py --releases-json "$RUNNER_TEMP/releases.json" \
             --repo "$GITHUB_REPOSITORY" --tag "$TAG" --release-id "${REL_ID:-}" \
+            --release-by-id-json "$RUNNER_TEMP/release_by_id.json" \
             --results "build-and-attest=$BUILD check-draft-page=$PAGE publish-pypi=$PYPI publish-release=$PUB"
 
   publish-release:
@@ -819,8 +841,18 @@ jobs:
             echo "::error::the page of the tag has sha256 $got, the checked notes ${NOTES_SHA256:-none}; nothing is published."
             exit 1
           fi
+          # THE TAG IS HELD AND SENT (Codex, reading r1 of the release page slice, P1 1). The URL binds the repository and
+          # the release id, not the tag: a draft moved to another tag after check-draft-page would be published under that
+          # tag. So the tag of the draft is read here and must be the tag of this run, and the PATCH sets it as well, which
+          # closes the time between this read and the PATCH. A change after the PATCH is outside what this step can hold;
+          # the read-back of the published page below compares the tag again.
+          got_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID" --jq '.tag_name')"
+          if [ "$got_tag" != "$TAG" ]; then
+            echo "::error::the draft $REL_ID carries the tag '$got_tag', this run is $TAG; nothing is published."
+            exit 1
+          fi
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$REL_ID" \
-            -F draft=false -f make_latest="$MAKE_LATEST" -F body=@"$RUNNER_TEMP/release_notes.md" >/dev/null
+            -F draft=false -f tag_name="$TAG" -f make_latest="$MAKE_LATEST" -F body=@"$RUNNER_TEMP/release_notes.md" >/dev/null
           echo "Release $TAG (id $REL_ID) veroeffentlicht — nach dem PyPI-Upload, nicht davor."
 
       - name: The published page is the checked file, read back from GitHub

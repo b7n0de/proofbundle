@@ -30,6 +30,14 @@ A failed draft step is now reported by the last two steps of build-and-attest, w
 failed, so after the gate, the step and the build had passed; orphan-draft-notice runs after a build that succeeded. In
 both places the listing is a `gh api` call with the token and the notice script runs without it.
 
+THE FIRST READING OF THE SLICE ON MAIN (Codex, 16 December 2026) adds cases for:
+- a draft moved to another tag after its read-back: publishing reads the tag first and sets it in the PATCH (P1 1);
+- a cancelled draft step: the two steps after it run on a mark that only a passed gate, step and build can set (P1 2);
+- a notice that inferred what it did not read: it says what the listing holds and reads the release of the run by its id
+  (P1 3);
+- a step that held a token while it ran code from the package index: no step with a token installs a package, and the
+  Python it runs is a script of the tag that imports only the standard library (P1 7).
+
 LIMITS. Most workflow cases read the text of `release.yml`; the cases marked RUN execute the shell of a step with bash
 against a fake `gh` that keeps a release object in a file, so they measure the shell, not GitHub. What GitHub stores is
 measured on the page of 7.0.0, whose body read through the API is byte for byte `release_notes/RELEASE_NOTES_v7.0.0.md`
@@ -374,6 +382,9 @@ if methode == "PATCH":
         rel[k] = v
     fertig(0, json.dumps(rel))
 if "--jq" in rest:
+    feld = rest[rest.index("--jq") + 1]
+    if feld == ".tag_name":
+        fertig(0, rel["tag_name"])
     fertig(0, "true" if rel["draft"] is True else "false")
 fertig(0, json.dumps(rel))
 '''
@@ -447,6 +458,26 @@ def test_publishing_sends_the_checked_bytes_even_when_the_draft_changed_after_it
     assert _zustand(welt)["release"]["body"] == geaendert
     rc, out = _lauf(welt, rueck, REPO)
     assert rc == 1, out
+
+
+def test_publishing_holds_the_tag_of_the_draft_and_sends_it(tmp_path):
+    """RUN. Codex, reading r1 of the release page slice, P1 1: the URL binds the repository and the id, not the tag. A draft
+    moved to another tag after its read-back is not published; a draft at the tag of the run is published with that tag
+    set in the same PATCH, which closes the time between the read and the PATCH."""
+    publish = _schritt_run("publish-release", "Publish the draft release")
+    welt = _welt(tmp_path / "verschoben", NOTES.decode("utf-8"))
+    st = _zustand(welt)
+    st["release"]["tag_name"] = "v9.9.9"
+    welt["zustand"].write_text(json.dumps(st), encoding="utf-8")
+    rc, out = _lauf(welt, publish, welt["tagrepo"])
+    assert rc != 0 and "carries the tag 'v9.9.9'" in out, out
+    st = _zustand(welt)
+    assert st["release"]["draft"] is True and not any("PATCH" in c for c in st["calls"]), st["calls"]
+    welt = _welt(tmp_path / "gleich", NOTES.decode("utf-8"))
+    rc, out = _lauf(welt, publish, welt["tagrepo"])
+    assert rc == 0, out
+    patch = [c for c in _zustand(welt)["calls"] if "PATCH" in c]
+    assert len(patch) == 1 and f"tag_name={TAG}" in patch[0], patch
 
 
 @pytest.mark.parametrize("notes_sha256", ["", "0" * 64, hashlib.sha256(b"another file").hexdigest()])
@@ -568,19 +599,30 @@ def test_the_notice_job_fires_after_a_built_run_whenever_a_later_job_did_not_suc
         assert eval(py, {"__builtins__": {}}, {"R": R}) == soll, R  # noqa: S307
 
 
-def test_a_failed_draft_step_is_reported_by_the_last_steps_of_its_own_job():
-    """Codex r1 P0 1 without a job under always() that runs after a failed gate: the two steps stand last in
-    build-and-attest, right after the draft step, and run only when the draft step itself failed. A failure before it
-    skips the draft step, so its outcome is `skipped` and the steps stay off."""
+_BEDINGUNG = "(failure() || cancelled()) && steps.before_draft.outputs.reached == 'true'"
+
+
+def test_a_failed_or_cancelled_draft_step_is_reported_by_the_last_steps_of_its_own_job():
+    """Codex r1 P0 1 without a job under always() that runs after a failed gate, and a cancelled draft step as well (reading
+    r1 of the slice, P1 2): a mark without a condition stands right before the draft step, so it is set only when the gate,
+    the audit-output step and the build passed; the two steps stand last and run on that mark after a failure or a
+    cancellation. Evaluated for every combination: they never run without the mark."""
     steps = _jobs()["build-and-attest"]["steps"]
+    i, marke = _schritt(steps, "The draft step is reached")
     j, _ = _schritt(steps, "Create the GitHub Release as a DRAFT")
-    assert steps[j].get("id") == "draft"
+    assert steps[j].get("id") == "draft" and marke.get("id") == "before_draft"
+    assert "if" not in marke and not marke.get("continue-on-error", False)
+    assert marke["run"].strip() == 'echo "reached=true" >> "$GITHUB_OUTPUT"'
     k, liste = _schritt(steps, _NACH_DEM_ENTWURF[0])
     m, notiz = _schritt(steps, _NACH_DEM_ENTWURF[1])
-    assert (j, k, m) == (len(steps) - 3, len(steps) - 2, len(steps) - 1)
+    assert (i, j, k, m) == (len(steps) - 4, len(steps) - 3, len(steps) - 2, len(steps) - 1)
     for s in (liste, notiz):
-        assert " ".join(s["if"].split()) == "failure() && steps.draft.outcome == 'failure'", s["if"]
-    assert notiz["env"]["REL_ID"] == "${{ steps.draft.outputs.id }}"
+        assert " ".join(s["if"].split()) == _BEDINGUNG, s["if"]
+    assert notiz["env"]["REL_ID"] == liste["env"]["REL_ID"] == "${{ steps.draft.outputs.id }}"
+    for fehlschlag, abbruch, erreicht in itertools.product([True, False], repeat=3):
+        py = _BEDINGUNG.replace("failure()", str(fehlschlag)).replace("cancelled()", str(abbruch)).replace(
+            "steps.before_draft.outputs.reached == 'true'", str(erreicht)).replace("||", " or ").replace("&&", " and ")
+        assert eval(py, {"__builtins__": {}}, {}) == ((fehlschlag or abbruch) and erreicht)  # noqa: S307
 
 
 @pytest.mark.parametrize("job, anfaenge", [("build-and-attest", _NACH_DEM_ENTWURF), ("orphan-draft-notice", _MELDER)])
@@ -590,7 +632,7 @@ def test_the_script_of_the_tag_reads_the_listing_without_a_token(job, anfaenge):
     steps = _jobs()[job]["steps"]
     _, liste = _schritt(steps, anfaenge[0])
     _, notiz = _schritt(steps, anfaenge[1])
-    assert liste["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert liste["env"]["GH_TOKEN"] == "${{ github.token }}" and set(liste["env"]) == {"GH_TOKEN", "REL_ID"}
     befehle = [z.strip() for z in liste["run"].splitlines() if z.strip() and not z.strip().startswith("#")]
     assert not any("python" in z or "scripts/" in z for z in befehle), befehle
     assert any(z.startswith("if ! gh api ") for z in befehle), befehle
@@ -598,3 +640,53 @@ def test_the_script_of_the_tag_reads_the_listing_without_a_token(job, anfaenge):
     for wort in ("GH_TOKEN", "GITHUB_TOKEN", "github.token", "secrets."):
         assert wort not in alles, (job, wort)
     assert "scripts/release_orphan_notice.py" in notiz["run"]
+
+
+def test_the_notice_says_what_the_listing_holds_and_reads_the_release_of_the_run_by_its_id(tmp_path):
+    """Codex, reading r1 of the release page slice, P1 3. A listing without the tag does not show that the run stopped
+    before a draft, and a public release in it does not show when it was published. The release named by the run is read
+    directly by its id when the step could read it, and is NOT MEASURED when it could not."""
+    rc, out = _notice(tmp_path, json.dumps([]))
+    assert rc == 0 and "title=No release of this tag" in out and "NOT MEASURED" in out, out
+    assert "stopped before a draft" not in out
+    rc, out = _notice(tmp_path, json.dumps([_release("x", draft=False)]))
+    assert "IS public" in out and "not determined by this listing" in out and "after publishing" not in out, out
+    eins = tmp_path / "eins.json"
+    eins.write_text(json.dumps(_release("x", tag="v9.9.9")), encoding="utf-8")
+    rc, out = _notice(tmp_path, json.dumps([]), "--release-id", str(REL_ID), "--release-by-id-json", str(eins))
+    assert f"The release id {REL_ID} carries the tag 'v9.9.9' and is a draft, read directly by its id" in out, out
+    leer = tmp_path / "leer.json"
+    leer.write_text("", encoding="utf-8")
+    rc, out = _notice(tmp_path, json.dumps([]), "--release-id", str(REL_ID), "--release-by-id-json", str(leer))
+    assert f"The release id {REL_ID} of this run could not be read directly; its state is NOT MEASURED" in out, out
+    rc, out = _notice(tmp_path, json.dumps([]), "--release-id", str(REL_ID))
+    assert "read directly" not in out
+
+
+def _token_schritte() -> list:
+    """(job, step) of every step whose environment holds a token."""
+    return [(n, s) for n, j in _jobs().items() for s in j.get("steps") or []
+            if any("token" in str(w).lower() or "secrets." in str(w) for w in (s.get("env") or {}).values())]
+
+
+def test_no_step_with_a_token_runs_code_from_the_package_index():
+    """THE CLASS OF P1 7 (Codex, reading r1 of the release page slice): a step that holds a token that can write runs no
+    code it did not take from the tagged commit. Every such step installs nothing, and every Python it runs is a script of
+    the tag in isolated mode that imports only the standard library, so no package from the index is loaded there."""
+    import ast  # noqa: PLC0415
+    schritte = _token_schritte()
+    assert schritte, "no step holds a token: the test reads the wrong file"
+    for job, s in schritte:
+        befehle = [z.strip() for z in (s.get("run") or "").splitlines() if z.strip() and not z.strip().startswith("#")]
+        assert "uses" not in s or s["uses"].startswith("softprops/action-gh-release@"), (job, s.get("name"))
+        assert not any("pip install" in z or "pip3 install" in z for z in befehle), (job, s.get("name"))
+        for z in befehle:
+            for aufruf in re.findall(r"(?:^|[\s;&|(])(python3?(?:\s+-[A-Za-z]+)*\s+\S+)", z):
+                m = re.fullmatch(r"python3? -I (scripts/[A-Za-z0-9_]+\.py)", aufruf)
+                assert m, (job, s.get("name"), aufruf)
+                baum = ast.parse((REPO / m.group(1)).read_text(encoding="utf-8"))
+                module = {a.name.split(".")[0] for n in ast.walk(baum) if isinstance(n, ast.Import) for a in n.names}
+                module |= {(n.module or "").split(".")[0] for n in ast.walk(baum)
+                           if isinstance(n, ast.ImportFrom) and n.level == 0}
+                fremd = sorted(x for x in module if x != "__future__" and x not in sys.stdlib_module_names)
+                assert not fremd, (job, s.get("name"), m.group(1), fremd)
