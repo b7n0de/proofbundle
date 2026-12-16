@@ -1,0 +1,27 @@
+{
+  "caseId": "joint-acceptance-a-under-b-outcome-nonce-mismatch",
+  "kind": "outcome_binding",
+  "input": "receipt.json",
+  "pub": "pub.b64",
+  "expected": {
+    "exitCode": 2,
+    "errorContains": "nonce mismatch"
+  },
+  "attribution": "PayGod (hamadalmunyif), synthetic nonfinancial specimen PG-OBL-001-NF and the proposed mapping, b7n0de/proofbundle issue 55; b7n0de joint vector (conformance/relation/generate_joint_acceptance_vectors.py, 2026-12-14)",
+  "specRefs": [
+    "docs/predicates/relation.md",
+    "docs/predicates/action-outcome.md"
+  ],
+  "rationale": "Valid outcome A presented under the independently assigned attempt B: the same receipt, decision, keys, effect and audience as joint-acceptance-a-outcome-bound, only the relying party's nonce is challenge-attempt-B. The nonce binding fails, exit 2. The signature, the decision binding and the effect still hold; the refusal comes from validity.nonce alone.",
+  "testKeys": "deterministic Ed25519 TEST keys derived from fixed public seeds in conformance/relation/generate_joint_acceptance_vectors.py — never use them for anything else",
+  "binding": {
+    "aud": "relying-party-test",
+    "nonce": "challenge-attempt-B",
+    "decision": "decision.json",
+    "decisionPub": "decision_pub.b64",
+    "decisionMakerId": "https://example.org/joint-acceptance/decision-maker-test",
+    "executorId": "https://example.org/joint-acceptance/executor-test",
+    "effect": "artifact.json",
+    "verificationTime": "2026-12-14T09:10:00Z"
+  }
+}

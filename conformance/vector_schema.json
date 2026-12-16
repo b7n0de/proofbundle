@@ -24,13 +24,14 @@
         "decision_relation",
         "outcome_relation",
         "relation_statement",
+        "outcome_binding",
         "provenance_version_status",
         "envelope_profile_rule",
         "agent_review_predicate",
         "cap1_document",
         "content_root_vector"
       ],
-      "description": "Dispatch key for the runner. New kinds are added additively (fail-closed: an unknown kind is a per-case FAIL, never a silent skip). outcome_relation (3.4.0, WP-B) mirrors decision_relation on the action-outcome verify path. relation_statement (3.5.0, WP-A) is the standalone relation-statement/v0.1 verify path (`relation-statement verify`). provenance_version_status (5.0.0) checks a provenance block against the reported-version status rule: every harness-reported version field carries an explicit three-value status, a mandatory reason when it is not `reported`, and the pair may not contradict itself. envelope_profile_rule (5.1) checks one rule of the receipt-envelope profile (docs/RECEIPT_ENVELOPE_PROFILE.md) through OUR OWN emit/verify path; each rule R1-R5 carries one counter-proof and one positive control, and the case declares WHICH expectation axis it asserts (contentRootHex / nonConformantDiffers / canonicalizeRefuses / classification) - a case declaring none is a fail-closed FAIL, never a silent pass. content_root_vector pins the ONE statement content-root primitive (ADR 0002): canonical bytes, roots on both sides of the two-part rule, cross-predicate root references, declared-algorithm binding (confusion rejected, named legacy accepted), and envelope-signature invariance."
+      "description": "Dispatch key for the runner. New kinds are added additively (fail-closed: an unknown kind is a per-case FAIL, never a silent skip). outcome_relation (3.4.0, WP-B) mirrors decision_relation on the action-outcome verify path. relation_statement (3.5.0, WP-A) is the standalone relation-statement/v0.1 verify path (`relation-statement verify`). outcome_binding (the joint acceptance vectors of issue 55) runs `outcome verify` with the relying party's own inputs, taken from the case's `binding` object: the expected audience and nonce, the bound decision receipt under its key and expected maker, the expected executor, the effect bytes and the evaluation time. provenance_version_status (5.0.0) checks a provenance block against the reported-version status rule: every harness-reported version field carries an explicit three-value status, a mandatory reason when it is not `reported`, and the pair may not contradict itself. envelope_profile_rule (5.1) checks one rule of the receipt-envelope profile (docs/RECEIPT_ENVELOPE_PROFILE.md) through OUR OWN emit/verify path; each rule R1-R5 carries one counter-proof and one positive control, and the case declares WHICH expectation axis it asserts (contentRootHex / nonConformantDiffers / canonicalizeRefuses / classification) - a case declaring none is a fail-closed FAIL, never a silent pass. content_root_vector pins the ONE statement content-root primitive (ADR 0002): canonical bytes, roots on both sides of the two-part rule, cross-predicate root references, declared-algorithm binding (confusion rejected, named legacy accepted), and envelope-signature invariance."
     },
     "mode": {
       "type": "string",
@@ -51,6 +52,47 @@
         "type": "string"
       },
       "description": "decision_relation/outcome_relation only: attached predecessor receipts (--with-related)."
+    },
+    "binding": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "aud": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionPub": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decisionMakerId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "executorId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effect": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verificationTime": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "outcome_binding only: the relying party's inputs to `outcome verify`; all eight keys are required. `decision` and `effect` name files in the case directory (confined), `decisionPub` names a file there holding the decision maker's 32-byte Ed25519 public key in base64; the other keys are values passed as --aud, --nonce, --decision-maker-id, --executor-id and --verification-time.",
+      "required": ["aud", "nonce", "decision", "decisionPub", "decisionMakerId", "executorId", "effect", "verificationTime"]
     },
     "relatedPubs": {
       "type": "array",

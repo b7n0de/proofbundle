@@ -122,6 +122,11 @@ _NICHT_DIFFERENTIELL = {
                       "pb_verify_rs; bis dahin fahren die fuenfzehn Faelle im Python-"
                       "Konformanzlauf (122/122). Nicht gedeckt heisst hier: nicht differentiell "
                       "gefahren"),
+    "outcome_binding": ("the relying party's own inputs to `outcome verify` (expected audience and nonce, the "
+                        "bound decision receipt under its key and expected maker, the expected executor, the "
+                        "effect bytes, the evaluation time): pb_verify_rs's verify-relation takes none of them, "
+                        "so there is no Rust verdict to compare; the relation-statement half of the same joint "
+                        "vectors runs through verify-relation-statement above"),
     "content_root_vector": ("only the two binding vectors: they pin a verdict of the Python "
                             "content-root binding (bindingOk and the declared algorithm), not a root, "
                             "and pb_verify_rs has no subcommand for that verdict; the eight vectors "

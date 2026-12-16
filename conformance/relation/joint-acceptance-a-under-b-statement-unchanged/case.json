@@ -1,0 +1,24 @@
+{
+  "caseId": "joint-acceptance-a-under-b-statement-unchanged",
+  "kind": "relation_statement",
+  "input": "receipt.json",
+  "pub": "pub.b64",
+  "expected": {
+    "exitCode": 0,
+    "lineage": "VERIFIED"
+  },
+  "attribution": "PayGod (hamadalmunyif), synthetic nonfinancial specimen PG-OBL-001-NF and the proposed mapping, b7n0de/proofbundle issue 55; b7n0de joint vector (conformance/relation/generate_joint_acceptance_vectors.py, 2026-12-14)",
+  "specRefs": [
+    "docs/predicates/relation.md",
+    "docs/predicates/action-outcome.md"
+  ],
+  "rationale": "The second half of A under B: the acceptance over outcome A, checked exactly as in joint-acceptance-a-statement-amends-verified, still verifies (exit 0, VERIFIED). It binds outcome A and carries nothing about the delivery attempt. What refuses A under attempt B is the outcome's validity.nonce (joint-acceptance-a-under-b-outcome-nonce-mismatch), so a relying party has to run both checks.",
+  "testKeys": "deterministic Ed25519 TEST keys derived from fixed public seeds in conformance/relation/generate_joint_acceptance_vectors.py — never use them for anything else",
+  "related": [
+    "related_o.json"
+  ],
+  "relatedPubs": [
+    "hZxLHF5njsthZI4IsUUXnFrz4hNJpVZTDHqlOQkLDkw="
+  ],
+  "policy": "policy.json"
+}

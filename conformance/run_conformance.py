@@ -147,7 +147,11 @@ def _check_native_bundle(case: dict, case_dir: pathlib.Path, *, require_anchors:
         return {"caseId": cid, "ok": True, "scope": NONE, "skipped": [SKIP_WHOLE],
                 "detail": "NOT RUN — needs the [anchors] extra (opentimestamps is not installed)"}
     inp = case.get("input", "bundle.json")
-    bundle = (case_dir / inp).resolve()
+    try:
+        bundle = (case_dir / inp).resolve()
+    except (TypeError, ValueError, OSError) as e:
+        # same class as _confined_file (Codex issue55 r2, P1): a name that is no usable path is this case's FAIL
+        return _fail(cid, f"input {inp!r} is no usable path ({type(e).__name__})")
     # confine the fixture to the case directory: a case.json is a reviewed fixture, but an absolute or
     # traversal `input` must never let the harness verify a file outside its own case dir.
     if not str(bundle).startswith(str(case_dir.resolve()) + "/"):
@@ -281,7 +285,29 @@ def _check_decision_crossimpl(case: dict, case_dir: pathlib.Path, *, require_anc
             "detail": " · ".join(notes)}
 
 
-def _check_relation(case: dict, case_dir: pathlib.Path, *, verb: str) -> dict:
+def _confined_file(case_dir: pathlib.Path, name) -> "pathlib.Path | None":
+    """A case file by name, confined to the case directory. None when it is missing, escapes the directory, or the
+    name is no usable path at all (a NUL character, not a string, a resolution error): the handler then gives a
+    per-case FAIL with its own reason instead of raising (Codex issue55 r2, P1)."""
+    try:
+        f = (case_dir / name).resolve()
+        if not str(f).startswith(str(case_dir.resolve()) + "/") or not f.is_file():
+            return None
+    except (TypeError, ValueError, OSError):
+        return None
+    return f
+
+
+def _read_text_or_none(f: pathlib.Path) -> "str | None":
+    """The stripped UTF-8 text of a key file, or None when it cannot be read as UTF-8 text."""
+    try:
+        return f.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return None
+
+
+def _check_relation(case: dict, case_dir: pathlib.Path, *, verb: str,
+                    extra: "list[str] | None" = None) -> dict:
     """relation/v0.1 lineage vectors on the `decision` OR `outcome` verify path (WP-B mirrors the
     gate on both). Runs `<verb> verify` with the case's attached related receipts (optional
     per-target --related-pub for WP-A cross-issuer, optional --policy) and compares exit code +
@@ -298,16 +324,15 @@ def _check_relation(case: dict, case_dir: pathlib.Path, *, verb: str) -> dict:
         return _fail(cid, f"{verb}_relation case under-declares its expectations: missing exitCode")
 
     def _confined(name: str) -> pathlib.Path | None:
-        f = (case_dir / name).resolve()
-        if not str(f).startswith(str(case_dir.resolve()) + "/") or not f.is_file():
-            return None
-        return f
+        return _confined_file(case_dir, name)
 
     receipt = _confined(case.get("input", "receipt.json"))
     pub_file = _confined(case.get("pub", "pub.b64"))
     if receipt is None or pub_file is None:
         return _fail(cid, "receipt/pub fixture missing or escapes the case directory")
-    pub_b64 = pub_file.read_text(encoding="utf-8").strip()
+    pub_b64 = _read_text_or_none(pub_file)
+    if pub_b64 is None:
+        return _fail(cid, "pub fixture cannot be read as UTF-8 text")
     try:
         base64.b64decode(pub_b64, validate=True)
     except Exception:
@@ -339,6 +364,7 @@ def _check_relation(case: dict, case_dir: pathlib.Path, *, verb: str) -> dict:
         if pol is None:
             return _fail(cid, "policy fixture missing or escapes the case directory")
         argv += ["--policy", str(pol)]
+    argv += extra or []
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         rc = _cli_main(argv)
@@ -380,6 +406,68 @@ def _check_relation_statement(case: dict, case_dir: pathlib.Path, *, require_anc
     # CLI subcommand token, so the shared _check_relation harness drives it unchanged.
     del require_anchors
     return _check_relation(case, case_dir, verb="relation-statement")
+
+
+#: outcome_binding: the inputs a relying party brings to `outcome verify`, by case key. Values only; the
+#: two file inputs are confined to the case directory and the decision key is read from a file there.
+#: Nothing else can reach the CLI, so a case cannot make the harness read other files or the network.
+_BINDING_VALUES = {"aud": "--aud", "nonce": "--nonce", "decisionMakerId": "--decision-maker-id",
+                   "executorId": "--executor-id", "verificationTime": "--verification-time"}
+_BINDING_FILES = {"decision": "--decision", "effect": "--effect"}
+_BINDING_KEYS = {"decisionPub": "--decision-pub"}
+
+
+def _check_outcome_binding(case: dict, case_dir: pathlib.Path, *, require_anchors: bool = False) -> dict:
+    """`outcome verify` with the relying party's own inputs (issue 55, joint acceptance vectors): the expected
+    audience and nonce, the bound decision receipt under its key and expected maker, the expected executor,
+    the effect bytes and the evaluation time. Runs through the same harness as outcome_relation, so the exit
+    code, the common label and `errorContains` are judged the same way. Fail-closed floor: `binding` must name
+    exactly the eight known keys, each with a non-empty string value, the files must lie in the case directory
+    and the key file must hold a 32-byte Ed25519 public key in base64; anything else is a per-case FAIL, never
+    an argument the CLI would read some other way. A binding with fewer keys would describe fewer bindings than
+    the case claims (Codex issue55 r1, P1). A name that is no usable path (a NUL character) and a key file that is
+    not UTF-8 text are per-case FAILs with their own reason too, not exceptions (Codex issue55 r2, P1)."""
+    del require_anchors
+    import base64  # noqa: PLC0415
+    cid = case["caseId"]
+    binding = case.get("binding")
+    if not isinstance(binding, dict) or not binding:
+        return _fail(cid, "outcome_binding case declares no binding object (fail-closed)")
+    unknown = sorted(set(binding) - set(_BINDING_VALUES) - set(_BINDING_FILES) - set(_BINDING_KEYS))
+    if unknown:
+        return _fail(cid, f"unknown binding keys {unknown} (allowed: "
+                          f"{sorted({**_BINDING_VALUES, **_BINDING_FILES, **_BINDING_KEYS})})")
+    missing = sorted({*_BINDING_VALUES, *_BINDING_FILES, *_BINDING_KEYS} - set(binding))
+    if missing:
+        return _fail(cid, f"binding lacks keys {missing}; all eight are required (fail-closed)")
+    if any(not isinstance(v, str) or not v for v in binding.values()):
+        return _fail(cid, "every binding value must be a non-empty string")
+    # `--flag=value` keeps a value that starts with "-" (a base64url nonce can) a value; as a separate argument
+    # argparse read it as an option and ended the whole run instead of judging this case.
+    extra: list[str] = []
+    for key, flag in _BINDING_VALUES.items():
+        if key in binding:
+            extra.append(f"{flag}={binding[key]}")
+    for key, flag in {**_BINDING_FILES, **_BINDING_KEYS}.items():
+        if key not in binding:
+            continue
+        f = _confined_file(case_dir, binding[key])
+        if f is None:
+            return _fail(cid, f"binding {key} {binding[key]!r} missing, no usable path, or escapes the case directory")
+        if key in _BINDING_KEYS:
+            value = _read_text_or_none(f)
+            if value is None:
+                return _fail(cid, f"binding {key} cannot be read as UTF-8 text")
+            try:
+                raw = base64.b64decode(value, validate=True)
+            except Exception:
+                return _fail(cid, f"binding {key} is not valid base64")
+            if len(raw) != 32:
+                return _fail(cid, f"binding {key} is not a 32-byte Ed25519 public key (decodes to {len(raw)} bytes)")
+            extra.append(f"{flag}={value}")
+        else:
+            extra.append(f"{flag}={f}")
+    return _check_relation(case, case_dir, verb="outcome", extra=extra)
 
 
 def _check_provenance_version_status(case: dict, case_dir: pathlib.Path, *,
@@ -977,10 +1065,7 @@ def _check_content_root_vector(case: dict, case_dir: pathlib.Path, *, require_an
     mode = case.get("mode")
 
     def _confined(name: str) -> pathlib.Path | None:
-        f = (case_dir / name).resolve()
-        if not str(f).startswith(str(case_dir.resolve()) + "/") or not f.is_file():
-            return None
-        return f
+        return _confined_file(case_dir, name)
 
     def _floor(keys: list[str]) -> list[str]:
         return [k for k in keys if k not in exp]
@@ -1117,6 +1202,7 @@ def _check_content_root_vector(case: dict, case_dir: pathlib.Path, *, require_an
 _DISPATCH = {"decision_crossimpl": _check_decision_crossimpl, "native_bundle": _check_native_bundle,
              "decision_relation": _check_decision_relation, "outcome_relation": _check_outcome_relation,
              "relation_statement": _check_relation_statement,
+             "outcome_binding": _check_outcome_binding,
              "provenance_version_status": _check_provenance_version_status,
              "envelope_profile_rule": _check_envelope_profile_rule,
              "agent_review_predicate": _check_agent_review_predicate,
