@@ -393,13 +393,13 @@ class BauartefakteZaehlenNicht(unittest.TestCase):
         Skip sagt das. Die Eigenschaft selbst haelt der Cleanroom-Job ueber
         `test_ohne_git_bleibt_das_strengere_alte_verhalten` weiter, nur von der anderen Seite.
         """
-        # ZWEITE BEDINGUNG (deep gate Lauf 8, Fund L6-600-04): `_in_git_checkout` fragt, ob HIER
-        # ein Repositorium wurzelt — eine FORM. Ein Paketierer, der im entpackten sdist `git init`
-        # ausfuehrt (dpkg-source, gbp, Nix/Guix, oder wer lokale Patches verfolgt), macht die Form
-        # wahr, waehrend die EIGENSCHAFT falsch bleibt: das sdist liefert weder `tools/` noch
-        # `.gitignore`, und ohne Ignore-Datei kann `_ist_bauartefakt` gar nicht antworten. Gemessen:
-        # in dieser Lage FIEL der Fall, statt zu ueberspringen. `running_in_repo_checkout` fragt
-        # genau die Eigenschaft (Marker .github und tools) und liegt eine Datei weiter.
+        # SECOND CONDITION (deep gate run 8, finding L6-600-04): `_in_git_checkout` asks whether a
+        # repository is rooted HERE, which is a FORM. A packager who runs `git init` in the unpacked
+        # sdist (dpkg-source, gbp, Nix/Guix, or anyone who tracks local patches) makes the form true
+        # while the PROPERTY stays false: the sdist ships neither `tools/` nor `.gitignore`, and
+        # without an ignore file `_ist_bauartefakt` cannot answer at all. Measured: in that state the
+        # case FAILED instead of skipping. `running_in_repo_checkout` asks for exactly the property
+        # (the markers .github and tools) and lives one file further on.
         if not (_in_git_checkout() and cf.running_in_repo_checkout()):
             self.skipTest("kein Quell-Checkout dieses Projekts (entpacktes sdist, ggf. mit eigenem "
                           "git init) — die Ignore-Regel ist hier nicht messbar, und nicht messbar "

@@ -180,12 +180,12 @@ def test_ANTI_PARITAET_der_riegel_faengt_eine_eingepflanzte_zahl():
 
 
 def test_die_ableitung_erkennt_die_zitierten_module_ausserhalb_eines_checkouts(tmp_path):
-    """DIE KONTROLLE zur Zusicherung oben, und sie ist keine Formalie: die Zahlen bedeuten nur
-    etwas, wenn diese Module ausserhalb eines Checkouts ueberhaupt uebersprungen werden.
+    """THE CONTROL for the assurance above, and it is no formality: the numbers mean something only
+    if these modules are skipped at all outside a checkout.
 
-    Gebaut wird ein Baum OHNE die Repo-Marker (`.github`, `tools`) und ohne `SPEC.md` — also die Lage, in
-    der eine entpackte sdist laeuft. Erkennt die Ableitung die Module dort nicht, ist die ganze
-    Kostenaussage gegenstandslos.
+    The tree built here has none of the repository markers (`.github`, `tools`), and it also lacks
+    `SPEC.md`. For the marker decision that is the state of an unpacked sdist. If the derivation does
+    not see the modules there, the whole cost statement is void.
     """
     m = _conftest_modul()
     (tmp_path / "tests").mkdir()
