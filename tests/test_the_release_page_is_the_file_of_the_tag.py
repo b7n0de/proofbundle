@@ -23,6 +23,13 @@ THE FINDINGS OF THE FIRST READING ARE CASES TOO (Codex, reading r1 of this chang
 - the case with the quoted example fell on the structure as well: a page whose real technical block alone differs must
   fall on the comparison.
 
+AFTER A FAILED GATE NO CODE OF THE TAG RUNS WITH A TOKEN (16 December 2026). The notice first fired whenever a job did not
+succeed, a failed build-and-attest included, and ran the script of the tag with a token that can write. That broke the rule
+of tests/test_release_digests_resolve_at_the_tag.py that every job under always() needs the success of the job of the gate.
+A failed draft step is now reported by the last two steps of build-and-attest, which run only after the draft step itself
+failed, so after the gate, the step and the build had passed; orphan-draft-notice runs after a build that succeeded. In
+both places the listing is a `gh api` call with the token and the notice script runs without it.
+
 LIMITS. Most workflow cases read the text of `release.yml`; the cases marked RUN execute the shell of a step with bash
 against a fake `gh` that keeps a release object in a file, so they measure the shell, not GitHub. What GitHub stores is
 measured on the page of 7.0.0, whose body read through the API is byte for byte `release_notes/RELEASE_NOTES_v7.0.0.md`
@@ -464,10 +471,23 @@ def test_the_draft_read_back_step_refuses_a_changed_draft(tmp_path):
     assert rc == 0, out
 
 
+_NACH_DEM_ENTWURF = ("List the releases after a failed draft step", "Say what the failed draft step left behind")
+_MELDER = ("List the releases of the repository", "Say what the run left behind")
+
+
+def _schritte_run(job: str, anfaenge: tuple) -> str:
+    """The shells of consecutive steps of one job, joined in their order, as the runner runs them one after the other."""
+    steps = _jobs()[job]["steps"]
+    treffer = [_schritt(steps, a) for a in anfaenge]
+    assert [i for i, _ in treffer] == list(range(treffer[0][0], treffer[0][0] + len(treffer))), treffer
+    return "\n".join(s["run"] for _, s in treffer)
+
+
 def _notiz(tmp_path: Path, **state) -> tuple:
+    """RUN: the two steps that build-and-attest runs after its draft step failed, as the python of this suite runs them."""
     welt = _welt(tmp_path, NOTES.decode("utf-8"), **state)
-    return _lauf(welt, _schritt_run("orphan-draft-notice", "Say what the run left behind"), REPO, REL_ID="",
-                 BUILD="failure", PAGE="skipped", PYPI="skipped", PUB="skipped")
+    skript = _schritte_run("build-and-attest", _NACH_DEM_ENTWURF).replace("python scripts/", f"{sys.executable} scripts/")
+    return _lauf(welt, skript, REPO, REL_ID="")
 
 
 def test_the_notice_names_a_draft_that_a_failed_upload_left_without_a_release_id(tmp_path):
@@ -484,7 +504,7 @@ def test_the_notice_says_the_release_is_public_after_a_failed_read_back_of_the_p
     """RUN. Codex r1 P1 1: after a failed read-back of the published page the release IS public; the notice says that and
     offers no deletion."""
     welt = _welt(tmp_path, NOTES.decode("utf-8"), draft=False)
-    rc, out = _lauf(welt, _schritt_run("orphan-draft-notice", "Say what the run left behind"), REPO,
+    rc, out = _lauf(welt, _schritte_run("orphan-draft-notice", _MELDER), REPO,
                     BUILD="success", PAGE="success", PYPI="success", PUB="failure")
     assert rc == 0, out
     assert "IS public" in out and "DELETE" not in out and "is not published" not in out
@@ -528,9 +548,9 @@ def test_a_release_without_a_draft_state_and_an_unlisted_release_id_are_said(tmp
     assert "title=No release of this tag" in out and "release id" not in out
 
 
-def test_the_notice_fires_whenever_a_job_of_the_run_did_not_succeed():
-    """The `if` of the notice, evaluated for every combination of the four results it reads: it fires exactly when one of
-    them is not success, so a failed build after its draft step is no longer silent."""
+def test_the_notice_job_fires_after_a_built_run_whenever_a_later_job_did_not_succeed():
+    """The `if` of the notice job, evaluated for every combination of the four results it reads: it fires exactly when the
+    build succeeded and one of the three later jobs did not. A failed build is the case of the steps below."""
     job = _jobs()["orphan-draft-notice"]
     assert job["permissions"] == {"contents": "write"}
     _, c = _schritt(job["steps"], "Check out the tag for the notice")
@@ -538,10 +558,43 @@ def test_the_notice_fires_whenever_a_job_of_the_run_did_not_succeed():
     namen = ["build-and-attest", "check-draft-page", "publish-pypi", "publish-release"]
     assert job["needs"] == namen
     ausdruck = " ".join(job["if"].split())
-    assert ausdruck.startswith("always() && ")
+    assert ausdruck.startswith("always() && needs.build-and-attest.result == 'success' && ")
     py = ausdruck.replace("always()", "True").replace("&&", " and ").replace("||", " or ")
     py = re.sub(r"needs\.([a-z-]+)\.result", lambda m: f"R[{m.group(1)!r}]", py)
     assert re.fullmatch(r"[\sA-Za-z\[\]'()=!-]+", py), py
     for werte in itertools.product(["success", "failure", "cancelled", "skipped"], repeat=4):
         R = dict(zip(namen, werte))
-        assert eval(py, {"__builtins__": {}}, {"R": R}) == any(w != "success" for w in werte), R  # noqa: S307
+        soll = werte[0] == "success" and any(w != "success" for w in werte[1:])
+        assert eval(py, {"__builtins__": {}}, {"R": R}) == soll, R  # noqa: S307
+
+
+def test_a_failed_draft_step_is_reported_by_the_last_steps_of_its_own_job():
+    """Codex r1 P0 1 without a job under always() that runs after a failed gate: the two steps stand last in
+    build-and-attest, right after the draft step, and run only when the draft step itself failed. A failure before it
+    skips the draft step, so its outcome is `skipped` and the steps stay off."""
+    steps = _jobs()["build-and-attest"]["steps"]
+    j, _ = _schritt(steps, "Create the GitHub Release as a DRAFT")
+    assert steps[j].get("id") == "draft"
+    k, liste = _schritt(steps, _NACH_DEM_ENTWURF[0])
+    m, notiz = _schritt(steps, _NACH_DEM_ENTWURF[1])
+    assert (j, k, m) == (len(steps) - 3, len(steps) - 2, len(steps) - 1)
+    for s in (liste, notiz):
+        assert " ".join(s["if"].split()) == "failure() && steps.draft.outcome == 'failure'", s["if"]
+    assert notiz["env"]["REL_ID"] == "${{ steps.draft.outputs.id }}"
+
+
+@pytest.mark.parametrize("job, anfaenge", [("build-and-attest", _NACH_DEM_ENTWURF), ("orphan-draft-notice", _MELDER)])
+def test_the_script_of_the_tag_reads_the_listing_without_a_token(job, anfaenge):
+    """The step with the token runs `gh api` and no code of the repository; the step that runs the notice script of the
+    tag carries no token in its environment and names none in its shell."""
+    steps = _jobs()[job]["steps"]
+    _, liste = _schritt(steps, anfaenge[0])
+    _, notiz = _schritt(steps, anfaenge[1])
+    assert liste["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    befehle = [z.strip() for z in liste["run"].splitlines() if z.strip() and not z.strip().startswith("#")]
+    assert not any("python" in z or "scripts/" in z for z in befehle), befehle
+    assert any(z.startswith("if ! gh api ") for z in befehle), befehle
+    alles = json.dumps(notiz)
+    for wort in ("GH_TOKEN", "GITHUB_TOKEN", "github.token", "secrets."):
+        assert wort not in alles, (job, wort)
+    assert "scripts/release_orphan_notice.py" in notiz["run"]

@@ -523,6 +523,35 @@ jobs:
           prerelease: ${{ steps.relmeta.outputs.prerelease }}
           make_latest: ${{ steps.relmeta.outputs.make_latest }}
 
+      # A FAILED DRAFT STEP CAN LEAVE A DRAFT (Codex, reading r1 of the page from the tag, P0 1): the action creates the
+      # draft and then uploads its assets, so a failed upload fails this job after the draft exists, and the action names
+      # no release id. These two steps run only when the draft step itself failed: the gate, the step and the build had
+      # passed by then, so the code they run is the code the outside verifier compared. The listing is a `gh api` call
+      # with the token; the notice is the script of the tag and runs without it. orphan-draft-notice below covers the
+      # jobs after this one and needs this job's success, as tests/test_release_digests_resolve_at_the_tag.py asks of
+      # every job that runs under always().
+      - name: List the releases after a failed draft step
+        if: failure() && steps.draft.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A listing that cannot be read is an empty file here, and the notice says NOT MEASURED for it.
+          : "${RUNNER_TEMP:?}"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"; then
+            : > "$RUNNER_TEMP/releases.json"
+          fi
+
+      - name: Say what the failed draft step left behind, measured on GitHub
+        if: failure() && steps.draft.outcome == 'failure'
+        env:
+          TAG: ${{ github.ref_name }}
+          REL_ID: ${{ steps.draft.outputs.id }}
+        run: |
+          : "${RUNNER_TEMP:?}"
+          python scripts/release_orphan_notice.py --releases-json "$RUNNER_TEMP/releases.json" \
+            --repo "$GITHUB_REPOSITORY" --tag "$TAG" --release-id "${REL_ID:-}" \
+            --results "build-and-attest=failure at the draft step"
+
   check-draft-page:
     # THE DRAFT PAGE IS READ BACK BEFORE ANYTHING IS UPLOADED (13 December 2026). The draft step gives GitHub the checked
     # file; this job reads the page GitHub stores and compares it with the digest recorded from that file. It is its own
@@ -649,9 +678,11 @@ jobs:
     # did not succeed, and scripts/release_orphan_notice.py reads the releases of the repository and says what carries
     # the tag: a draft by its id, a published release by its id, none, or that the listing could not be read. Drafts are
     # listed only with write access, hence `contents: write`; the job changes nothing and installs nothing.
+    # 16 December 2026: a failed build-and-attest is reported by its own last two steps above, which run only after a
+    # failed draft step. This job runs after a build that succeeded, so it never runs code of the tag after a failed gate.
     needs: [build-and-attest, check-draft-page, publish-pypi, publish-release]
     if: >-
-      always() && (needs.build-and-attest.result != 'success' || needs.check-draft-page.result != 'success'
+      always() && needs.build-and-attest.result == 'success' && (needs.check-draft-page.result != 'success'
           || needs.publish-pypi.result != 'success' || needs.publish-release.result != 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -663,9 +694,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Say what the run left behind, measured on GitHub
+      - name: List the releases of the repository
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          # A listing that cannot be read is an empty file here, and the notice says NOT MEASURED for it.
+          : "${RUNNER_TEMP:?}"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"; then
+            : > "$RUNNER_TEMP/releases.json"
+          fi
+
+      - name: Say what the run left behind, measured on GitHub
+        # The script of the tag reads the listing without the token (16 December 2026).
+        env:
           TAG: ${{ github.ref_name }}
           REL_ID: ${{ needs.build-and-attest.outputs.release-id }}
           BUILD: ${{ needs.build-and-attest.result }}
@@ -679,11 +720,7 @@ jobs:
           # `FetchRelease`-Wettlauf-Funktion). Im Doppel-Release-Fall, den diese Datei selbst als
           # real bezeichnet, haette `--yes` das VEROEFFENTLICHTE Release treffen koennen. Eine
           # Loeschempfehlung darf nicht unbestimmter sein als der Riegel daneben.
-          # A listing that cannot be read is an empty file here, and the script says NOT MEASURED for it.
           : "${RUNNER_TEMP:?}"
-          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"; then
-            : > "$RUNNER_TEMP/releases.json"
-          fi
           python3 -I scripts/release_orphan_notice.py --releases-json "$RUNNER_TEMP/releases.json" \
             --repo "$GITHUB_REPOSITORY" --tag "$TAG" --release-id "${REL_ID:-}" \
             --results "build-and-attest=$BUILD check-draft-page=$PAGE publish-pypi=$PYPI publish-release=$PUB"
