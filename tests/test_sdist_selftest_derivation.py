@@ -399,7 +399,7 @@ class BauartefakteZaehlenNicht(unittest.TestCase):
         # wahr, waehrend die EIGENSCHAFT falsch bleibt: das sdist liefert weder `tools/` noch
         # `.gitignore`, und ohne Ignore-Datei kann `_ist_bauartefakt` gar nicht antworten. Gemessen:
         # in dieser Lage FIEL der Fall, statt zu ueberspringen. `running_in_repo_checkout` fragt
-        # genau die Eigenschaft (Marker .github/tools/SPEC.md) und liegt eine Datei weiter.
+        # genau die Eigenschaft (Marker .github und tools) und liegt eine Datei weiter.
         if not (_in_git_checkout() and cf.running_in_repo_checkout()):
             self.skipTest("kein Quell-Checkout dieses Projekts (entpacktes sdist, ggf. mit eigenem "
                           "git init) — die Ignore-Regel ist hier nicht messbar, und nicht messbar "

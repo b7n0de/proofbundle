@@ -5,7 +5,7 @@
 #
 # Self-testable, honestly (PKG-2026-0718-01 / RE-GATE): `pip install <sdist> && pytest` runs the
 # package-level suite green. A documented subset of tests assert facts about the REPO/CI/Rust/docs LAYOUT
-# (`.github/workflows` contents, the Rust verifier source under `tools/`, `SPEC.md`/`CITATION.cff`, audit
+# (`.github/workflows` contents, the Rust verifier source under `tools/`, `CITATION.cff`, audit
 # records) — material this allowlist DELIBERATELY prunes (not a Python-package artifact). Those repo-context
 # tests SKIP outside a git checkout (tests/conftest.py::_REPO_CONTEXT_TESTS) rather than fail, so a
 # from-sdist run is clean — the honest form of "self-testable" (package tests run; repo-layout tests declare

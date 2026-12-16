@@ -183,7 +183,7 @@ def test_die_ableitung_erkennt_die_zitierten_module_ausserhalb_eines_checkouts(t
     """DIE KONTROLLE zur Zusicherung oben, und sie ist keine Formalie: die Zahlen bedeuten nur
     etwas, wenn diese Module ausserhalb eines Checkouts ueberhaupt uebersprungen werden.
 
-    Gebaut wird ein Baum OHNE die Repo-Marker (`.github`, `tools`, `SPEC.md`) — also die Lage, in
+    Gebaut wird ein Baum OHNE die Repo-Marker (`.github`, `tools`) und ohne `SPEC.md` — also die Lage, in
     der eine entpackte sdist laeuft. Erkennt die Ableitung die Module dort nicht, ist die ganze
     Kostenaussage gegenstandslos.
     """
