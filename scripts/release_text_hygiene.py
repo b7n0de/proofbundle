@@ -184,7 +184,12 @@ def _stichwort_fett(rest: str, stichwort: str) -> bool:
     if len(c) < 4 or c[0].type != "strong_open":
         return False
     j = next((i for i, x in enumerate(c) if x.type == "strong_close"), None)
-    if j is None or not all(x.type == "text" for x in c[1:j]) or "".join(x.content for x in c[1:j]) != stichwort:
+    # The keyword is compared as the parser reads it, entities and escapes resolved (Codex, reading r2 of the slice, P1 5:
+    # `**Python &amp; Rust.**` renders `Python & Rust.` in strong emphasis and was refused against the raw Markdown).
+    vorlage = [x for x in _inline(stichwort) if not (x.type == "text" and x.content == "")]
+    if j is None or not all(x.type == "text" for x in c[1:j]) or not all(x.type == "text" for x in vorlage):
+        return False
+    if "".join(x.content for x in c[1:j]) != "".join(x.content for x in vorlage):
         return False
     return j + 1 < len(c) and c[j + 1].type == "text" and c[j + 1].content.startswith(" ")
 

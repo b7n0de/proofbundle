@@ -334,6 +334,9 @@ GUELTIG = [
     ("a www autolink is the only link into the repository",
      lambda t: _im_pruefen(t, lambda a: a.replace(_NUR_ERSTE_ZEILE, "", 1).replace(
          _RELEASE_LINK, "www.github.com/b7n0de/proofbundle/blob/v7.0.0/RELEASE.md", 1))),
+    # Codex, reading r2 of the slice, P1 5: the keyword is compared as the parser reads it, an entity and an escape resolved.
+    ("an entity in the bold keyword", _ersetze("- **Python and Rust.** Our", "- **Python &amp; Rust.** Our")),
+    ("an escape in the bold keyword", _ersetze("- **Renewal.** Older", "- **Renewal\\.** Older")),
 ]
 
 

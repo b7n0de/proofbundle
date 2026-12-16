@@ -54,34 +54,41 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
     """The annotation lines for the log of the run, in the order they are printed. `nach_id` is the release read directly
     by `release_id`; `nach_id_gelesen` says whether such a read was asked for."""
     vorn = f"{ergebnisse}." if ergebnisse else "The job results were not given."
-    if liste is None:
-        return [f"::warning title=Release state not readable::{vorn} The releases of {repo} could not be read, so whether a "
-                f"draft or a published release of {tag} exists is NOT MEASURED. Look at the releases of the repository "
-                f"before running again or deleting anything."]
-    api = f"https://api.github.com/repos/{repo}/releases/"
-    eigene = [r for r in liste if r.get("tag_name") == tag and str(r.get("url", "")).startswith(api)]
-    entwuerfe = [str(r.get("id")) for r in eigene if r.get("draft") is True]
-    oeffentlich = [str(r.get("id")) for r in eigene if r.get("draft") is False]
-    unklar = [str(r.get("id")) for r in eigene if r.get("draft") not in (True, False)]
     zeilen = []
-    if entwuerfe:
-        zeilen.append(f"::warning title=A draft is left behind::{vorn} The draft release {tag} (id {', '.join(entwuerfe)}) "
-                      f"is not published: no DOI, no public release. Fix the cause and run again, or discard the draft by "
-                      f"its id: gh api -X DELETE repos/{repo}/releases/{entwuerfe[0]}")
-    if oeffentlich:
-        zeilen.append(f"::warning title=A release of this tag is published::{vorn} The release {tag} (id "
-                      f"{', '.join(oeffentlich)}) IS public, so its DOI may be minted. When it was published is not "
-                      f"determined by this listing. Do not delete it; read the log of publish-release.")
-    if unklar:
-        zeilen.append(f"::warning title=Release state not readable::{vorn} The release {tag} (id {', '.join(unklar)}) "
-                      f"names no draft state; whether it is public is NOT MEASURED.")
-    if not eigene:
-        zeilen.append(f"::notice title=No release of this tag::{vorn} None of the {len(liste)} releases of {repo} read "
-                      f"(the newest, at most 100) carries the tag {tag}. Whether this run made a draft before is NOT "
-                      f"MEASURED: a draft deleted or moved to another tag since leaves no trace in this listing.")
-    if release_id and release_id not in entwuerfe + oeffentlich + unklar:
-        zeilen.append(f"::warning title=The release of this run is not listed::The run named the release id {release_id}, "
-                      f"which the listing does not show with the tag {tag}.")
+    if liste is None:
+        # THE TWO READS ARE JUDGED APART (Codex, reading r2 of the release page slice, P1 4): a listing that cannot be read
+        # leaves the read by id standing, and the other way round.
+        zeilen.append(f"::warning title=Release state not readable::{vorn} The releases of {repo} could not be read, so "
+                      f"which releases of {tag} exist is NOT MEASURED. Look at the releases of the repository before "
+                      f"running again or deleting anything.")
+        entwuerfe = oeffentlich = unklar = []
+    else:
+        api = f"https://api.github.com/repos/{repo}/releases/"
+        eigene = [r for r in liste if r.get("tag_name") == tag and str(r.get("url", "")).startswith(api)]
+        entwuerfe = [str(r.get("id")) for r in eigene if r.get("draft") is True]
+        oeffentlich = [str(r.get("id")) for r in eigene if r.get("draft") is False]
+        unklar = [str(r.get("id")) for r in eigene if r.get("draft") not in (True, False)]
+        # EACH KIND SAYS WHAT IT IS, NOTHING ABOUT THE OTHERS (reading r2, P1 3): a draft shows neither that this run made
+        # it nor that no release of the tag is public, so the lines never claim "no DOI" or "no public release".
+        if entwuerfe:
+            zeilen.append(f"::warning title=A draft of this tag is not published::{vorn} The listing holds a draft of "
+                          f"{tag} (id {', '.join(entwuerfe)}); it is not published now. Whether this run made it is NOT "
+                          f"MEASURED. Once its cause is known, discard it by its id: "
+                          f"gh api -X DELETE repos/{repo}/releases/{entwuerfe[0]}")
+        if oeffentlich:
+            zeilen.append(f"::warning title=A release of this tag is published::{vorn} The release {tag} (id "
+                          f"{', '.join(oeffentlich)}) IS public, so its DOI may be minted. When it was published is not "
+                          f"determined by this listing. Do not delete it; read the log of publish-release.")
+        if unklar:
+            zeilen.append(f"::warning title=Release state not readable::{vorn} The release {tag} (id {', '.join(unklar)}) "
+                          f"names no draft state; whether it is public is NOT MEASURED.")
+        if not eigene:
+            zeilen.append(f"::notice title=No release of this tag::{vorn} None of the {len(liste)} releases of {repo} read "
+                          f"(the newest, at most 100) carries the tag {tag}. Whether this run made a draft before is NOT "
+                          f"MEASURED: a draft deleted or moved to another tag since leaves no trace in this listing.")
+        if release_id and release_id not in entwuerfe + oeffentlich + unklar:
+            zeilen.append(f"::warning title=The release of this run is not listed::The run named the release id "
+                          f"{release_id}, which the listing does not show with the tag {tag}.")
     if release_id and nach_id_gelesen:
         if nach_id is None or str(nach_id.get("id")) != release_id:
             zeilen.append(f"::warning title=Release state not readable::The release id {release_id} of this run could not "

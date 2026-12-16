@@ -15,8 +15,9 @@ that a gate in the run must hold as well, and each has its cases below:
   with the first read, and the check keeps no state between runs.
 
 THE FINDINGS OF THE FIRST READING ARE CASES TOO (Codex, reading r1 of this change, 13 December 2026):
-- a draft could lie unreported when its asset upload failed after it was created: the notice fires whenever a job did not
-  succeed and reports what it measures on GitHub, also without a release id;
+- a draft could lie unreported when its asset upload failed after it was created: once the draft step is reached, two
+  steps of its job report a failed or cancelled draft step, and after a build that succeeded orphan-draft-notice reports a
+  failed later job, each with what it reads on GitHub, also without a release id;
 - the PATCH published whatever body the draft held after its read: it now sends the checked bytes itself, and a case
   changes the draft between its read and the publishing;
 - the notice said "not published" after a failed read-back of a published page: it says what the listing shows;
@@ -526,7 +527,8 @@ def test_the_notice_names_a_draft_that_a_failed_upload_left_without_a_release_id
     release id. The notice finds the draft by its tag and names its id, with the remedy by that id."""
     rc, out = _notiz(tmp_path)
     assert rc == 0, out
-    assert "title=A draft is left behind" in out and f"(id {REL_ID})" in out
+    assert "title=A draft of this tag is not published" in out and f"(id {REL_ID})" in out
+    assert "no DOI" not in out and "no public release" not in out and "Whether this run made it is NOT MEASURED" in out
     assert f"gh api -X DELETE repos/{REPO_NAME}/releases/{REL_ID}" in out
     assert "build-and-attest=failure" in out
 
@@ -663,30 +665,101 @@ def test_the_notice_says_what_the_listing_holds_and_reads_the_release_of_the_run
     assert "read directly" not in out
 
 
-def _token_schritte() -> list:
-    """(job, step) of every step whose environment holds a token."""
-    return [(n, s) for n, j in _jobs().items() for s in j.get("steps") or []
-            if any("token" in str(w).lower() or "secrets." in str(w) for w in (s.get("env") or {}).values())]
+_TOKEN = re.compile(r"github\.token|secrets\.|GITHUB_TOKEN|GH_TOKEN")
+_PYTHON = re.compile(r"(?:^|[\s;&|(])(python(?:3(?:\.\d+)?)?(?:\s+-[A-Za-z]+)*\s+\S+)")
 
 
-def test_no_step_with_a_token_runs_code_from_the_package_index():
-    """THE CLASS OF P1 7 (Codex, reading r1 of the release page slice): a step that holds a token that can write runs no
-    code it did not take from the tagged commit. Every such step installs nothing, and every Python it runs is a script of
-    the tag in isolated mode that imports only the standard library, so no package from the index is loaded there."""
+def _hat_token(*bereiche) -> bool:
+    return any(_TOKEN.search(str(k) + "=" + str(v)) for b in bereiche for k, v in (b or {}).items())
+
+
+def _token_befunde(wf: dict, repo: Path) -> list:
+    """What breaks the rule in a parsed workflow: a step that is handed a token, through its own `env`, the `env` of its job
+    or of the workflow, or its `with:`, installs a package or runs Python other than a script of the tag in isolated mode
+    that imports only the standard library."""
     import ast  # noqa: PLC0415
-    schritte = _token_schritte()
-    assert schritte, "no step holds a token: the test reads the wrong file"
-    for job, s in schritte:
-        befehle = [z.strip() for z in (s.get("run") or "").splitlines() if z.strip() and not z.strip().startswith("#")]
-        assert "uses" not in s or s["uses"].startswith("softprops/action-gh-release@"), (job, s.get("name"))
-        assert not any("pip install" in z or "pip3 install" in z for z in befehle), (job, s.get("name"))
-        for z in befehle:
-            for aufruf in re.findall(r"(?:^|[\s;&|(])(python3?(?:\s+-[A-Za-z]+)*\s+\S+)", z):
-                m = re.fullmatch(r"python3? -I (scripts/[A-Za-z0-9_]+\.py)", aufruf)
-                assert m, (job, s.get("name"), aufruf)
-                baum = ast.parse((REPO / m.group(1)).read_text(encoding="utf-8"))
-                module = {a.name.split(".")[0] for n in ast.walk(baum) if isinstance(n, ast.Import) for a in n.names}
-                module |= {(n.module or "").split(".")[0] for n in ast.walk(baum)
-                           if isinstance(n, ast.ImportFrom) and n.level == 0}
-                fremd = sorted(x for x in module if x != "__future__" and x not in sys.stdlib_module_names)
-                assert not fremd, (job, s.get("name"), m.group(1), fremd)
+    befunde = []
+    for name, job in (wf.get("jobs") or {}).items():
+        for s in job.get("steps") or []:
+            if not _hat_token(wf.get("env"), job.get("env"), s.get("env"), s.get("with")):
+                continue
+            wer = (name, s.get("name"))
+            befehle = [z.strip() for z in (s.get("run") or "").splitlines() if z.strip() and not z.strip().startswith("#")]
+            if any("pip install" in z or "pip3 install" in z or " -m pip " in z for z in befehle):
+                befunde.append((wer, "installs a package"))
+            for z in befehle:
+                for aufruf in _PYTHON.findall(z):
+                    m = re.fullmatch(r"python3? -I (scripts/[A-Za-z0-9_]+\.py)", aufruf)
+                    if not m:
+                        befunde.append((wer, f"runs {aufruf!r}"))
+                        continue
+                    try:
+                        baum = ast.parse((repo / m.group(1)).read_text(encoding="utf-8"))
+                    except (OSError, SyntaxError):
+                        befunde.append((wer, f"runs {m.group(1)}, which cannot be read"))
+                        continue
+                    module = {a.name.split(".")[0] for n in ast.walk(baum) if isinstance(n, ast.Import) for a in n.names}
+                    module |= {(n.module or "").split(".")[0] for n in ast.walk(baum)
+                               if isinstance(n, ast.ImportFrom) and n.level == 0}
+                    fremd = sorted(x for x in module if x != "__future__" and x not in sys.stdlib_module_names)
+                    if fremd:
+                        befunde.append((wer, f"runs {m.group(1)}, which imports {fremd}"))
+    return befunde
+
+
+def test_no_step_handed_a_token_installs_a_package_or_runs_code_of_the_index():
+    """THE CLASS OF P1 7 AS FAR AS A STEP IS HANDED A TOKEN (Codex, readings r1 and r2 of the release page slice). A token
+    handed to a step through its `env`, the `env` of its job or of the workflow, or its `with:` reaches no package from the
+    index: such a step installs nothing, and every Python it runs is a script of the tag in isolated mode that imports only
+    the standard library.
+
+    WHAT THIS DOES NOT COVER, NAMED (reading r2, P1 1 and P1 2): a job with `id-token: write` lets every step request an
+    OIDC token, an action reaches `github.token` without being handed it, and the steps of a job share one runner. In
+    build-and-attest, pip installs cryptography, build, rfc8785 and the CommonMark parser next to such a permission. That
+    class is open and needs its own decision."""
+    import yaml  # noqa: PLC0415
+    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    gezaehlt = sum(1 for j in wf["jobs"].values() for s in j.get("steps") or []
+                   if _hat_token(wf.get("env"), j.get("env"), s.get("env"), s.get("with")))
+    assert gezaehlt >= 5, "fewer steps are handed a token than release.yml has: the test reads the wrong file"
+    assert _token_befunde(wf, REPO) == []
+
+
+@pytest.mark.parametrize("wf, grund", [
+    ({"jobs": {"j": {"env": {"GH_TOKEN": "${{ github.token }}"}, "steps": [{"name": "s", "run": "pip install x"}]}}},
+     "installs a package"),
+    ({"env": {"T": "${{ secrets.X }}"}, "jobs": {"j": {"steps": [{"name": "s", "run": "python3.12 -I scripts/a.py"}]}}},
+     "runs 'python3.12 -I scripts/a.py'"),
+    ({"jobs": {"j": {"steps": [{"name": "s", "with": {"token": "${{ github.token }}"}, "run": "python -m pip list"}]}}},
+     "installs a package"),
+    ({"jobs": {"j": {"steps": [{"name": "s", "env": {"GH_TOKEN": "x"}, "run": "python3 -I scripts/does_not_exist.py"}]}}},
+     "cannot be read"),
+    ({"jobs": {"j": {"steps": [{"name": "s", "env": {"GH_TOKEN": "x"}, "run": "python3 scripts/release_orphan_notice.py"}]}}},
+     "runs 'python3 scripts/release_orphan_notice.py'"),
+    ({"jobs": {"j": {"steps": [{"name": "s", "env": {"GH_TOKEN": "x"}, "run": "python3 -I scripts/release_text_hygiene.py"}]}}},
+     "imports"),
+], ids=["job env", "workflow env and a versioned python", "with", "a script that cannot be read",
+        "python without -I", "a script that imports a package"])
+def test_the_class_check_finds_each_way_a_token_and_index_code_meet(wf, grund):
+    """Gate meta: each counterexample of reading r2, P1 2 is found (job env, workflow env, `with:`, `python3.12`), and so are
+    a call without -I and a script of the tag that imports a package."""
+    befunde = _token_befunde(wf, REPO)
+    assert any(grund in b for _, b in befunde), befunde
+
+
+def test_a_draft_and_a_public_release_of_one_tag_are_each_said_as_they_are(tmp_path):
+    """Codex, reading r2 of the release page slice, P1 3: a draft beside a public release of the same tag. Each is reported
+    by its id; the line of the draft says nothing about a DOI or the absence of a public release."""
+    zwei = [_release("x", rel_id=1, draft=True), _release("y", rel_id=2, draft=False)]
+    rc, out = _notice(tmp_path, json.dumps(zwei))
+    assert rc == 0 and "(id 1)" in out and "IS public" in out and "(id 2)" in out, out
+    assert "no DOI" not in out and "no public release" not in out
+
+
+def test_an_unreadable_listing_leaves_the_read_by_id_standing(tmp_path):
+    """Codex, reading r2 of the release page slice, P1 4: the two reads are judged apart."""
+    eins = tmp_path / "eins.json"
+    eins.write_text(json.dumps(_release("x", draft=True)), encoding="utf-8")
+    rc, out = _notice(tmp_path, "", "--release-id", str(REL_ID), "--release-by-id-json", str(eins))
+    assert rc == 0 and "could not be read, so which releases" in out and "NOT MEASURED" in out, out
+    assert f"The release id {REL_ID} carries the tag '{TAG}' and is a draft, read directly by its id" in out, out
