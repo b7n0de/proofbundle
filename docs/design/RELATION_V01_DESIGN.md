@@ -1,9 +1,7 @@
 # relation/v0.1 — Lineage/Relationship profile (EXPERIMENTAL) — design note
 
-Status: DESIGN (pre-implementation), branch `feat/relation-v0.1-lineage-profile`.
-Owner GO: GO_OWNER_PB_LINEAGE_RELATIONSHIP_V2_20260715. Target release: 3.3.0 (feature minor).
-Sources: v2 prompt (2026-07-15, 23:38 revision) + crossformat sync note PB-LINEAGE-XFMT-SYNC +
-recon note pb_lineage_v01_recon_20260716 (nobuo-00 full-text vocabulary check) + repo recon maps.
+Status: design note, written before relation/v0.1 was implemented. Target release: 3.3.0 (feature minor).
+It records the design. Where it and docs/predicates/relation.md or SPEC.md differ, those two are normative.
 
 ## 0. The one pattern
 
@@ -12,7 +10,7 @@ edge pointing at an earlier receipt's content root. The old receipt stays valid 
 bytes forever; the verifier reports the relationship as its own state (`lineage`), instead
 of leaving replacement invisible (silent landing) or treating it as tampering.
 
-## 1. Placement (READ-PASS decision)
+## 1. Placement
 
 Relationship edges MUST be covered by the receipt's own signature (unlike `anchors[]`,
 which is detached evidence ABOUT a receipt). Therefore:
@@ -24,7 +22,7 @@ which is detached evidence ABOUT a receipt). Therefore:
   `relationships: [edge, …]` — inside `payload_b64`, covered by the bundle Ed25519 signature.
 - The outer Merkle bundle (`proofbundle/v0.1`) itself is NOT touched — no new top-level
   bundle field, no wire break for old verifiers (the anchors one-way-compat lesson).
-- **relation-statement/v0.1 (§5 of the prompt, optional second profile)**: a standalone
+- **relation-statement/v0.1 (optional second profile)**: a standalone
   signed statement OVER a target receipt (retroactive retraction/supersession without
   touching the original). Deferred to a follow-up increment if time-boxed out — the
   in-receipt edges are the core deliverable.
@@ -144,7 +142,7 @@ would be rejected fail-closed by `load_policy`.)
   (crypto untouched → exit 3 policy-gate class when policy-driven, exit 1/2 per
   the decision/outcome verify subcommands' own inline exit blocks for structural fails).
 
-## 7. Conformance vectors (corpus extension, crossFormatId per sync note §1)
+## 7. Conformance vectors (corpus extension, each with a crossFormatId)
 
 | vector | crossFormatId | expected |
 |---|---|---|
@@ -183,6 +181,3 @@ disambiguation, EXPERIMENTAL, verification order); schema + one example per rela
 GLOSSARY (receipt language: the new receipt points typed at the old one — like a
 storno receipt, a credit note, or a corrected invoice depending on the relation);
 CHANGELOG target **3.3.0**, EXPERIMENTAL, no format-freeze break.
-
-External effects (Loek reply, shared vector publication, GitHub issue, in-toto #565,
-grantmaking update, homepage graphics) each remain SEPARATE Owner GOs.

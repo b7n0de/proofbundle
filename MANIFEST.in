@@ -293,3 +293,17 @@ global-exclude *.orig
 # Modul in der sdist als repo-context und uebersprang alle 20 Faelle (Linse 3 auf PR 185,
 # FUND-1) — dieselbe Klasse wie PB-2026-0717-02, PB-2026-0831-01 und PB-2026-0902-01.
 recursive-include receipts/agent_review *.receipt.json *.block.md *.publickey.hex
+# SPEC.md is the normative root (SPEC.md section 7l) of action-outcome.md and relation.md, and conformance cases
+# cite it and its companion texts in specRefs. All of them ship, so a reader of the sdist can follow every
+# normative citation of the corpus except those counted in conformance/unshipped_spec_refs_baseline.json.
+# relation.md links docs/design/RELATION_V01_DESIGN.md, which 45 relation cases cite; without it the link would
+# be dead in the package. Because SPEC.md now ships, it is no longer a checkout marker in tests/conftest.py.
+include docs/predicates/action-outcome.md
+include docs/predicates/relation.md
+include docs/design/RELATION_V01_DESIGN.md
+include SPEC.md
+include docs/predicates/trust-pack.md
+include docs/ANCHORS.md
+include CONFORMANCE.md
+include EVAL_CLAIM.md
+include docs/adr/0002-universal-content-root.md

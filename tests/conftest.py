@@ -70,7 +70,7 @@ except ModuleNotFoundError as exc:
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 # A git checkout always carries these; the sdist prunes/omits them (.github, the Rust tree, the spec
 # source). Their ABSENCE means we are running from a distributed artifact, not the repo.
-_REPO_ONLY_MARKERS = (".github", "tools", "SPEC.md")
+_REPO_ONLY_MARKERS = (".github", "tools")
 
 # The exact repo-context tests (module stem :: test method) whose assertions are about the repo/CI/Rust/
 # docs LAYOUT rather than the installed package. Derived from the from-sdist run: these read files the
