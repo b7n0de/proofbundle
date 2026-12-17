@@ -2,7 +2,7 @@
 
 > **Historical snapshot (3.2.0 era).** This file is an unmaintained earlier draft kept for
 > provenance; its counts (14 conformance cases, 1121 tests) reflect that era. The maintained
-> successor is [`docs/AUDIT_SCOPE.md`](../AUDIT_SCOPE.md); current counts live in
+> successor is [`docs/AUDIT_SCOPE.md`](../../AUDIT_SCOPE.md); current counts live in
 > `conformance/manifest.json` and the CI test output.
 
 proofbundle stays classifier `4 - Beta` until an EXTERNAL, independent security audit completes (O9 +
