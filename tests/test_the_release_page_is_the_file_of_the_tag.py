@@ -440,7 +440,7 @@ def _abdruck(knoten: object) -> str:
 #: code of a script a step runs from the repository, the code of a pinned action, and what earlier steps leave on the
 #: runner (see `_BENANNTE_SCHRITTE`).
 _GEPRUEFTE_JOBS = {
-    "build-and-attest": "8d5596204826d8bcbb3eaed3dca521aa25fcdc289a9e44b3962364b2f0e4efec",
+    "build-and-attest": "321622f7ab630c201b3903fa34036339ff486802088557e34cbb11d1f2802ae1",
     "check-draft-page": "443a5e06afdce7165f36c14f9afb630f6d71e664192e01e82faeb57e1da8b549",
     "orphan-draft-notice": "6f1b0f192d27e3f0f938639cf83f1f2c168408de3ed3b65df795f59534f38b28",
     "publish-pypi": "9c9ae0d42affa5ba06c9d3f90b9dae7755e281124555d936754943eda1fd4be7",
