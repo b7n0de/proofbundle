@@ -488,6 +488,18 @@ def _zeichen_befunde(quelle: str) -> list:
     return befunde
 
 
+def _quelle(pfad: Path) -> str:
+    """THE ONE READING OF A WORKFLOW FILE FOR THE RECORD: its bytes decoded as UTF-8, with no newline translation (Codex,
+    reading r11 of the slice, P1: `Path.read_text()` turned a carriage return and CRLF into a line feed before the
+    character rule saw them, and the probe put the character in only after that reading)."""
+    return pfad.read_bytes().decode("utf-8")
+
+
+def _flaechen_befunde_datei(pfad: Path) -> list:
+    """`_flaechen_befunde` over the file at PFAD, read by `_quelle`, the path every record test takes."""
+    return _flaechen_befunde(_quelle(pfad))
+
+
 def _flaechen_befunde(quelle: str) -> list:
     """Every way the workflow SOURCE leaves the recorded surface (`_GEPRUEFTE_JOBS`, `_GEPRUEFTER_RAHMEN`): a character
     two YAML readers read apart (`_zeichen_befunde`), then the YAML nodes, never the values one resolution makes of
@@ -527,7 +539,7 @@ def _flaechen_befunde(quelle: str) -> list:
 
 
 def test_every_job_that_can_write_or_request_an_oidc_token_is_the_one_recorded():
-    assert _flaechen_befunde(WORKFLOW.read_text(encoding="utf-8")) == []
+    assert _flaechen_befunde_datei(WORKFLOW) == []
 
 
 _PIP_SCHRITT = ("      - name: s\n        run: python -m pip.__main__ install markdown-it-py\n")
@@ -569,7 +581,7 @@ def test_a_change_to_the_recorded_surface_is_found(alt, neu, grund):
     """Gate meta of Codex, readings r7 to r9 of the slice: each change to a job that can write or request an OIDC token,
     or to the workflow around them, is a finding, in the source as GitHub reads it, a second job of a recorded name that
     can only read and a changed style of a job key included."""
-    quelle = WORKFLOW.read_text(encoding="utf-8")
+    quelle = _quelle(WORKFLOW)
     assert quelle.count(alt) == 1, alt
     befunde = _flaechen_befunde(quelle.replace(alt, neu, 1))
     assert any(grund in str(b) for b in befunde), befunde
@@ -578,30 +590,56 @@ def test_a_change_to_the_recorded_surface_is_found(alt, neu, grund):
 _NEL_ORT = 'echo "downloaded wheel: $got_wheel"\n          test "$got_wheel"'
 
 
-@pytest.mark.parametrize("zeichen", ["\u0085", "\u2028", "\u2029", "\r"], ids=["NEL", "LS", "PS", "CR"])
-def test_a_line_break_two_yaml_readers_read_apart_is_found(zeichen):
+def _als_datei(tmp_path: Path, quelle: str) -> Path:
+    datei = tmp_path / "release.yml"
+    datei.write_bytes(quelle.encode("utf-8"))
+    return datei
+
+
+@pytest.mark.parametrize("zeichen", ["\u0085", "\u2028", "\u2029"], ids=["NEL", "LS", "PS"])
+def test_a_line_break_two_yaml_readers_read_apart_is_found(tmp_path, zeichen):
     """Codex, reading r10 of the slice, P1: U+0085 in place of the line feed between the `echo` and the `test` of the wheel
-    digest left the record unchanged. Each line break YAML 1.1 and 1.2 read apart is a finding, in a job and in the frame."""
-    quelle = WORKFLOW.read_text(encoding="utf-8")
+    digest left the record unchanged. Each line break YAML 1.1 and 1.2 read apart is a finding, in a job and in the frame,
+    in a file read by the path of the real test (`_flaechen_befunde_datei`)."""
+    quelle = _quelle(WORKFLOW)
     assert quelle.count(_NEL_ORT) == 1
     im_job = quelle.replace(_NEL_ORT, _NEL_ORT.replace("\n", zeichen, 1), 1)
-    assert any("a character YAML readers read apart" in str(b) for b in _flaechen_befunde(im_job))
+    assert any("a character YAML readers read apart" in str(b) for b in _flaechen_befunde_datei(_als_datei(tmp_path, im_job)))
     im_rahmen = quelle.replace("\njobs:\n", f"\n# x{zeichen}y\njobs:\n", 1)
-    assert any("a character YAML readers read apart" in str(b) for b in _flaechen_befunde(im_rahmen))
+    assert any("a character YAML readers read apart" in str(b)
+               for b in _flaechen_befunde_datei(_als_datei(tmp_path, im_rahmen)))
+
+
+@pytest.mark.parametrize("art", ["CR", "CRLF", "CRLF throughout"])
+def test_a_carriage_return_in_the_file_is_found_by_the_character_rule(tmp_path, art):
+    """Codex, reading r11 of the slice, P1: a carriage return is a line break in both YAML versions, but the character
+    rule refuses it, and the file reading of the test turned it into a line feed before the rule saw it. Each form is a
+    finding through the reading path of the real test, and the control shows that `Path.read_text()` would have hidden
+    it."""
+    quelle = _quelle(WORKFLOW)
+    if art == "CR":
+        neu = quelle.replace(_NEL_ORT, _NEL_ORT.replace("\n", "\r", 1), 1)
+    elif art == "CRLF":
+        neu = quelle.replace(_NEL_ORT, _NEL_ORT.replace("\n", "\r\n", 1), 1)
+    else:
+        neu = quelle.replace("\n", "\r\n")
+    datei = _als_datei(tmp_path, neu)
+    assert any("U+000D" in str(b) for b in _flaechen_befunde_datei(datei))
+    assert datei.read_text(encoding="utf-8") != neu, "control: read_text translates the newline the rule must see"
 
 
 @pytest.mark.parametrize("zeichen", ["\ufeff", "\u202e", "\u200b", "\x00", "\x1b"],
                          ids=["byte order mark", "right-to-left override", "zero width space", "NUL", "escape"])
-def test_a_format_or_control_character_in_the_source_is_found(zeichen):
-    quelle = WORKFLOW.read_text(encoding="utf-8")
-    befunde = _flaechen_befunde(quelle.replace("      - name: Install cryptography",
-                                               f"      - name: Install{zeichen} cryptography", 1))
+def test_a_format_or_control_character_in_the_source_is_found(tmp_path, zeichen):
+    quelle = _quelle(WORKFLOW)
+    neu = quelle.replace("      - name: Install cryptography", f"      - name: Install{zeichen} cryptography", 1)
+    befunde = _flaechen_befunde_datei(_als_datei(tmp_path, neu))
     assert any("a character YAML readers read apart" in str(b) for b in befunde), befunde
 
 
 def test_a_comment_is_no_part_of_the_record():
     """The control: a comment does not run, so a changed comment in a recorded job is no finding."""
-    quelle = WORKFLOW.read_text(encoding="utf-8")
+    quelle = _quelle(WORKFLOW)
     anker = "      contents: write        # create the GitHub Release"
     assert quelle.count(anker) == 1
     assert _flaechen_befunde(quelle.replace(anker, "      contents: write        # another comment", 1)) == []
@@ -614,7 +652,7 @@ def test_the_code_of_the_page_check_runs_only_in_a_job_that_can_only_read():
     no step runs that code and the only installs the reader finds are the named three. A `python -m pip.__main__` step is
     found by both (Codex, reading r7 of the slice, P1 1)."""
     import yaml  # noqa: PLC0415
-    quelle = WORKFLOW.read_text(encoding="utf-8")
+    quelle = _quelle(WORKFLOW)
     wf = yaml.safe_load(quelle)
     assert _flaechen_befunde(quelle) == [] and _seitencode_befunde(wf) == []
     zusatz = quelle.replace(_IN_BUILD, _PIP_SCHRITT + _IN_BUILD, 1)
