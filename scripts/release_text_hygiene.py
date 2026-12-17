@@ -144,6 +144,14 @@ def _fett_ende(zeile: str, ab: int) -> int:
         if zeile[i] == "\\":
             i += 2
             continue
+        if zeile[i] == "`":
+            # A CODE SPAN COMES FIRST (Codex, reading r4 of the slice, P1 3; CommonMark, code spans): a run of backticks
+            # opens a span that the next run of the same length closes, and asterisks inside it are code. A run without
+            # such a closing run is literal.
+            lauf = len(zeile[i:]) - len(zeile[i:].lstrip("`"))
+            zu = re.search(r"(?<!`)" + "`" * lauf + r"(?!`)", zeile[i + lauf:])
+            i = i + lauf + (zu.end() if zu else 0)
+            continue
         if zeile[i] == "*" and zeile[i + 1] == "*":
             return i
         i += 1
@@ -163,10 +171,21 @@ def _punkt(zeile: str) -> "tuple[str, str] | None":
 
 
 def _ist_leitsatz(zeile: str) -> bool:
-    """A tagline: the whole line is one `**...**`, its end read with the escape rules (_fett_ende), not empty. The same
-    reading for the head of the page and for the README, so neither refuses an escape the other keeps."""
-    return (zeile.startswith("**") and "\n" not in zeile and len(zeile) > 4
-            and _fett_ende(zeile, 2) == len(zeile) - 2)
+    """A tagline: the whole line renders as ONE run of strong emphasis, read from the inline tokens of the parser (Codex,
+    reading r4 of the slice, P1 3: `** hi **` renders no bold and passed a reading of the delimiters, and ``**Use `**`
+    here**`` renders bold and was refused). The line opens with `**`, the strong emphasis the parser opens first closes at
+    the last token, and nothing stands outside it. The same reading for the head of the page and for the README."""
+    if not zeile.startswith("**") or "\n" in zeile:
+        return False
+    c = [x for x in _inline(zeile) if not (x.type == "text" and x.content == "")]
+    if len(c) < 3 or c[0].type != "strong_open" or c[-1].type != "strong_close":
+        return False
+    tiefe = 0
+    for i, x in enumerate(c):
+        tiefe += {"strong_open": 1, "strong_close": -1}.get(x.type, 0)
+        if tiefe == 0 and i != len(c) - 1:
+            return False   # the first run closed before the end: something stands outside it
+    return True
 _URL = re.compile(r"(?:https?://|www\.)[^\s)<>\]\"']+", re.I)
 #: A bare URL as GitHub's autolink extension starts it (Codex riegel_r6 finding 3): at the start, after white space or after
 #: * _ ~ (, then a scheme or `www.` (the extended www autolink of GFM, Codex reading r1 of the release page slice, P2 8) and

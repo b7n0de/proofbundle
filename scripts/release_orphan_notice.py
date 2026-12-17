@@ -74,9 +74,18 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
             zeilen.append(f"::warning title=Release state not readable::{vorn} The listing holds {len(ungebunden)} release(s) "
                           f"with the tag {tag} (id {', '.join(ungebunden)}) whose repository is not readable as {repo}; their "
                           f"state is NOT MEASURED.")
+        # A DRAFT STATE IS A JSON BOOLEAN AND NOTHING ELSE (Codex, reading r4 of the slice, P2 4): `draft: 1` compared equal
+        # to True in the membership test below and fell out of every list. Every other type is a state not read.
         entwuerfe = [str(r.get("id")) for r in eigene if r.get("draft") is True]
         oeffentlich = [str(r.get("id")) for r in eigene if r.get("draft") is False]
-        unklar = [str(r.get("id")) for r in eigene if r.get("draft") not in (True, False)]
+        unklar = [str(r.get("id")) for r in eigene if type(r.get("draft")) is not bool]
+        # AN ENTRY WITHOUT A READABLE TAG IS NO ENTRY WITHOUT THIS TAG (reading r4, P2 4): whether it carries the tag is
+        # not read, so "none carries the tag" is not said while one stands in the listing.
+        ohne_tag = [str(r.get("id")) for r in liste if type(r.get("tag_name")) is not str]
+        if ohne_tag:
+            zeilen.append(f"::warning title=Release state not readable::{vorn} The listing holds {len(ohne_tag)} release(s) "
+                          f"(id {', '.join(ohne_tag)}) without a readable tag; whether one of them carries {tag} is NOT "
+                          f"MEASURED.")
         # EACH KIND SAYS WHAT IT IS, NOTHING ABOUT THE OTHERS (reading r2, P1 3): a draft shows neither that this run made
         # it nor that no release of the tag is public, so the lines never claim "no DOI" or "no public release".
         if entwuerfe:
@@ -91,11 +100,11 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
         if unklar:
             zeilen.append(f"::warning title=Release state not readable::{vorn} The release {tag} (id {', '.join(unklar)}) "
                           f"names no draft state; whether it is public is NOT MEASURED.")
-        if not eigene and not ungebunden:
+        if not eigene and not ungebunden and not ohne_tag:
             zeilen.append(f"::notice title=No release of this tag::{vorn} None of the {len(liste)} releases of {repo} read "
                           f"(the newest, at most 100) carries the tag {tag}. Whether this run made a draft before is NOT "
                           f"MEASURED: a draft deleted or moved to another tag since leaves no trace in this listing.")
-        if release_id and release_id not in entwuerfe + oeffentlich + unklar + ungebunden:
+        if release_id and release_id not in entwuerfe + oeffentlich + unklar + ungebunden + ohne_tag:
             zeilen.append(f"::warning title=The release of this run is not listed::The run named the release id "
                           f"{release_id}, which the listing does not show with the tag {tag}.")
     if release_id and nach_id_gelesen:
@@ -103,7 +112,8 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
             zeilen.append(f"::warning title=Release state not readable::The release id {release_id} of this run could not "
                           f"be read directly; its state is NOT MEASURED.")
         else:
-            zustand = {True: "a draft", False: "public"}.get(nach_id.get("draft"), "of no readable draft state")
+            d = nach_id.get("draft")
+            zustand = "a draft" if d is True else "public" if d is False else "of no readable draft state"
             zeilen.append(f"::notice title=The release of this run, read by its id::The release id {release_id} carries "
                           f"the tag {nach_id.get('tag_name')!r} and is {zustand}, read directly by its id.")
     return zeilen

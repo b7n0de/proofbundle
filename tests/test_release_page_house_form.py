@@ -352,7 +352,9 @@ def test_a_page_that_holds_the_form_in_another_way_passes(name, aendern):
 
 @pytest.mark.parametrize("zeile,ende", [
     ("**a**", 3), ("**a \\* b**", 8), ("**a \\\\**", 6), ("**a\\**", -1), ("**a*b**", 5), ("x**", 1), ("**", 0),
-], ids=["plain", "escaped asterisk", "escaped backslash", "escaped closing asterisk", "single asterisk", "late", "only"])
+    ("**a `**` b**", 10), ("**a ` b**", 7), ("**a ``x`**`y`` b**", 16),
+], ids=["plain", "escaped asterisk", "escaped backslash", "escaped closing asterisk", "single asterisk", "late", "only",
+        "asterisks in a code span", "a backtick without its close", "a span of two backticks"])
 def test_the_end_of_bold_is_read_with_the_escape_rules(zeile, ende):
     """THE CLASS OF READING r3, P1 3: the end of a bold run is the first `**` no backslash escapes."""
     assert M._fett_ende(zeile, 2 if zeile.startswith("**") and len(zeile) > 2 else 0) == ende
@@ -367,6 +369,20 @@ def test_the_end_of_bold_is_read_with_the_escape_rules(zeile, ende):
         "no bold"])
 def test_a_highlight_is_split_at_the_end_of_its_bold_keyword(zeile, teile):
     assert M._punkt(zeile) == teile
+
+
+def test_a_tagline_is_one_run_of_bold_as_the_parser_renders_it():
+    """Codex, reading r4 of the slice, P1 3: `** hi **` renders no bold, and a code span holding `**` stays code. Both on
+    the page and in the README, read alike: the first refused, the second kept."""
+    alt = "**Portable evidence for AI work, verifiable offline. Integrity, not truth**"
+    for zeile, soll in (("** hi **", False), ("**Use `**` here**", True), ("**a** **b**", False), ("**a** b", False),
+                        ("**a \\* b**", True), ("**a**", True)):
+        assert M._ist_leitsatz(zeile) is soll, zeile
+    code = "**Portable evidence for AI work, verifiable `**` offline. Integrity, not truth**"
+    assert _befunde(_neu().replace(alt, code, 1), readme=README.replace(alt, code, 1)) == []
+    leer = "** Portable evidence for AI work, verifiable offline. Integrity, not truth **"
+    befunde = _befunde(_neu().replace(alt, leer, 1), readme=README.replace(alt, leer, 1))
+    assert any("is not the tagline" in b for b in befunde), befunde
 
 
 def test_a_tagline_with_an_escape_is_read_alike_in_the_readme_and_on_the_page():

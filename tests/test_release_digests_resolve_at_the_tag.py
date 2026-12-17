@@ -88,47 +88,68 @@ def test_gate_step_and_build_run_in_one_job_unconditionally_and_in_that_order():
     assert _brauchen_den_torjob(wf, name) == []
 
 
-#: A token named in any notation GitHub reads (Codex, reading r3 of the release page slice, P1 1: `${{ github['token'] }}`
-#: passed a list of fixed strings): the property `token` of the github context by dot or index, the secrets context by dot
-#: or index, and the names of the tokens and OIDC variables of a runner.
-_TOKEN = re.compile(r"(?i)github\s*(?:\.\s*token\b|\[\s*['\"]token['\"]\s*\])|secrets\s*[.\[]|GITHUB_TOKEN|GH_TOKEN|id-token"
-                    r"|ACTIONS_(?:ID_TOKEN|RUNTIME_TOKEN)")
-#: The actions the job before the gate may use, each pinned to a full commit: the checkout and the setup of Python. An
-#: action reaches `github.token` without being handed it (GitHub documents that), so any other action is refused.
-_ERLAUBTE_ACTIONS = re.compile(r"actions/(?:checkout|setup-python)@[0-9a-f]{40}")
-
-
 def _liste(needs) -> list:
     return [needs] if isinstance(needs, str) else list(needs or [])
+
+
+#: THE CLOSED SURFACE OF THE JOB BEFORE THE GATE (Codex, reading r4 of the release page slice, P1 1: `${{ toJSON(github) }}`
+#: passed a list of token notations, and any list of forbidden forms misses the next one). What the job may hold is named,
+#: everything else is refused: these keys of the job and of a step, these inputs of the two actions, and no expression but
+#: the output of one of its own steps under `outputs`.
+_JOB_SCHLUESSEL = {"runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
+_SCHRITT_SCHLUESSEL = {"name", "id", "run", "uses", "with"}
+_ACTION_EINGABEN = {"actions/checkout": {"fetch-depth", "persist-credentials"}, "actions/setup-python": {"python-version"}}
+_AUSGABE = re.compile(r"\$\{\{\s*steps\.[A-Za-z0-9_-]+\.outputs\.[A-Za-z0-9_-]+\s*\}\}")
+
+
+def _ausdruecke(wert) -> list:
+    """Every `${{ ... }}` in a value of the parsed workflow, at any depth."""
+    import json  # noqa: PLC0415
+    return re.findall(r"\$\{\{.*?\}\}", json.dumps(wert), re.S)
 
 
 def _ausnahme_vor_dem_tor(wf: dict, tor: str, andere: str) -> bool:
     """THE ONE EXCEPTION TO "EVERY OTHER JOB NEEDS THE JOB OF THE GATE" (Way A of the release page, owner choice of
     17 December 2026). The check of the release page installs a parser from the index; it runs in a job of its own
     before the gate job, so that no package code runs next to `id-token: write`. Such a job is admitted only when all of
-    this holds: the gate job needs it; it needs no job itself and runs under no condition and in no environment; its
-    permissions are exactly `contents: read`; no token is named in it or in the `env` of the workflow, in any notation
-    (`_TOKEN`); every action it uses is the checkout or the setup of Python pinned to a full commit; and its checkout is
-    given no `token` or `ssh-key` and leaves no credential in .git/config. Anything else must need the gate job.
+    this holds, read as a closed surface: the gate job needs it; it has no key but `_JOB_SCHLUESSEL` (so no `needs`, `if`,
+    `environment`, `env`, `container`, `services`, `defaults` or `strategy`), its permissions are exactly
+    `contents: read`, and the workflow has no `env`; each step has no key but `_SCHRITT_SCHLUESSEL` (so no `env`); every
+    action is the checkout or the setup of Python pinned to a full commit, with no input but `_ACTION_EINGABEN`, and the
+    checkout keeps no credential in .git/config; and the only expressions are outputs of its own steps under `outputs`.
+    Anything else must need the gate job.
 
-    THE BOUNDARY THIS HOLDS, NAMED (Codex, reading r3, P1 1): it is the permissions, not the absence of every token. The
-    checkout action receives the job's GITHUB_TOKEN as its default input, which here can only read, and its post step runs
-    on the same runner after the other steps."""
+    THE BOUNDARY THIS HOLDS, NAMED (Codex, readings r3 and r4): no expression reaches a context such as `github` or
+    `secrets`, so nothing beyond the job token is passed in. The job token itself can only read: the checkout action
+    receives it as its default input, and its post step runs on the same runner after the other steps."""
     jobs = wf.get("jobs") or {}
     j = jobs.get(andere) or {}
-    if andere not in _liste((jobs.get(tor) or {}).get("needs")):
+    if andere not in _liste((jobs.get(tor) or {}).get("needs")) or "env" in wf:
         return False
-    if j.get("needs") or "if" in j or "environment" in j or j.get("permissions") != {"contents": "read"}:
+    if set(j) - _JOB_SCHLUESSEL or j.get("permissions") != {"contents": "read"}:
         return False
-    import json  # noqa: PLC0415
-    if _TOKEN.search(json.dumps(wf.get("env") or {})) or _TOKEN.search(json.dumps(j)):
+    ausgaben = j.get("outputs") or {}
+    if not isinstance(ausgaben, dict) or not all(isinstance(w, str) and _AUSGABE.fullmatch(w.strip()) for w in ausgaben.values()):
         return False
     schritte = j.get("steps") or []
-    if any("uses" in s and not _ERLAUBTE_ACTIONS.fullmatch(str(s.get("uses"))) for s in schritte):
+    if _ausdruecke({k: w for k, w in j.items() if k != "outputs"}):
         return False
-    auschecken = [s for s in schritte if str(s.get("uses") or "").startswith("actions/checkout@")]
-    return bool(auschecken) and all((s.get("with") or {}).get("persist-credentials") is False
-                                    and not {"token", "ssh-key"} & set(s.get("with") or {}) for s in auschecken)
+    auschecken = 0
+    for s in schritte:
+        if not isinstance(s, dict) or set(s) - _SCHRITT_SCHLUESSEL:
+            return False
+        if "uses" in s:
+            m = re.fullmatch(r"(actions/(?:checkout|setup-python))@[0-9a-f]{40}", str(s.get("uses")))
+            eingaben = s.get("with") or {}
+            if not m or not isinstance(eingaben, dict) or set(eingaben) - _ACTION_EINGABEN[m.group(1)]:
+                return False
+            if m.group(1) == "actions/checkout":
+                if eingaben.get("persist-credentials") is not False:
+                    return False
+                auschecken += 1
+        elif "with" in s:
+            return False
+    return auschecken >= 1
 
 
 def _brauchen_den_torjob(wf: dict, name: str) -> list[str]:
@@ -178,6 +199,14 @@ def _vor_dem_tor(**aenderung) -> dict:
 
 def test_the_job_before_the_gate_is_admitted_as_way_a_shapes_it():
     assert _brauchen_den_torjob(_vor_dem_tor(), "t") == []
+    mit_ausgabe = _vor_dem_tor(outputs={"o": "${{ steps.s.outputs.x }}"})
+    assert _brauchen_den_torjob(mit_ausgabe, "t") == []
+
+
+def test_a_workflow_env_takes_the_exception_away():
+    wf = _vor_dem_tor()
+    wf["env"] = {"A": "b"}
+    assert _brauchen_den_torjob(wf, "t") == ["job p does not need t, so it could run without the step"]
 
 
 @pytest.mark.parametrize("aenderung, grund", [
@@ -197,6 +226,17 @@ def test_the_job_before_the_gate_is_admitted_as_way_a_shapes_it():
     ({"steps": [{"uses": "actions/checkout@v4", "with": {"persist-credentials": False}}]}, "a checkout by tag"),
     ({"steps": [{"uses": _CO, "with": {"persist-credentials": False, "token": "x"}}]}, "a checkout given a token"),
     ({"steps": [{"uses": _CO, "with": {"persist-credentials": False, "ssh-key": "x"}}]}, "a checkout given a key"),
+    ({"steps": [{"uses": _CO, "with": {"persist-credentials": False}}, {"run": "x", "env": {"C": "${{ toJSON(github) }}"}}]},
+     "the whole github context"),
+    ({"steps": [{"uses": _CO, "with": {"persist-credentials": False}}, {"run": "echo '${{ toJSON(secrets) }}'"}]},
+     "the secrets context in the shell"),
+    ({"steps": [{"uses": _CO, "with": {"persist-credentials": False}}, {"run": "echo ${{ github.event.pull_request.title }}"}]},
+     "any expression in the shell"),
+    ({"outputs": {"o": "${{ github.token }}"}}, "an output that is no output of a step"),
+    ({"container": "x"}, "a container"),
+    ({"defaults": {"run": {"shell": "x"}}}, "defaults of its own"),
+    ({"steps": [{"uses": _CO, "with": {"persist-credentials": False, "repository": "someone/x"}}]}, "another input"),
+    ({"steps": [{"uses": _CO, "with": {"persist-credentials": False}}, {"run": "x", "with": {"a": "b"}}]}, "with on a run"),
     ({"if": "always()"}, "it runs under a condition"),
     ({"needs": "n"}, "it needs another job"),
     ({"environment": "pypi"}, "it runs in an environment"),
@@ -204,6 +244,8 @@ def test_the_job_before_the_gate_is_admitted_as_way_a_shapes_it():
     ({"steps": [{"run": "true"}]}, "it has no checkout to bind"),
 ], ids=["not needed by the gate", "write", "id-token", "inherited permissions", "job env token", "step secret",
         "token by index", "secret by index", "another action", "checkout by tag", "checkout token", "checkout key",
+        "github context", "secrets in the shell", "expression in the shell", "foreign output", "container", "defaults",
+        "another input", "with on a run",
         "condition", "needs a job", "environment", "credential kept", "no checkout"])
 def test_a_job_that_is_not_the_named_exception_must_need_the_gate(aenderung, grund):
     """Gate meta: each way out of the exception falls back on the contract, so the job must need the gate job."""
