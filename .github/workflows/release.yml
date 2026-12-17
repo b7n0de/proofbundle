@@ -69,7 +69,153 @@ defaults:
     shell: bash
 
 jobs:
+  check-release-page:
+    # THE PAGE IS CHECKED IN A JOB WITHOUT OIDC (Way A, owner choice of 17 December 2026 on finding 1 of Codex, reading r2 of
+    # the release page slice). The check installs the CommonMark parser by hash and runs code from the index. In
+    # build-and-attest every step can request an OIDC token and the steps share one runner, so the check runs here, with
+    # `contents: read` alone, no OIDC, no token handed to a step and no credential left in .git/config. It renders the
+    # technical text, takes the page from the commit of the tag, checks the tag text and the page and records the digest of
+    # the page as `notes-sha256`. build-and-attest needs this job and holds the page it reads again to that digest; it runs
+    # no package code for the page. The contract that every other job needs the job of the gate names this job as its one
+    # exception (tests/test_release_digests_resolve_at_the_tag.py): a job the gate job needs, which writes nothing and
+    # holds no token. What it does not cover, named: the three installs of build-and-attest itself (cryptography, build,
+    # rfc8785) stay next to `id-token: write` until their own supply-chain slice before the tag of 7.1.0.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      notes-sha256: ${{ steps.notes.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The whole history and the tags: the renderer binds the source's `release_commit` to the tree it runs in, and the
+          # check of the tag text reads the annotated tag (see build-and-attest).
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Bytecode of this job comes from a fresh directory, never from beside the sources
+        # As in build-and-attest: every Python process of this job reads and writes bytecode only under a directory made
+        # here for this run, so a `__pycache__` beside a source of the checkout never runs in place of that source.
+        run: |
+          d="$(mktemp -d)"
+          test -n "$d" && test -d "$d"
+          echo "PYTHONPYCACHEPREFIX=$d" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Formpruefer ueber Tag-Text und Release-Notiz (Release-Standard 6.0.0, Bedingung 8)
+        id: notes
+        # WARUM DIESER SCHRITT HIER STEHT. Der Release-Standard nennt einen "Formpruefer und
+        # Benennungs-Gate ueber Release-Notiz und Tag-Text". GEMESSEN am 2026-09-07: es gab keinen.
+        # `claims_hygiene_check.py` scannt 49 Dokumente und laeuft in ci.yml — aber der Tag-Text ist
+        # keine Datei im Baum, und die Release-Notiz entsteht weiter unten per
+        # `generate_release_notes: true`, also erst bei GitHub aus PR-Titeln. Beide Texte gingen
+        # ungeprueft nach draussen, waehrend jede README-Zeile durch 37 verbotene Wendungen (gemessen: len(claims_hygiene_check._FORBIDDEN_RE)) muss.
+        # (That paragraph is the state of 7 September 2026. Since 23 September the draft gets one checked file per
+        # `body_path`; since 13 December 2026 that file is the house-form page of the tag, see below.)
+        #
+        # DIESELBE REGELMENGE, kein zweiter Pruefer: `release_text_hygiene.py` ruft
+        # `claims_hygiene_check.scan_text`. Zwei Listen wuerden auseinanderdriften.
+        #
+        # VOR DEM BAU UND VOR JEDER AUSSENWIRKUNG. Ein Formfehler im Text soll den Zug hier anhalten,
+        # nicht nachdem ein Entwurf steht.
+        #
+        # WAS ER PRUEFT — und die frueherer Einschraenkung ist WEG. Bis zum 23.09.2026 stand hier:
+        # "die Notiz wird hier VORAB erzeugt (generate-notes) und geprueft. Der Entwurf weiter unten
+        # laesst GitHub sie ein zweites Mal erzeugen — bei identischem Bereich ist das derselbe Text,
+        # aber es ist NICHT bytegleich garantiert." That remainder is closed: the draft gets the one
+        # checked file per `body_path` with `generate_release_notes: false`, so the checked text is the
+        # published one. Since 13 December 2026 that file is the house-form page read from the tagged
+        # commit, and the renderer makes the technical text the page collapses (see below).
+        # NO TOKEN IN THIS STEP (Codex, reading r1 of the release page slice, 16 December 2026, P1 7): none of its programs
+        # calls GitHub, and it installs and imports a package from the index. Since 17 December 2026 it is the step of
+        # check-release-page, a job with `contents: read` and no OIDC (Way A, see that job).
+        run: |
+          # DER TAG MUSS ANNOTIERT SEIN, und das wird geprueft statt vorausgesetzt. GEMESSEN
+          # 2026-09-07 von einer Gegenlesung: `git tag -l --format='%(contents)'` liefert bei einem
+          # LEICHTGEWICHTIGEN Tag nicht etwa nichts, sondern die COMMIT-Nachricht des Zielobjekts —
+          # git faellt auf das gepeelte Objekt zurueck. Der Ausloeser `tags: ["v*"]` fasst jeden
+          # Tag-Typ, und die Commit-Texte dieses Repos ZITIEREN staendig genau die verbotenen
+          # Wendungen als Beispiele. Ohne diese Pruefung waere die Folge ein irrefuehrendes Rot oder
+          # ein bedeutungsloses Gruen — beides schlimmer als ein klarer Abbruch.
+          # Gemessen 2026-09-07 ueber ALLE v-Tags dieses Repos, nicht nur die letzten fuenf:
+          # 48 Stueck, davon 30 annotiert und 18 LEICHTGEWICHTIG (v0.1.0 bis v1.1.0, v2.0.0b2,
+          # v3.1.0, v3.2.2, v3.2.3). Die letzten fuenf Release-Tags sind annotiert — aber der
+          # Ausloeser `tags: ["v*"]` fasst die anderen 18 genauso, und genau deshalb steht diese
+          # Pruefung hier. Die vorige Fassung dieser Zeile nannte nur die fuenf und klang wie eine
+          # Aussage ueber die ganze Menge.
+          typ="$(git cat-file -t "$GITHUB_REF_NAME")"
+          if [ "$typ" != "tag" ]; then
+            echo "release-text-hygiene: $GITHUB_REF_NAME ist ein $typ, kein annotierter Tag." >&2
+            echo "  Ein Release-Tag traegt einen eigenen Text; ohne ihn wuerde hier die" >&2
+            echo "  Commit-Nachricht geprueft und das Ergebnis saehe wie eine Aussage ueber den" >&2
+            echo "  Tag-Text aus. Mit 'git tag -a' neu setzen." >&2
+            exit 1
+          fi
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > /tmp/tag_text.txt
+          python scripts/release_text_hygiene.py --text-file /tmp/tag_text.txt \
+            --label "tag $GITHUB_REF_NAME"
+          # DER GEPRUEFTE TEXT IST JETZT DERSELBE, DER VEROEFFENTLICHT WIRD. Bis heute erzeugte
+          # dieser Schritt die Notiz VORAB per `generate-notes` und pruefte sie, waehrend der
+          # Entwurf weiter unten GitHub die Notiz ein ZWEITES Mal bauen liess. Der Kommentar oben
+          # sagte das ehrlich: "bei identischem Bereich ist das derselbe Text, aber es ist NICHT
+          # bytegleich garantiert". Eine Pruefung, die einen anderen Text prueft als den
+          # veroeffentlichten, ist eine Pruefung ueber eine Flaeche, die niemand liest.
+          #
+          # From 23 September 2026 `render_release.py` rendered the body from the versioned source, and
+          # this step checked that file. Since 13 December 2026 it renders the technical text, and the
+          # file this step checks and the draft gets per `body_path` with `generate_release_notes:
+          # false` is the house-form page of the tag (below). There is still only one text.
+          #
+          # DER VORHERIGE TAG WIRD NICHT ERRATEN. Er steht in der Quelle, weil die API sonst selbst
+          # entscheidet, welcher Zeitraum gemeint ist — und diese Entscheidung gehoert in ein
+          # versioniertes Artefakt, nicht in eine Abfrage.
+          #
+          # `release_commit` DER QUELLE IST SEIT DEM 23.09.2026 TRAGEND, und wer eine Quelle fuer eine
+          # neue Version schreibt, muss das wissen. Der Aufruf unten misst HEAD dieses Checkouts und
+          # verweigert, wenn die Quelle einen ANDEREN Baum beschreibt. Grund, gemessen von Codex auf
+          # PR 256: die Quelle nannte den Baum immer, und nichts verglich ihn; ein Zweig 12 Commits
+          # hinter dem Tag rendert 48 Eintraege und laesst drei Merges unerwaehnt, waehrend die
+          # Artefakte aus dem spaeteren Baum kommen. Die Verweigerung ist fail-closed und laesst den
+          # Release-Lauf scheitern, was billiger ist als eine Notiz ueber einen Baum, den niemand
+          # ausgeliefert hat. Fuer einen neuen Release ist `release_commit` der Commit, der getaggt
+          # wird — die Spitze des Release-Zweigs, also bekannt, bevor der Tag faellt.
+          # THE PAGE IS THE REVIEWED FILE OF THE TAG (owner word of 13 December 2026: the page of 7.0.0 was swapped by hand
+          # for the last time; from the next release it comes from this run). The technical text is rendered here from the
+          # source, with every check of render_release.py. The page is the house-form file of this version as the tagged
+          # commit holds it, read from the commit object with `git show`, not from the working tree, so no file a step
+          # wrote before can stand in for it. `--house-form` holds it to the form of the README (head, sections, the limits
+          # 3500 and 400) and its collapsed block to the rendered technical text byte for byte, so the checks of the
+          # renderer still bind the page. A version without that file stops here, before the draft.
+          # Cases: tests/test_release_page_house_form.py and tests/test_the_release_page_is_the_file_of_the_tag.py.
+          V="${GITHUB_REF_NAME#v}"
+          python scripts/render_release.py --version "$V" --aus /tmp/release_notes_technical.md
+          git show "$GITHUB_SHA:release_notes/RELEASE_NOTES_v${V}_house_form.md" > /tmp/release_notes.md
+          # LEER IST KEIN BESTEHEN — das Werkzeug bricht bei leerem Text selbst ab, und `-eo pipefail`
+          # (defaults-Block oben) laesst einen fehlgeschlagenen Aufruf nicht durchrutschen.
+          # The check reads bold, code, headings and links with a CommonMark parser, as GitHub renders them, not with
+          # patterns (Codex riegel_r5). Installed by hash from the one file that pins it for pr-form.yml and the job test of
+          # ci.yml, so the release reads the page with the parser its tests run with (Codex, reading r1 of this slice, P1 7).
+          python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt
+          python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
+            --label "release-notes $GITHUB_REF_NAME" --house-form \
+            --version "${GITHUB_REF_NAME#v}" --readme README.md \
+            --technical-text /tmp/release_notes_technical.md --changelog CHANGELOG.md
+          # DER DIGEST WIRD FESTGEHALTEN — und weiter unten GEGENGEPRUEFT. Die erste Fassung
+          # schrieb ihn nur und nannte das einen Nachweis; eine Gegenlesung hat das zu Recht als
+          # beruhigende Zeile ohne Pruefung bezeichnet. Ein Digest, den niemand vergleicht, belegt
+          # nichts. Der Entwurfsschritt prueft ihn jetzt unmittelbar vor der Uebergabe, und beide
+          # Rueckleseschritte der Seite vergleichen mit ihm (Ausgang notes-sha256).
+          sha256sum /tmp/release_notes.md | tee /tmp/release_notes.md.sha256
+          notes_sha256="$(cut -d' ' -f1 /tmp/release_notes.md.sha256)"
+          test -n "$notes_sha256"
+          echo "sha256=$notes_sha256" >> "$GITHUB_OUTPUT"
+
   build-and-attest:
+    needs: check-release-page
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -168,111 +314,28 @@ jobs:
         # runs its own workflow file, so this changes no earlier release.
         run: python scripts/check_version_and_changelog.py --repo . --tag "$GITHUB_REF_NAME"
 
-      - name: Formpruefer ueber Tag-Text und Release-Notiz (Release-Standard 6.0.0, Bedingung 8)
+      - name: The page of the tag is the page check-release-page checked, read again without package code
         id: notes
-        # WARUM DIESER SCHRITT HIER STEHT. Der Release-Standard nennt einen "Formpruefer und
-        # Benennungs-Gate ueber Release-Notiz und Tag-Text". GEMESSEN am 2026-09-07: es gab keinen.
-        # `claims_hygiene_check.py` scannt 49 Dokumente und laeuft in ci.yml — aber der Tag-Text ist
-        # keine Datei im Baum, und die Release-Notiz entsteht weiter unten per
-        # `generate_release_notes: true`, also erst bei GitHub aus PR-Titeln. Beide Texte gingen
-        # ungeprueft nach draussen, waehrend jede README-Zeile durch 37 verbotene Wendungen (gemessen: len(claims_hygiene_check._FORBIDDEN_RE)) muss.
-        # (That paragraph is the state of 7 September 2026. Since 23 September the draft gets one checked file per
-        # `body_path`; since 13 December 2026 that file is the house-form page of the tag, see below.)
-        #
-        # DIESELBE REGELMENGE, kein zweiter Pruefer: `release_text_hygiene.py` ruft
-        # `claims_hygiene_check.scan_text`. Zwei Listen wuerden auseinanderdriften.
-        #
-        # VOR DEM BAU UND VOR JEDER AUSSENWIRKUNG. Ein Formfehler im Text soll den Zug hier anhalten,
-        # nicht nachdem ein Entwurf steht.
-        #
-        # WAS ER PRUEFT — und die frueherer Einschraenkung ist WEG. Bis zum 23.09.2026 stand hier:
-        # "die Notiz wird hier VORAB erzeugt (generate-notes) und geprueft. Der Entwurf weiter unten
-        # laesst GitHub sie ein zweites Mal erzeugen — bei identischem Bereich ist das derselbe Text,
-        # aber es ist NICHT bytegleich garantiert." That remainder is closed: the draft gets the one
-        # checked file per `body_path` with `generate_release_notes: false`, so the checked text is the
-        # published one. Since 13 December 2026 that file is the house-form page read from the tagged
-        # commit, and the renderer makes the technical text the page collapses (see below).
-        # NO TOKEN IN THIS STEP (Codex, reading r1 of the release page slice, 16 December 2026, P1 7): none of its programs
-        # calls GitHub, and it installs and imports a package from the index.
+        # WAY A (owner choice of 17 December 2026 on finding 1 of Codex, reading r2 of the release page slice). The check of
+        # the page installs the CommonMark parser from the index and runs it. In this job every step can request an OIDC
+        # token, and the steps share one runner, so package code here could act with that token or leave something behind
+        # for a later step. The check therefore runs in check-release-page, a job with `contents: read` and no OIDC, and this
+        # step reads the page again from the commit object with `git show` and holds it to the digest that job recorded. It
+        # runs no Python and installs nothing. The digest it writes is the one the draft step and both read-backs of the page
+        # compare with.
+        env:
+          CHECKED_SHA256: ${{ needs.check-release-page.outputs.notes-sha256 }}
         run: |
-          # DER TAG MUSS ANNOTIERT SEIN, und das wird geprueft statt vorausgesetzt. GEMESSEN
-          # 2026-09-07 von einer Gegenlesung: `git tag -l --format='%(contents)'` liefert bei einem
-          # LEICHTGEWICHTIGEN Tag nicht etwa nichts, sondern die COMMIT-Nachricht des Zielobjekts —
-          # git faellt auf das gepeelte Objekt zurueck. Der Ausloeser `tags: ["v*"]` fasst jeden
-          # Tag-Typ, und die Commit-Texte dieses Repos ZITIEREN staendig genau die verbotenen
-          # Wendungen als Beispiele. Ohne diese Pruefung waere die Folge ein irrefuehrendes Rot oder
-          # ein bedeutungsloses Gruen — beides schlimmer als ein klarer Abbruch.
-          # Gemessen 2026-09-07 ueber ALLE v-Tags dieses Repos, nicht nur die letzten fuenf:
-          # 48 Stueck, davon 30 annotiert und 18 LEICHTGEWICHTIG (v0.1.0 bis v1.1.0, v2.0.0b2,
-          # v3.1.0, v3.2.2, v3.2.3). Die letzten fuenf Release-Tags sind annotiert — aber der
-          # Ausloeser `tags: ["v*"]` fasst die anderen 18 genauso, und genau deshalb steht diese
-          # Pruefung hier. Die vorige Fassung dieser Zeile nannte nur die fuenf und klang wie eine
-          # Aussage ueber die ganze Menge.
-          typ="$(git cat-file -t "$GITHUB_REF_NAME")"
-          if [ "$typ" != "tag" ]; then
-            echo "release-text-hygiene: $GITHUB_REF_NAME ist ein $typ, kein annotierter Tag." >&2
-            echo "  Ein Release-Tag traegt einen eigenen Text; ohne ihn wuerde hier die" >&2
-            echo "  Commit-Nachricht geprueft und das Ergebnis saehe wie eine Aussage ueber den" >&2
-            echo "  Tag-Text aus. Mit 'git tag -a' neu setzen." >&2
-            exit 1
-          fi
-          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > /tmp/tag_text.txt
-          python scripts/release_text_hygiene.py --text-file /tmp/tag_text.txt \
-            --label "tag $GITHUB_REF_NAME"
-          # DER GEPRUEFTE TEXT IST JETZT DERSELBE, DER VEROEFFENTLICHT WIRD. Bis heute erzeugte
-          # dieser Schritt die Notiz VORAB per `generate-notes` und pruefte sie, waehrend der
-          # Entwurf weiter unten GitHub die Notiz ein ZWEITES Mal bauen liess. Der Kommentar oben
-          # sagte das ehrlich: "bei identischem Bereich ist das derselbe Text, aber es ist NICHT
-          # bytegleich garantiert". Eine Pruefung, die einen anderen Text prueft als den
-          # veroeffentlichten, ist eine Pruefung ueber eine Flaeche, die niemand liest.
-          #
-          # From 23 September 2026 `render_release.py` rendered the body from the versioned source, and
-          # this step checked that file. Since 13 December 2026 it renders the technical text, and the
-          # file this step checks and the draft gets per `body_path` with `generate_release_notes:
-          # false` is the house-form page of the tag (below). There is still only one text.
-          #
-          # DER VORHERIGE TAG WIRD NICHT ERRATEN. Er steht in der Quelle, weil die API sonst selbst
-          # entscheidet, welcher Zeitraum gemeint ist — und diese Entscheidung gehoert in ein
-          # versioniertes Artefakt, nicht in eine Abfrage.
-          #
-          # `release_commit` DER QUELLE IST SEIT DEM 23.09.2026 TRAGEND, und wer eine Quelle fuer eine
-          # neue Version schreibt, muss das wissen. Der Aufruf unten misst HEAD dieses Checkouts und
-          # verweigert, wenn die Quelle einen ANDEREN Baum beschreibt. Grund, gemessen von Codex auf
-          # PR 256: die Quelle nannte den Baum immer, und nichts verglich ihn; ein Zweig 12 Commits
-          # hinter dem Tag rendert 48 Eintraege und laesst drei Merges unerwaehnt, waehrend die
-          # Artefakte aus dem spaeteren Baum kommen. Die Verweigerung ist fail-closed und laesst den
-          # Release-Lauf scheitern, was billiger ist als eine Notiz ueber einen Baum, den niemand
-          # ausgeliefert hat. Fuer einen neuen Release ist `release_commit` der Commit, der getaggt
-          # wird — die Spitze des Release-Zweigs, also bekannt, bevor der Tag faellt.
-          # THE PAGE IS THE REVIEWED FILE OF THE TAG (owner word of 13 December 2026: the page of 7.0.0 was swapped by hand
-          # for the last time; from the next release it comes from this run). The technical text is rendered here from the
-          # source, with every check of render_release.py. The page is the house-form file of this version as the tagged
-          # commit holds it, read from the commit object with `git show`, not from the working tree, so no file a step
-          # wrote before can stand in for it. `--house-form` holds it to the form of the README (head, sections, the limits
-          # 3500 and 400) and its collapsed block to the rendered technical text byte for byte, so the checks of the
-          # renderer still bind the page. A version without that file stops here, before the draft.
-          # Cases: tests/test_release_page_house_form.py and tests/test_the_release_page_is_the_file_of_the_tag.py.
           V="${GITHUB_REF_NAME#v}"
-          python scripts/render_release.py --version "$V" --aus /tmp/release_notes_technical.md
           git show "$GITHUB_SHA:release_notes/RELEASE_NOTES_v${V}_house_form.md" > /tmp/release_notes.md
-          # LEER IST KEIN BESTEHEN — das Werkzeug bricht bei leerem Text selbst ab, und `-eo pipefail`
-          # (defaults-Block oben) laesst einen fehlgeschlagenen Aufruf nicht durchrutschen.
-          # The check reads bold, code, headings and links with a CommonMark parser, as GitHub renders them, not with
-          # patterns (Codex riegel_r5). Installed by hash from the one file that pins it for pr-form.yml and the job test of
-          # ci.yml, so the release reads the page with the parser its tests run with (Codex, reading r1 of this slice, P1 7).
-          python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt
-          python scripts/release_text_hygiene.py --text-file /tmp/release_notes.md \
-            --label "release-notes $GITHUB_REF_NAME" --house-form \
-            --version "${GITHUB_REF_NAME#v}" --readme README.md \
-            --technical-text /tmp/release_notes_technical.md --changelog CHANGELOG.md
-          # DER DIGEST WIRD FESTGEHALTEN — und weiter unten GEGENGEPRUEFT. Die erste Fassung
-          # schrieb ihn nur und nannte das einen Nachweis; eine Gegenlesung hat das zu Recht als
-          # beruhigende Zeile ohne Pruefung bezeichnet. Ein Digest, den niemand vergleicht, belegt
-          # nichts. Der Entwurfsschritt prueft ihn jetzt unmittelbar vor der Uebergabe, und beide
-          # Rueckleseschritte der Seite vergleichen mit ihm (Ausgang notes-sha256).
+          test -s /tmp/release_notes.md
           sha256sum /tmp/release_notes.md | tee /tmp/release_notes.md.sha256
           notes_sha256="$(cut -d' ' -f1 /tmp/release_notes.md.sha256)"
           test -n "$notes_sha256"
+          if [ -z "${CHECKED_SHA256:-}" ] || [ "$notes_sha256" != "$CHECKED_SHA256" ]; then
+            echo "::error::the page of the tag has sha256 $notes_sha256, check-release-page checked ${CHECKED_SHA256:-none}; nothing is built."
+            exit 1
+          fi
           echo "sha256=$notes_sha256" >> "$GITHUB_OUTPUT"
 
       - name: Build sdist and wheel (the ONLY build in this workflow)

@@ -487,8 +487,9 @@ def test_the_switches_go_together(argumente):
 
 
 def test_the_release_workflow_runs_the_check_before_the_draft():
-    """The check is wired where the notes are rendered, on the file the draft publishes, before the draft step, and its
-    step can neither be skipped nor fail softly."""
+    """The check is wired where the notes are rendered, before the draft step, and its step can neither be skipped nor fail
+    softly. Since Way A (17 December 2026) it runs in check-release-page, and the draft publishes the page build-and-attest
+    reads again and holds to the digest of this check (tests/test_the_release_page_is_the_file_of_the_tag.py)."""
     wf = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     aufruf = re.search(r"python scripts/release_text_hygiene\.py --text-file /tmp/release_notes\.md \\\n"
                        r"\s+--label \"release-notes \$GITHUB_REF_NAME\" --house-form \\\n"
@@ -567,16 +568,21 @@ def test_the_parser_is_named_in_the_extras_the_check_runs_with():
 def test_the_release_installs_the_parser_by_hash_in_a_step_without_a_token():
     """Codex, reading r1 of the release page slice, P1 7: the parser was installed without a hash, in a step that held a
     token that can write. It comes from the one file that pins it by hash for pr-form.yml and ci.yml, and the step of the
-    check holds no token; none of its programs calls GitHub."""
+    check holds no token; none of its programs calls GitHub. Since Way A (17 December 2026) that step stands in
+    check-release-page, a job whose permissions are exactly `contents: read`, so no OIDC token can be requested next to it
+    (tests/test_the_release_page_is_the_file_of_the_tag.py holds the rule over the whole workflow)."""
     import yaml  # noqa: PLC0415 - as in the other workflow cases of this suite
     pins = [z for z in (REPO / ".github" / "pr-form-requirements.txt").read_text(encoding="utf-8").splitlines()
             if z.strip() and not z.startswith("#")]
     assert {z.split("==")[0] for z in pins} == {"markdown-it-py", "mdurl"}
     assert all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*(?: --hash=sha256:[0-9a-f]{64})+", z) for z in pins), pins
     wf = yaml.safe_load((REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
-    schritt = [s for s in wf["jobs"]["build-and-attest"]["steps"] if s.get("id") == "notes"][0]
+    job = wf["jobs"]["check-release-page"]
+    assert job["permissions"] == {"contents": "read"}
+    schritt = [s for s in job["steps"] if s.get("id") == "notes"][0]
     assert "python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt" in schritt["run"]
     assert not any("token" in str(w).lower() or "secrets." in str(w) for w in (schritt.get("env") or {}).values())
+    assert not any("pr-form-requirements" in (s.get("run") or "") for s in wf["jobs"]["build-and-attest"]["steps"])
 
 
 # ── Codex riegel_r6: link targets as GitHub renders them, and the tags of the collapsed text in their order ─────────────

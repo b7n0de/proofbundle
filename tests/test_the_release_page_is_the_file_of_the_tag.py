@@ -39,6 +39,12 @@ THE FIRST READING OF THE SLICE ON MAIN (Codex, 16 December 2026) adds cases for:
 - a step that held a token while it ran code from the package index: no step with a token installs a package, and the
   Python it runs is a script of the tag that imports only the standard library (P1 7).
 
+WAY A (owner choice of 17 December 2026 on finding 1 of the second reading). The page check installed its parser in
+build-and-attest, where every step can request an OIDC token and the steps share one runner. It now runs in its own job
+check-release-page with `contents: read` alone; build-and-attest needs it, reads the page again with `git show` and holds
+it to the digest of the check, and runs no package code for the page. Cases: the page code runs only in a job that can only
+read, with a gate meta; and RUN, the step of build-and-attest builds only on the page the check recorded.
+
 LIMITS. Most workflow cases read the text of `release.yml`; the cases marked RUN execute the shell of a step with bash
 against a fake `gh` that keeps a release object in a file, so they measure the shell, not GitHub. What GitHub stores is
 measured on the page of 7.0.0, whose body read through the API is byte for byte `release_notes/RELEASE_NOTES_v7.0.0.md`
@@ -252,8 +258,12 @@ def _schritt(steps: list, anfang: str) -> tuple:
 
 
 def test_the_page_is_taken_from_the_commit_of_the_tag_and_held_to_the_house_form_before_the_draft():
-    steps = _jobs()["build-and-attest"]["steps"]
-    i, s = _schritt(steps, "Formpruefer ueber Tag-Text und Release-Notiz")
+    """The check of check-release-page takes the page from the commit of the tag and holds it to the house form with the
+    technical text of the run; build-and-attest reads the page again from the commit, holds it to the digest of that check
+    and gives exactly that file to the draft (Way A, 17 December 2026)."""
+    jobs = _jobs()
+    pruef = jobs["check-release-page"]["steps"]
+    _, s = _schritt(pruef, "Formpruefer ueber Tag-Text und Release-Notiz")
     run = s["run"]
     assert 'git show "$GITHUB_SHA:release_notes/RELEASE_NOTES_v${V}_house_form.md" > /tmp/release_notes.md' in run
     assert "--aus /tmp/release_notes_technical.md" in run
@@ -265,11 +275,104 @@ def test_the_page_is_taken_from_the_commit_of_the_tag_and_held_to_the_house_form
     assert "--aus /tmp/release_notes.md\n" not in run and "--aus /tmp/release_notes.md " not in run
     assert s.get("id") == "notes"
     assert 'echo "sha256=$notes_sha256" >> "$GITHUB_OUTPUT"' in run
+    assert jobs["check-release-page"]["outputs"]["notes-sha256"] == "${{ steps.notes.outputs.sha256 }}"
+    bau = jobs["build-and-attest"]
+    assert bau["needs"] in ("check-release-page", ["check-release-page"])
+    steps = bau["steps"]
+    i, n = _schritt(steps, "The page of the tag is the page check-release-page checked")
+    assert n.get("id") == "notes"
+    assert n["env"] == {"CHECKED_SHA256": "${{ needs.check-release-page.outputs.notes-sha256 }}"}
+    befehle = [z.strip() for z in n["run"].splitlines() if z.strip() and not z.strip().startswith("#")]
+    assert 'git show "$GITHUB_SHA:release_notes/RELEASE_NOTES_v${V}_house_form.md" > /tmp/release_notes.md' in befehle
+    assert 'if [ -z "${CHECKED_SHA256:-}" ] || [ "$notes_sha256" != "$CHECKED_SHA256" ]; then' in befehle
+    assert befehle[-1] == 'echo "sha256=$notes_sha256" >> "$GITHUB_OUTPUT"'
+    # no code of the checkout and no package for the page in the job that can request an OIDC token
+    assert not any("python" in z or "pip" in z or "scripts/" in z for z in befehle), befehle
     j, d = _schritt(steps, "Create the GitHub Release as a DRAFT")
     assert i < j
     assert d["with"]["body_path"] == "/tmp/release_notes.md"
     assert d["with"]["generate_release_notes"] is False
-    assert _jobs()["build-and-attest"]["outputs"]["notes-sha256"] == "${{ steps.notes.outputs.sha256 }}"
+    assert bau["outputs"]["notes-sha256"] == "${{ steps.notes.outputs.sha256 }}"
+
+
+_SEITENCODE = ("--require-hashes -r .github/pr-form-requirements.txt", "scripts/release_text_hygiene.py", "scripts/render_release.py")
+
+
+def _seitencode_befunde(wf: dict) -> list:
+    """WAY A AS A RULE OVER THE WHOLE WORKFLOW (finding 1 of Codex, reading r2 of the release page slice): the code that
+    checks the page, the parser installed from the index and the two scripts that render and check, runs only in jobs whose
+    permissions are exactly `contents: read`. A job with write access or with `id-token: write`, and a job that takes the
+    permissions of the workflow, runs none of it."""
+    befunde = []
+    for name, job in (wf.get("jobs") or {}).items():
+        for s in job.get("steps") or []:
+            befehle = "\n".join(z for z in (s.get("run") or "").splitlines() if not z.lstrip().startswith("#"))
+            treffer = [c for c in _SEITENCODE if c in befehle]
+            if treffer and job.get("permissions") != {"contents": "read"}:
+                befunde.append(((name, s.get("name")), f"runs {treffer} with permissions {job.get('permissions')}"))
+    return befunde
+
+
+def test_the_code_of_the_page_check_runs_only_in_a_job_that_can_only_read():
+    """Way A: the page check, with the parser from the index, runs in check-release-page, whose permissions are exactly
+    `contents: read`, which hands no token to a step and leaves no credential in .git/config; the gate job needs it, and no
+    job that can write or request an OIDC token runs that code."""
+    import yaml  # noqa: PLC0415
+    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    assert _seitencode_befunde(wf) == []
+    job = wf["jobs"]["check-release-page"]
+    assert job["permissions"] == {"contents": "read"}
+    assert "needs" not in job and "if" not in job and "environment" not in job
+    c = job["steps"][0]
+    assert str(c["uses"]).startswith("actions/checkout@") and c["with"]["persist-credentials"] is False
+    assert c["with"]["fetch-depth"] == 0
+    assert not _TOKEN.search(json.dumps(job)), "a token is handed to or named in check-release-page"
+    gezaehlt = sum(1 for j in wf["jobs"].values() for s in j.get("steps") or [] for c in _SEITENCODE if c in (s.get("run") or ""))
+    assert gezaehlt == 3, "the page check no longer runs all three pieces in one place: the test reads the wrong file"
+
+
+@pytest.mark.parametrize("permissions, grund", [
+    ({"contents": "write", "id-token": "write", "attestations": "write"}, "the gate job as it was"),
+    ({"contents": "read", "id-token": "write"}, "read access with OIDC"),
+    ({"contents": "write"}, "write access"),
+    (None, "the permissions of the workflow"),
+], ids=["gate job", "oidc", "write", "inherited"])
+def test_the_page_code_rule_finds_the_check_in_a_job_that_can_do_more(permissions, grund):
+    """Gate meta: the check moved back next to `id-token: write`, or into a job with write access or inherited permissions,
+    is found."""
+    job = {"steps": [{"name": "s", "run": "python -m pip install --no-deps --require-hashes -r .github/pr-form-requirements.txt\n"
+                                          "python scripts/release_text_hygiene.py --text-file x"}]}
+    if permissions is not None:
+        job["permissions"] = permissions
+    assert _seitencode_befunde({"jobs": {"j": job}}), grund
+    job["permissions"] = {"contents": "read"}
+    assert _seitencode_befunde({"jobs": {"j": job}}) == []
+
+
+def test_build_and_attest_builds_only_on_the_page_the_check_recorded(tmp_path):
+    """RUN: the step of build-and-attest that reads the page again, against a tagged commit that holds it. The digest of the
+    check makes it pass and write that digest as its output; no digest, another one, or a page missing at the tag stops it
+    before it writes an output."""
+    roh = _schritt_run("build-and-attest", "The page of the tag is the page check-release-page checked")
+    arbeit = tmp_path / "t"
+    arbeit.mkdir()
+    skript = roh.replace("/tmp/", f"{arbeit}/")
+    assert skript != roh
+    fuer = {"gleich": hashlib.sha256(NOTES).hexdigest(), "leer": "", "anders": "0" * 64}
+    for fall, digest in fuer.items():
+        welt = _welt(tmp_path / fall, NOTES.decode("utf-8"))
+        ausgabe = tmp_path / fall / "github_output"
+        rc, out = _lauf(welt, skript, welt["tagrepo"], CHECKED_SHA256=digest, GITHUB_OUTPUT=str(ausgabe))
+        geschrieben = ausgabe.read_text(encoding="utf-8") if ausgabe.exists() else ""
+        if fall == "gleich":
+            assert rc == 0 and geschrieben == f"sha256={digest}\n", (fall, out)
+        else:
+            assert rc != 0 and geschrieben == "", (fall, out)
+    welt = _welt(tmp_path / "ohne_seite", NOTES.decode("utf-8"))
+    ausgabe = tmp_path / "ohne_seite" / "github_output"
+    rc, out = _lauf(welt, skript, welt["tagrepo"], CHECKED_SHA256=fuer["gleich"], GITHUB_OUTPUT=str(ausgabe),
+                    GITHUB_REF_NAME="v1.2.3")
+    assert rc != 0 and not ausgabe.exists(), out
 
 
 def test_the_draft_page_is_read_back_in_its_own_job_before_anything_is_uploaded():
@@ -714,9 +817,10 @@ def test_no_step_handed_a_token_installs_a_package_or_runs_code_of_the_index():
     the standard library.
 
     WHAT THIS DOES NOT COVER, NAMED (reading r2, P1 1 and P1 2): a job with `id-token: write` lets every step request an
-    OIDC token, an action reaches `github.token` without being handed it, and the steps of a job share one runner. In
-    build-and-attest, pip installs cryptography, build, rfc8785 and the CommonMark parser next to such a permission. That
-    class is open and needs its own decision."""
+    OIDC token, an action reaches `github.token` without being handed it, and the steps of a job share one runner. For the
+    CommonMark parser that is closed by Way A (17 December 2026, the case above): the page check runs in a job that can
+    only read. In build-and-attest, pip still installs cryptography, build and rfc8785 next to `id-token: write`; that
+    class has its own supply-chain slice before the tag of 7.1.0."""
     import yaml  # noqa: PLC0415
     wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     gezaehlt = sum(1 for j in wf["jobs"].values() for s in j.get("steps") or []
