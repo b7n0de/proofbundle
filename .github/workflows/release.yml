@@ -73,13 +73,17 @@ jobs:
     # THE PAGE IS CHECKED IN A JOB WITHOUT OIDC (Way A, owner choice of 17 December 2026 on finding 1 of Codex, reading r2 of
     # the release page slice). The check installs the CommonMark parser by hash and runs code from the index. In
     # build-and-attest every step can request an OIDC token and the steps share one runner, so the check runs here, with
-    # `contents: read` alone, no OIDC, no token handed to a step and no credential left in .git/config. It renders the
-    # technical text, takes the page from the commit of the tag, checks the tag text and the page and records the digest of
-    # the page as `notes-sha256`. build-and-attest needs this job and holds the page it reads again to that digest; it runs
-    # no package code for the page. The contract that every other job needs the job of the gate names this job as its one
-    # exception (tests/test_release_digests_resolve_at_the_tag.py): a job the gate job needs, which writes nothing and
-    # holds no token. What it does not cover, named: the three installs of build-and-attest itself (cryptography, build,
-    # rfc8785) stay next to `id-token: write` until their own supply-chain slice before the tag of 7.1.0.
+    # `contents: read` alone and no OIDC. No run step is handed a token. THE LIMIT, NAMED (Codex, reading r3 of the slice,
+    # P1 1): the checkout action receives the job's GITHUB_TOKEN as its default input, which here can only read; it leaves
+    # no credential in .git/config, and its post step runs on the same runner after the check, so that read-only token
+    # stays within reach of the package code of the check. It renders the technical text, takes the page from the commit of
+    # the tag, checks the tag text and the page and records the digest of the page as `notes-sha256`. build-and-attest
+    # needs this job and holds the page it reads again to that digest; it runs no package code for the page. The contract
+    # that every other job needs the job of the gate names this job as its one exception
+    # (tests/test_release_digests_resolve_at_the_tag.py): a job the gate job needs, which can only read, requests no OIDC
+    # token, uses no action but the pinned checkout and setup-python, and is handed no token. What it does not cover,
+    # named: the three installs of build-and-attest itself (cryptography, build, rfc8785) stay next to `id-token: write`
+    # until their own supply-chain slice before the tag of 7.1.0.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

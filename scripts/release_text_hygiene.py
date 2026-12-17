@@ -132,9 +132,41 @@ _TITEL = re.compile(r"<h1>proofbundle ([0-9][^<\s]*)</h1>")
 _PLAKETTEN = re.compile(r"\[!\[PyPI ([0-9][^\]\s]*)\]\(https://img\.shields\.io/badge/PyPI-([0-9](?:[0-9A-Za-z.+_]|--)*)-[0-9A-Fa-f]{6}"
                         r"\.svg\)\]\(https://pypi\.org/project/proofbundle/([^/\s)]+)/\) \[!\[DOI\]\(https://zenodo\.org/badge/DOI/"
                         r"10\.5281/zenodo\.(\d+)\.svg\)\]\(https://doi\.org/10\.5281/zenodo\.(\d+)\)")
-_LEITSATZ = re.compile(r"\*\*[^*\n]+\*\*")
 _TRENNZEILE = re.compile(r"\|\s*:?-{3,}:?\s*\|\s*:?-{3,}:?\s*\|\s*:?-{3,}:?\s*\|")
-_PUNKT = re.compile(r"[-*] \*\*([^*\s][^*]*)\*\* (\S.*)")
+
+
+def _fett_ende(zeile: str, ab: int) -> int:
+    """The index of the first `**` at or after `ab` that no backslash escapes, or -1. A backslash escapes the next character,
+    so `\\*` is a literal asterisk and `\\\\` a literal backslash (Codex, reading r3 of the release page slice, P1 3: a pattern
+    without the escape rules refused a keyword with an escaped asterisk that markdown-it-py renders bold)."""
+    i = ab
+    while i < len(zeile) - 1:
+        if zeile[i] == "\\":
+            i += 2
+            continue
+        if zeile[i] == "*" and zeile[i + 1] == "*":
+            return i
+        i += 1
+    return -1
+
+
+def _punkt(zeile: str) -> "tuple[str, str] | None":
+    """(the raw keyword, the sentence after it) of a highlight `- **<keyword>** <sentence>` (or `*`), the end of the keyword
+    read with the escape rules (_fett_ende); None for any other line. Whether the keyword renders bold is _stichwort_fett."""
+    if zeile[:4] not in ("- **", "* **"):
+        return None
+    ende = _fett_ende(zeile, 4)
+    stichwort, rest = (zeile[4:ende], zeile[ende + 2:]) if ende != -1 else ("", "")
+    if not stichwort or stichwort[0].isspace() or not rest.startswith(" ") or not rest[1:2].strip():
+        return None
+    return stichwort, rest[1:]
+
+
+def _ist_leitsatz(zeile: str) -> bool:
+    """A tagline: the whole line is one `**...**`, its end read with the escape rules (_fett_ende), not empty. The same
+    reading for the head of the page and for the README, so neither refuses an escape the other keeps."""
+    return (zeile.startswith("**") and "\n" not in zeile and len(zeile) > 4
+            and _fett_ende(zeile, 2) == len(zeile) - 2)
 _URL = re.compile(r"(?:https?://|www\.)[^\s)<>\]\"']+", re.I)
 #: A bare URL as GitHub's autolink extension starts it (Codex riegel_r6 finding 3): at the start, after white space or after
 #: * _ ~ (, then a scheme or `www.` (the extended www autolink of GFM, Codex reading r1 of the release page slice, P2 8) and
@@ -334,8 +366,8 @@ def readme_kopf(readme: str) -> "tuple[str | None, str | None]":
     if m is None:
         return None, None
     bild = _BILD.search(m[0])
-    leitsatz = re.search(r"^\*\*[^*\n]+\*\*$", m[0], re.M)
-    return (bild.group(2) if bild else None), (leitsatz.group(0) if leitsatz else None)
+    leitsatz = next((z for z in m[0].split("\n") if _ist_leitsatz(z)), None)
+    return (bild.group(2) if bild else None), leitsatz
 
 
 def _saetze(text: str) -> int:
@@ -468,7 +500,7 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
         if m.group(4) != m.group(5):
             befunde.append(f"the DOI badge shows zenodo.{m.group(4)} and links zenodo.{m.group(5)}")
     L.leer()
-    leitsatz = L.nimm(lambda z: _LEITSATZ.fullmatch(z) is not None, "the tagline")
+    leitsatz = L.nimm(_ist_leitsatz, "the tagline")
     if leitsatz and r_leitsatz and leitsatz != r_leitsatz:
         befunde.append("the tagline of the head is not the tagline of the README")
     L.leer()
@@ -523,15 +555,15 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
     L.nimm(lambda z: z == "### Highlights in short", "the heading ### Highlights in short")
     L.leer()
     while L.halt is None and L.i < len(L.z) and L.z[L.i][:2] in ("- ", "* "):
-        m = _PUNKT.fullmatch(L.z[L.i])
-        if m and not _stichwort_fett(L.z[L.i][2:], m.group(1)):
+        m = _punkt(L.z[L.i])
+        if m and not _stichwort_fett(L.z[L.i][2:], m[0]):
             m = None
         if not m:
             L.fehl("a highlight - **<keyword>** <one sentence>")
             break
         punkte.append(L.z[L.i])
-        if _saetze(m.group(2)) != 1:
-            befunde.append(f"highlight {len(punkte)} has {_saetze(m.group(2))} sentences after its keyword, one")
+        if _saetze(m[1]) != 1:
+            befunde.append(f"highlight {len(punkte)} has {_saetze(m[1])} sentences after its keyword, one")
         L.i += 1
     if L.halt is None and not 1 <= len(punkte) <= 5:
         befunde.append(f"Highlights in short lists {len(punkte)} items, one to five")

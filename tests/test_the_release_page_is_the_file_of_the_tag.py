@@ -296,20 +296,36 @@ def test_the_page_is_taken_from_the_commit_of_the_tag_and_held_to_the_house_form
 
 
 _SEITENCODE = ("--require-hashes -r .github/pr-form-requirements.txt", "scripts/release_text_hygiene.py", "scripts/render_release.py")
+#: Every way of installing a package that this reading of the shell knows (Codex, reading r3 of the slice, P1 2: `pip3.12
+#: install` passed both rules): pip under any version suffix, `-m pip` and `-m ensurepip`, uv, pipx, poetry, conda, mamba,
+#: easy_install. NAMED LIMIT: a program that installs from within its own code, or a command built at run time, is not
+#: seen by a static reading of the shell.
+_INSTALLATION = re.compile(r"(?i)(?:^|[\s;&|(])(?:pip(?:3(?:\.\d+)*)?|uv|pipx|poetry|conda|mamba|micromamba|easy_install)(?=\s|$)"
+                           r"|-m\s+(?:pip|ensurepip)\b")
+#: The three installs of build-and-attest, named until their own supply-chain slice before the tag of 7.1.0. No other
+#: install runs in a job that can write or request an OIDC token.
+_BENANNTE_INSTALLATIONEN = ('python -m pip install "cryptography>=42"', "python -m pip install build",
+                            'python -m pip install "rfc8785==0.1.4"')
 
 
 def _seitencode_befunde(wf: dict) -> list:
-    """WAY A AS A RULE OVER THE WHOLE WORKFLOW (finding 1 of Codex, reading r2 of the release page slice): the code that
-    checks the page, the parser installed from the index and the two scripts that render and check, runs only in jobs whose
-    permissions are exactly `contents: read`. A job with write access or with `id-token: write`, and a job that takes the
-    permissions of the workflow, runs none of it."""
+    """WAY A AS A RULE OVER THE WHOLE WORKFLOW (finding 1 of Codex, reading r2 of the release page slice). In a job whose
+    permissions are not exactly `contents: read` (write access, `id-token: write`, or the permissions of the workflow):
+    no step runs the code that checks the page (the parser from its requirements file and the two scripts that render and
+    check), and every package install is one of the three named ones (`_BENANNTE_INSTALLATIONEN`), so a parser brought in
+    another way is found as well (reading r3, P1 2). The allowed surface is named, everything outside it is a finding."""
     befunde = []
     for name, job in (wf.get("jobs") or {}).items():
+        if job.get("permissions") == {"contents": "read"}:
+            continue
         for s in job.get("steps") or []:
-            befehle = "\n".join(z for z in (s.get("run") or "").splitlines() if not z.lstrip().startswith("#"))
-            treffer = [c for c in _SEITENCODE if c in befehle]
-            if treffer and job.get("permissions") != {"contents": "read"}:
+            befehle = [z.strip() for z in (s.get("run") or "").splitlines() if z.strip() and not z.lstrip().startswith("#")]
+            treffer = [c for c in _SEITENCODE if any(c in z for z in befehle)]
+            if treffer:
                 befunde.append(((name, s.get("name")), f"runs {treffer} with permissions {job.get('permissions')}"))
+            for z in befehle:
+                if _INSTALLATION.search(z) and z not in _BENANNTE_INSTALLATIONEN:
+                    befunde.append(((name, s.get("name")), f"installs outside the named three: {z[:80]!r}"))
     return befunde
 
 
@@ -347,6 +363,26 @@ def test_the_page_code_rule_finds_the_check_in_a_job_that_can_do_more(permission
     assert _seitencode_befunde({"jobs": {"j": job}}), grund
     job["permissions"] = {"contents": "read"}
     assert _seitencode_befunde({"jobs": {"j": job}}) == []
+
+
+_KANN_MEHR = {"contents": "write", "id-token": "write"}
+
+
+@pytest.mark.parametrize("befehl", [
+    "pip3.12 install markdown-it-py", "pip install markdown-it-py", "uv pip install markdown-it-py",
+    "python3.12 -m pip install -r other-requirements.txt", "pipx run markdown-it", "python -m ensurepip",
+    "cd x && pip3 install mdurl",
+], ids=["pip3.12", "pip", "uv", "python3.12 -m pip", "pipx", "ensurepip", "after cd"])
+def test_an_install_outside_the_named_three_is_found_in_a_job_that_can_do_more(befehl):
+    """Gate meta of reading r3, P1 2: a parser installed in another spelling, by another installer or from another file, in
+    a job that can write or request an OIDC token, is found by the page rule and, once a token is handed to the step, by the
+    token rule as well; the three named installs alone are no finding."""
+    wf = {"jobs": {"j": {"permissions": _KANN_MEHR, "steps": [{"name": "s", "run": befehl}]}}}
+    assert _seitencode_befunde(wf), befehl
+    wf["jobs"]["j"]["steps"][0]["env"] = {"GH_TOKEN": "${{ github.token }}"}
+    assert any("installs a package" in b for _, b in _token_befunde(wf, REPO)), befehl
+    benannt = {"jobs": {"j": {"permissions": _KANN_MEHR, "steps": [{"name": "s", "run": z} for z in _BENANNTE_INSTALLATIONEN]}}}
+    assert _seitencode_befunde(benannt) == []
 
 
 def test_build_and_attest_builds_only_on_the_page_the_check_recorded(tmp_path):
@@ -667,11 +703,25 @@ def test_a_listing_that_is_no_list_of_releases_is_not_measured(tmp_path, roh):
     assert "NOT MEASURED" in out and "No release" not in out
 
 
-@pytest.mark.parametrize("fremd", [{"tag": "v9.8.8"}, {"repo": "someone/proofbundle"}])
-def test_a_release_of_another_tag_or_repository_counts_for_nothing(tmp_path, fremd):
-    rc, out = _notice(tmp_path, json.dumps([_release("x", **fremd)]))
+def test_a_release_of_another_tag_counts_for_nothing(tmp_path):
+    rc, out = _notice(tmp_path, json.dumps([_release("x", tag="v9.8.8")]))
     assert rc == 0, out
     assert "title=No release of this tag" in out and "left behind" not in out
+
+
+@pytest.mark.parametrize("objekt", [
+    _release("x", repo="someone/proofbundle"),
+    {"id": REL_ID, "tag_name": TAG, "draft": True, "body": "x"},
+    {"id": REL_ID, "tag_name": TAG, "draft": True, "body": "x", "url": None},
+], ids=["another repository", "no url", "url null"])
+def test_a_release_of_the_tag_whose_repository_is_not_readable_is_not_measured(tmp_path, objekt):
+    """Codex, reading r3 of the release page slice, P2 4: an object with the tag whose url is missing or names another
+    repository was dropped, and the notice said none of the releases carries the tag. Now its state is NOT MEASURED, and
+    "no release of this tag" is said only when no object carries the tag."""
+    rc, out = _notice(tmp_path, json.dumps([objekt]))
+    assert rc == 0, out
+    assert "whose repository is not readable as" in out and "NOT MEASURED" in out, out
+    assert "title=No release of this tag" not in out and "not published now" not in out, out
 
 
 def test_a_release_without_a_draft_state_and_an_unlisted_release_id_are_said(tmp_path):
@@ -768,7 +818,11 @@ def test_the_notice_says_what_the_listing_holds_and_reads_the_release_of_the_run
     assert "read directly" not in out
 
 
-_TOKEN = re.compile(r"github\.token|secrets\.|GITHUB_TOKEN|GH_TOKEN")
+#: A token in any notation GitHub reads (Codex, reading r3 of the slice, P1 1, found `${{ github['token'] }}` past a list of
+#: fixed strings): the property `token` of the github context by dot or index, the secrets context by dot or index, and
+#: the names of the runner's tokens. The same reading as the exception in tests/test_release_digests_resolve_at_the_tag.py.
+_TOKEN = re.compile(r"(?i)github\s*(?:\.\s*token\b|\[\s*['\"]token['\"]\s*\])|secrets\s*[.\[]|GITHUB_TOKEN|GH_TOKEN"
+                    r"|ACTIONS_(?:ID_TOKEN|RUNTIME_TOKEN)")
 _PYTHON = re.compile(r"(?:^|[\s;&|(])(python(?:3(?:\.\d+)?)?(?:\s+-[A-Za-z]+)*\s+\S+)")
 
 
@@ -788,7 +842,7 @@ def _token_befunde(wf: dict, repo: Path) -> list:
                 continue
             wer = (name, s.get("name"))
             befehle = [z.strip() for z in (s.get("run") or "").splitlines() if z.strip() and not z.strip().startswith("#")]
-            if any("pip install" in z or "pip3 install" in z or " -m pip " in z for z in befehle):
+            if any(_INSTALLATION.search(z) for z in befehle):   # every installer this reading knows (reading r3, P1 2)
                 befunde.append((wer, "installs a package"))
             for z in befehle:
                 for aufruf in _PYTHON.findall(z):
@@ -842,8 +896,12 @@ def test_no_step_handed_a_token_installs_a_package_or_runs_code_of_the_index():
      "runs 'python3 scripts/release_orphan_notice.py'"),
     ({"jobs": {"j": {"steps": [{"name": "s", "env": {"GH_TOKEN": "x"}, "run": "python3 -I scripts/release_text_hygiene.py"}]}}},
      "imports"),
+    ({"jobs": {"j": {"steps": [{"name": "s", "env": {"T": "${{ github['token'] }}"}, "run": "pip3.12 install markdown-it-py"}]}}},
+     "installs a package"),
+    ({"jobs": {"j": {"steps": [{"name": "s", "env": {"T": "${{ secrets['X'] }}"}, "run": "uv pip install x"}]}}},
+     "installs a package"),
 ], ids=["job env", "workflow env and a versioned python", "with", "a script that cannot be read",
-        "python without -I", "a script that imports a package"])
+        "python without -I", "a script that imports a package", "token by index and pip3.12", "secret by index and uv"])
 def test_the_class_check_finds_each_way_a_token_and_index_code_meet(wf, grund):
     """Gate meta: each counterexample of reading r2, P1 2 is found (job env, workflow env, `with:`, `python3.12`), and so are
     a call without -I and a script of the tag that imports a package."""

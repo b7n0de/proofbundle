@@ -337,6 +337,9 @@ GUELTIG = [
     # Codex, reading r2 of the slice, P1 5: the keyword is compared as the parser reads it, an entity and an escape resolved.
     ("an entity in the bold keyword", _ersetze("- **Python and Rust.** Our", "- **Python &amp; Rust.** Our")),
     ("an escape in the bold keyword", _ersetze("- **Renewal.** Older", "- **Renewal\\.** Older")),
+    # Codex, reading r3 of the slice, P1 3: an escaped asterisk inside the keyword renders bold as one run.
+    ("an escaped asterisk in the bold keyword", _ersetze("- **Python and Rust.** Our", "- **Python \\* Rust.** Our")),
+    ("an escaped backslash at the end of the bold keyword", _ersetze("- **Renewal.** Older", "- **Renewal \\\\** Older")),
 ]
 
 
@@ -345,6 +348,36 @@ def test_a_page_that_holds_the_form_in_another_way_passes(name, aendern):
     text = aendern(_neu())
     assert text != _neu()
     assert _befunde(text) == [], name
+
+
+@pytest.mark.parametrize("zeile,ende", [
+    ("**a**", 3), ("**a \\* b**", 8), ("**a \\\\**", 6), ("**a\\**", -1), ("**a*b**", 5), ("x**", 1), ("**", 0),
+], ids=["plain", "escaped asterisk", "escaped backslash", "escaped closing asterisk", "single asterisk", "late", "only"])
+def test_the_end_of_bold_is_read_with_the_escape_rules(zeile, ende):
+    """THE CLASS OF READING r3, P1 3: the end of a bold run is the first `**` no backslash escapes."""
+    assert M._fett_ende(zeile, 2 if zeile.startswith("**") and len(zeile) > 2 else 0) == ende
+
+
+@pytest.mark.parametrize("zeile,teile", [
+    ("- **Python \\* Rust.** Our checkers agree.", ("Python \\* Rust.", "Our checkers agree.")),
+    ("* **Renewal\\.** Older ones.", ("Renewal\\.", "Older ones.")),
+    ("- **Renewal.\\** Older", None), ("- ** Renewal.** Older", None), ("- **Renewal.**Older", None),
+    ("- **Renewal.** ", None), ("- Renewal. Older", None),
+], ids=["escaped asterisk", "star bullet with escape", "escaped close", "space first", "no space after", "no sentence",
+        "no bold"])
+def test_a_highlight_is_split_at_the_end_of_its_bold_keyword(zeile, teile):
+    assert M._punkt(zeile) == teile
+
+
+def test_a_tagline_with_an_escape_is_read_alike_in_the_readme_and_on_the_page():
+    """The neighbour of the class: the tagline is read with the same escape rules on the page and in the README, so an
+    escaped asterisk in both keeps them equal, and the README without its tagline is still named."""
+    alt = "**Portable evidence for AI work, verifiable offline. Integrity, not truth**"
+    neu = "**Portable evidence for AI work \\* verifiable offline. Integrity, not truth**"
+    assert alt in README and alt in _neu()
+    assert M._ist_leitsatz(neu) and M._ist_leitsatz(alt) and not M._ist_leitsatz("**a\\**") and not M._ist_leitsatz("****")
+    assert _befunde(_neu().replace(alt, neu, 1), readme=README.replace(alt, neu, 1)) == []
+    assert "the tagline of the head is not the tagline of the README" in _befunde(_neu().replace(alt, neu, 1))
 
 
 def test_the_collapsed_text_is_read_on_its_own():

@@ -65,6 +65,15 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
     else:
         api = f"https://api.github.com/repos/{repo}/releases/"
         eigene = [r for r in liste if r.get("tag_name") == tag and str(r.get("url", "")).startswith(api)]
+        # A LISTED RELEASE OF THE TAG THAT NAMES NO REPOSITORY IS NO ABSENCE (Codex, reading r3 of the release page slice, P2
+        # 4): an object with the tag whose url is missing or names another repository was dropped, and the notice said none
+        # of the releases carries the tag. Its state is not readable, so it is NOT MEASURED, and "none" is said only when no
+        # object of the listing carries the tag at all.
+        ungebunden = [str(r.get("id")) for r in liste if r.get("tag_name") == tag and r not in eigene]
+        if ungebunden:
+            zeilen.append(f"::warning title=Release state not readable::{vorn} The listing holds {len(ungebunden)} release(s) "
+                          f"with the tag {tag} (id {', '.join(ungebunden)}) whose repository is not readable as {repo}; their "
+                          f"state is NOT MEASURED.")
         entwuerfe = [str(r.get("id")) for r in eigene if r.get("draft") is True]
         oeffentlich = [str(r.get("id")) for r in eigene if r.get("draft") is False]
         unklar = [str(r.get("id")) for r in eigene if r.get("draft") not in (True, False)]
@@ -82,11 +91,11 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
         if unklar:
             zeilen.append(f"::warning title=Release state not readable::{vorn} The release {tag} (id {', '.join(unklar)}) "
                           f"names no draft state; whether it is public is NOT MEASURED.")
-        if not eigene:
+        if not eigene and not ungebunden:
             zeilen.append(f"::notice title=No release of this tag::{vorn} None of the {len(liste)} releases of {repo} read "
                           f"(the newest, at most 100) carries the tag {tag}. Whether this run made a draft before is NOT "
                           f"MEASURED: a draft deleted or moved to another tag since leaves no trace in this listing.")
-        if release_id and release_id not in entwuerfe + oeffentlich + unklar:
+        if release_id and release_id not in entwuerfe + oeffentlich + unklar + ungebunden:
             zeilen.append(f"::warning title=The release of this run is not listed::The run named the release id "
                           f"{release_id}, which the listing does not show with the tag {tag}.")
     if release_id and nach_id_gelesen:
