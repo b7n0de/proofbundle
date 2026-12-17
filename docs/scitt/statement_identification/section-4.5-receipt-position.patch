@@ -1,0 +1,44 @@
+--- a/draft-gruszka-scitt-statement-identification-06.xml
++++ b/draft-gruszka-scitt-statement-identification-06.xml
+@@ -277,14 +277,18 @@
+ The tree-size and leaf-index of that Receipt are carried in its unprotected header, outside the signature
+ (<xref target="RFC9942"/> Sections 5.2 and 5.2.1), and reported erratum 9316 <xref target="RFC9942-ERRATUM-9316"/> states that
+ a verified Receipt of Inclusion authenticates the inclusion of the entry under the signed root but not its
+-leaf-index or the tree size. For an RFC9162_SHA256 Receipt of Inclusion, one way to authenticate the leaf-index
+-is to obtain an independently authenticated tree size bound to the same root and check the inclusion proof against that size.
++leaf-index or the tree size. For an RFC9162_SHA256 Receipt of Inclusion, a verifier can check
++the stated tree size against an independently authenticated size for the same log and root.
++If identical entries occupy sibling leaves, both positions contain the entry and their inclusion
++paths have the same sequence of sibling hashes. A claim that identifies one of those registrations
++requires evidence that distinguishes the two occurrences.
+ Different VDS constructions differ in their leaf and node hashing (for example the 0x00/0x01 prefixes of <xref target="RFC9162"/> Section 2.1.1); that difference does not make either
+ construction ambiguous. Whether a Receipt binds the position is likewise a property of the
+-construction. The MMR profile <xref target="I-D.ietf-scitt-receipts-mmr-profile"/> binds the index through the
+-positions hashed into each step of a non-empty inclusion path (its Section 5.1), and states that its Receipt of
+-Inclusion carries no tree size and does not bind the index when the path is empty (its Section 11.1). The illustrative cases in Section 6 do not test leaf hashing or
+-Receipts.</t>
++construction. In the MMR profile <xref target="I-D.ietf-scitt-receipts-mmr-profile"/>, the leaf value
++commits to its position (its Section 4). A verified Receipt of Inclusion therefore binds the
++leaf index even when the inclusion path is empty. The signed payload is the accumulator peak
++that commits the node (its Section 6). Establishing the total tree size requires separate
++evidence. The illustrative cases in Section 6 of this document do not test leaf hashing or Receipts.</t>
+       </section>
+     </section>
+     <section anchor="design-alternatives-and-trade-offs">
+@@ -1709,13 +1713,13 @@
+           <seriesInfo name="Internet-Draft" value="draft-ietf-oauth-status-list-21"/>
+           <refcontent>accessed 2 December 2026</refcontent>
+         </reference>
+-        <reference anchor="I-D.ietf-scitt-receipts-mmr-profile" target="https://datatracker.ietf.org/doc/draft-ietf-scitt-receipts-mmr-profile/00/">
++        <reference anchor="I-D.ietf-scitt-receipts-mmr-profile" target="https://datatracker.ietf.org/doc/draft-ietf-scitt-receipts-mmr-profile/01/">
+           <front>
+             <title>COSE Receipts for MMRs</title>
+             <author fullname="Robin Bryce"/><author fullname="Jon Geater"/>
+-            <date year="2026" month="November" day="21"/>
++            <date year="2026" month="November" day="29"/>
+           </front>
+-          <seriesInfo name="Internet-Draft" value="draft-ietf-scitt-receipts-mmr-profile-00"/>
++          <seriesInfo name="Internet-Draft" value="draft-ietf-scitt-receipts-mmr-profile-01"/>
+         </reference>
+         <reference anchor="I-D.wright-verdict-record" target="https://datatracker.ietf.org/doc/draft-wright-verdict-record/02/">
+           <front>
