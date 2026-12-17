@@ -15,6 +15,10 @@ body:
       label: Draft revision
       options:
         - "-02"
+        - "-03"
+        - "-04"
+        - "-05"
+        - "-06"
     validations:
       required: true
   - type: input
