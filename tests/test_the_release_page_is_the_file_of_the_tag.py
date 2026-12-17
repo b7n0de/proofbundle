@@ -404,11 +404,12 @@ def _seitencode_befunde(wf: dict) -> list:
 
 
 def _knoten(n: object) -> object:
-    """A YAML node as its kind, its tag, its style and its raw text, children in source order (`yaml.compose`). Two
-    sources that any YAML reader could read apart give two values: the raw text of a plain scalar is kept, so `false`
-    and `no`, and the keys `on` and `true`, stay apart, whatever the YAML 1.1 resolution of PyYAML makes of them (Codex,
-    reading r8 of the slice, P1 1: `yaml.safe_load` made each pair one value, while GitHub reads a plain `no` as a string
-    under YAML 1.2); a quoted and a plain scalar differ by style. Comments are no node: they do not run."""
+    """A YAML node as its kind, its tag, its style and its scalar text, children in source order (`yaml.compose`). The text
+    of a plain scalar is kept before any resolution, so `false` and `no`, and the keys `on` and `true`, stay apart,
+    whatever the YAML 1.1 resolution of PyYAML makes of them (Codex, reading r8 of the slice, P1 1); a quoted and a plain
+    scalar differ by style. The scalar text is the text after the scanner has read line breaks and escapes; where YAML
+    1.1 and 1.2 read characters apart, `_zeichen_befunde` refuses the source first (reading r10). Comments are no node:
+    they do not run."""
     import yaml  # noqa: PLC0415
     if isinstance(n, yaml.ScalarNode):
         return ["S", n.tag, n.style, n.value]
@@ -428,7 +429,8 @@ def _abdruck(knoten: object) -> str:
 #: slice, P1 1: `python -m pip.__main__ install` passed the installer reader; readings r3 to r7 each found the next form a
 #: list of installers or of patterns missed, so the surface is closed by a record instead). Each such job is held by the
 #: SHA-256 of its key node and its whole value node (`_knoten`: its name, its permissions, needs, conditions, environment
-#: and every step with every key, each scalar with its tag, its style and its raw text), and the workflow outside its jobs
+#: and every step with every key, each scalar with its tag, its style and its text before resolution, in a source that
+#: holds no character two YAML readers read apart, `_zeichen_befunde`), and the workflow outside its jobs
 #: (triggers, concurrency, permissions, defaults) by the same. A job name that stands twice (any job, one that can only
 #: read included), a job of that kind that is not recorded, a recorded one that is missing or reads only, and any change
 #: to one of them or to the workflow around them is a finding until the record changes with it, in the review of that
@@ -462,10 +464,38 @@ def _liest_nur(job: object) -> bool:
             and _skalar(rechte[0].value[0][0], "contents") and _skalar(rechte[0].value[0][1], "read"))
 
 
+#: The Unicode categories a workflow source holds no character of, beside tab and line feed: controls (carriage return
+#: and NEL included), format characters (the byte order mark, bidirectional controls), line and paragraph separators,
+#: surrogates, private use and unassigned code points.
+_FREMDE_KATEGORIEN = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"})
+
+
+def _zeichen_befunde(quelle: str) -> list:
+    """WHERE TWO YAML READERS READ THE SAME CHARACTERS APART, THE SOURCE IS REFUSED (Codex, reading r10 of the slice, P1:
+    with U+0085 in place of a line feed between two lines of a `run` in build-and-attest, the record was unchanged, since
+    PyYAML reads NEL as a line break under YAML 1.1, while YAML 1.2 reads it as content, which would make the `test` part
+    of the `echo` before it). YAML 1.1 counts NEL, LS and PS as line breaks and YAML 1.2 does not; the rule is closed by
+    category, not by a list of characters: beside tab and line feed, no character of `_FREMDE_KATEGORIEN` stands in the
+    source, so carriage returns, a byte order mark and bidirectional controls are refused as well."""
+    import unicodedata  # noqa: PLC0415
+    befunde = []
+    for nr, zeile in enumerate(quelle.split("\n"), 1):
+        for ch in zeile:
+            if ch != "\t" and unicodedata.category(ch) in _FREMDE_KATEGORIEN:
+                befunde.append(("workflow", f"line {nr} holds U+{ord(ch):04X} ({unicodedata.category(ch)}), a character "
+                                            "YAML readers read apart or that renders nothing"))
+                break
+    return befunde
+
+
 def _flaechen_befunde(quelle: str) -> list:
-    """Every way the workflow SOURCE leaves the recorded surface (`_GEPRUEFTE_JOBS`, `_GEPRUEFTER_RAHMEN`), read from its
-    YAML nodes, never from the values one resolution makes of them."""
+    """Every way the workflow SOURCE leaves the recorded surface (`_GEPRUEFTE_JOBS`, `_GEPRUEFTER_RAHMEN`): a character
+    two YAML readers read apart (`_zeichen_befunde`), then the YAML nodes, never the values one resolution makes of
+    them."""
     import yaml  # noqa: PLC0415
+    zeichen = _zeichen_befunde(quelle)
+    if zeichen:
+        return zeichen
     wurzel = yaml.compose(quelle)
     if not isinstance(wurzel, yaml.MappingNode):
         return [("workflow", "the workflow is not a mapping")]
@@ -543,6 +573,30 @@ def test_a_change_to_the_recorded_surface_is_found(alt, neu, grund):
     assert quelle.count(alt) == 1, alt
     befunde = _flaechen_befunde(quelle.replace(alt, neu, 1))
     assert any(grund in str(b) for b in befunde), befunde
+
+
+_NEL_ORT = 'echo "downloaded wheel: $got_wheel"\n          test "$got_wheel"'
+
+
+@pytest.mark.parametrize("zeichen", ["\u0085", "\u2028", "\u2029", "\r"], ids=["NEL", "LS", "PS", "CR"])
+def test_a_line_break_two_yaml_readers_read_apart_is_found(zeichen):
+    """Codex, reading r10 of the slice, P1: U+0085 in place of the line feed between the `echo` and the `test` of the wheel
+    digest left the record unchanged. Each line break YAML 1.1 and 1.2 read apart is a finding, in a job and in the frame."""
+    quelle = WORKFLOW.read_text(encoding="utf-8")
+    assert quelle.count(_NEL_ORT) == 1
+    im_job = quelle.replace(_NEL_ORT, _NEL_ORT.replace("\n", zeichen, 1), 1)
+    assert any("a character YAML readers read apart" in str(b) for b in _flaechen_befunde(im_job))
+    im_rahmen = quelle.replace("\njobs:\n", f"\n# x{zeichen}y\njobs:\n", 1)
+    assert any("a character YAML readers read apart" in str(b) for b in _flaechen_befunde(im_rahmen))
+
+
+@pytest.mark.parametrize("zeichen", ["\ufeff", "\u202e", "\u200b", "\x00", "\x1b"],
+                         ids=["byte order mark", "right-to-left override", "zero width space", "NUL", "escape"])
+def test_a_format_or_control_character_in_the_source_is_found(zeichen):
+    quelle = WORKFLOW.read_text(encoding="utf-8")
+    befunde = _flaechen_befunde(quelle.replace("      - name: Install cryptography",
+                                               f"      - name: Install{zeichen} cryptography", 1))
+    assert any("a character YAML readers read apart" in str(b) for b in befunde), befunde
 
 
 def test_a_comment_is_no_part_of_the_record():
