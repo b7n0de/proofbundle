@@ -176,6 +176,13 @@ after the merge (see *Release ordering* above).
 - [ ] There is no approval prompt: the `pypi` environment has no required reviewer, so the tag push
       above already publishes (see *One-time setup*).
 - [ ] Confirm the `publish-pypi` **digest gate** passed (published == attested) in the job log.
+- [ ] **After any run that did not end green, read the releases of the tag on GitHub yourself.** The notice
+      steps of `release.yml` report what they find in the releases they read, when they run: after the draft
+      step was reached, or after a build that succeeded. Whether this run made a draft they find is not
+      measured, and a run that is forced to stop or loses its runner reports nothing.
+      `gh api "repos/b7n0de/proofbundle/releases?per_page=100" --jq '.[] | select(.tag_name == "vX.Y.Z") | {id, draft}'`
+      lists every release of the tag among the newest 100 with its id and draft state. A draft is discarded by its
+      id, never by its tag, and a published release is not deleted.
 - [ ] After publish: verify the PyPI page shows the **PEP 740 attestation**, and that the wheel's
       sha256 on PyPI equals the attested subject digest and the `SHA256SUMS` on the GitHub Release.
 - [ ] `pip install proofbundle==X.Y.Z && proofbundle demo` from a clean environment → exit 0.

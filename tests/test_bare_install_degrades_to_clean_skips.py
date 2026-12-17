@@ -40,7 +40,7 @@ TESTS = REPO / "tests"
 PYPROJECT = REPO / "pyproject.toml"
 
 #: Distribution names that map to a different import name.
-_IMPORTNAME = {"PyYAML": "yaml", "sd-jwt": "sd_jwt", "inspect_ai": "inspect_ai"}
+_IMPORTNAME = {"PyYAML": "yaml", "sd-jwt": "sd_jwt", "inspect_ai": "inspect_ai", "markdown-it-py": "markdown_it"}
 #: Always present with the runner itself; guarding it would be noise.
 _IMMER_DA = {"pytest"}
 

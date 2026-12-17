@@ -432,6 +432,10 @@ AUSGESCHLOSSEN = {
     # 2026-12-07, owner answer B on card OA-969bbef1b7: checks the files one tag run attaches to its draft
     # release against the output of that run's attestation step. None of them exists in an installed package.
     "release_page_files_match_attested.py": "checks dist/, release-assets/ and the attestation output of one tag run; none exists in an installed package",
+    # 2026-12-16, the release page of the tag: both read what one tag run made on GitHub (the release, the
+    # listings of a run that did not end green). An installed package has no tag run and no release.
+    "release_page_matches_notes.py": "reads the release one tag run made against the house-form file of the tag; no tag run in an installed package",
+    "release_orphan_notice.py": "reads the release listings of a tag run that did not end green; no tag run in an installed package",
 }
 
 #: Vom MANIFEST global ausgeschlossen (`global-exclude *.py[cod]`), also nie eine Entscheidung

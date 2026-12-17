@@ -152,6 +152,12 @@ def test_der_sweep_flutet_nicht():
         f"the repair is not here: only {len(neue)} additional shapes. Without this line the rest "
         f"of this case would be vacuously true")
     dateien = set()
+    # THE DECLARED PLACES OF THE SOURCE VERSION ARE NO FLOOD (2026-12-12): its notes and its page in the house form carry
+    # their own version by construction and are kept current by Check 4. Only the DECLARED matches leave the count; any
+    # other match in the same file still counts (Codex riegel_r3, P2: the first form skipped the whole file).
+    erklaert: dict = {}
+    for rel_e, muster_e, _b in g._versionsgebundene_stellen(REPO, g._source_version(REPO)[0]):
+        erklaert.setdefault(rel_e, []).append(muster_e)
     for rel in rc.stdout.splitlines():
         if rel.startswith(g._SWEEP_EXCLUDE_PREFIXES) or rel == str(TOR.relative_to(REPO)):
             continue
@@ -159,6 +165,8 @@ def test_der_sweep_flutet_nicht():
             t = (REPO / rel).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        for muster_e in erklaert.get(rel, []):
+            t = muster_e.sub("", t)
         if any(m.search(t) for _, m in neue):
             dateien.add(rel)
     assert len(dateien) <= 3, f"the sweep matches {len(dateien)} files: {sorted(dateien)}"
@@ -1108,3 +1116,37 @@ def test_CONTROL_without_notes_of_the_source_version_nothing_is_tracked_for_them
     g = _gate()
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "6.2.1"\n', encoding="utf-8")
     assert not [f for f in g.check_tracked_places(tmp_path, "6.2.1") if "RELEASE_NOTES" in f]
+
+
+# ── 7.0.0: the page of the source version in the house form carries its URLs at the tag (2026-12-12) ───────────────
+
+_HAUS_700 = "release_notes/RELEASE_NOTES_v7.0.0_house_form.md"
+_AM_TAG = "https://raw.githubusercontent.com/b7n0de/proofbundle/v7.0.0/assets/x.png"
+
+
+def _hausbaum(tmp_path, rel: str) -> pathlib.Path:
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "7.0.0"\n', encoding="utf-8")
+    (tmp_path / "release_notes").mkdir(exist_ok=True)
+    (tmp_path / rel).write_text(f'<img alt="p" src="{_AM_TAG}">\n\n```sh\npython -m pip install --upgrade proofbundle==7.0.0\n'
+                                f"```\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_RED_the_house_form_page_of_the_source_version_declares_its_urls_at_the_tag(tmp_path, monkeypatch):
+    """The house form asks for the image and the links of the head at the tag of the version. In the page of the source
+    version that is declared, as the install line of its notes is."""
+    g = _gate()
+    repo = _hausbaum(tmp_path, _HAUS_700)
+    monkeypatch.setattr(g, "_tracked_files", lambda _repo: [_HAUS_700])
+    assert g.check_undeclared_places(repo, "7.0.0") == []
+
+
+def test_CONTROL_a_url_at_the_tag_in_another_file_is_still_a_finding(tmp_path, monkeypatch):
+    g = _gate()
+    rel = "docs/PAGE.md"
+    repo = _hausbaum(tmp_path, _HAUS_700)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / rel).write_text(f"See {_AM_TAG}.\n", encoding="utf-8")
+    monkeypatch.setattr(g, "_tracked_files", lambda _repo: [_HAUS_700, rel])
+    funde = g.check_undeclared_places(repo, "7.0.0")
+    assert funde and all(rel in f for f in funde), funde

@@ -1482,11 +1482,11 @@ _OPTIONAL_EXTRAS = {
     "scitt": {"cbor2": "cbor2"},
     "pytest": {"pytest": "pytest"},
     "test": {"pytest": "pytest", "hypothesis": "hypothesis", "pyyaml": "yaml", "jsonschema": "jsonschema",
-             "sd-jwt": "sd_jwt", "rfc8785": "rfc8785"},
+             "sd-jwt": "sd_jwt", "rfc8785": "rfc8785", "markdown-it-py": "markdown_it"},
     "inspect": {"inspect-ai": "inspect_ai"},
     "dev": {"pytest": "pytest", "ruff": "ruff", "jsonschema": "jsonschema", "mypy": "mypy", "build": "build",
             "hypothesis": "hypothesis", "rfc8785": "rfc8785", "sd-jwt": "sd_jwt", "pyyaml": "yaml",
-            "inspect-ai": "inspect_ai", "cbor2": "cbor2"},
+            "inspect-ai": "inspect_ai", "cbor2": "cbor2", "markdown-it-py": "markdown_it"},
 }
 
 #: The core dependencies (``[project].dependencies``), by the same two names. A missing core dependency is a
