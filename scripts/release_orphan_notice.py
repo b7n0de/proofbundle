@@ -81,7 +81,7 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
         unklar = [str(r.get("id")) for r in eigene if type(r.get("draft")) is not bool]
         # AN ENTRY WITHOUT A READABLE TAG IS NO ENTRY WITHOUT THIS TAG (reading r4, P2 4): whether it carries the tag is
         # not read, so "none carries the tag" is not said while one stands in the listing.
-        ohne_tag = [str(r.get("id")) for r in liste if type(r.get("tag_name")) is not str]
+        ohne_tag = [str(r.get("id")) for r in liste if type(r.get("tag_name")) is not str or not r.get("tag_name")]
         if ohne_tag:
             zeilen.append(f"::warning title=Release state not readable::{vorn} The listing holds {len(ohne_tag)} release(s) "
                           f"(id {', '.join(ohne_tag)}) without a readable tag; whether one of them carries {tag} is NOT "
@@ -114,8 +114,11 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
         else:
             d = nach_id.get("draft")
             zustand = "a draft" if d is True else "public" if d is False else "of no readable draft state"
-            zeilen.append(f"::notice title=The release of this run, read by its id::The release id {release_id} carries "
-                          f"the tag {nach_id.get('tag_name')!r} and is {zustand}, read directly by its id.")
+            # A TAG IS A STRING THAT IS NOT EMPTY (Codex, reading r5 of the slice, P2 5): a missing tag was printed as None.
+            t = nach_id.get("tag_name")
+            welcher = f"carries the tag {t!r}" if type(t) is str and t else "has a tag that is NOT MEASURED"
+            zeilen.append(f"::notice title=The release of this run, read by its id::The release id {release_id} {welcher} "
+                          f"and is {zustand}, read directly by its id.")
     return zeilen
 
 

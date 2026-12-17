@@ -383,6 +383,11 @@ def test_a_tagline_is_one_run_of_bold_as_the_parser_renders_it():
     leer = "** Portable evidence for AI work, verifiable offline. Integrity, not truth **"
     befunde = _befunde(_neu().replace(alt, leer, 1), readme=README.replace(alt, leer, 1))
     assert any("is not the tagline" in b for b in befunde), befunde
+    # Codex, reading r5, P1 6: strong emphasis around HTML alone shows no tagline, on the page and in the README.
+    unsichtbar = "**<span></span>**"
+    assert not M._ist_leitsatz(unsichtbar) and not M._ist_leitsatz("**` `**") and M._ist_leitsatz("**`x`**")
+    befunde = _befunde(_neu().replace(alt, unsichtbar, 1), readme=README.replace(alt, unsichtbar, 1))
+    assert any("is not the tagline" in b for b in befunde), befunde
 
 
 def test_a_tagline_with_an_escape_is_read_alike_in_the_readme_and_on_the_page():

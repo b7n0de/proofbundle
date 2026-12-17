@@ -80,10 +80,10 @@ jobs:
     # the tag, checks the tag text and the page and records the digest of the page as `notes-sha256`. build-and-attest
     # needs this job and holds the page it reads again to that digest; it runs no package code for the page. The contract
     # that every other job needs the job of the gate names this job as its one exception
-    # (tests/test_release_digests_resolve_at_the_tag.py), read as a closed surface: a job the gate job needs, which can only
-    # read, requests no OIDC token, has no `env`, uses no action but the pinned checkout and setup-python with their named
-    # inputs, and takes no expression but the output of its own step, so no context such as `github` or `secrets` reaches
-    # it (Codex, reading r4 of the slice, P1 1). What it does not cover,
+    # (tests/test_release_digests_resolve_at_the_tag.py), read as a closed surface: a job the gate job needs, which runs on a
+    # GitHub-hosted Ubuntu runner, can only read, requests no OIDC token, has no `env`, uses no action but the pinned
+    # checkout and setup-python with their named inputs, and takes no expression but the output of a step it has, so no
+    # context such as `github` or `secrets` reaches it (Codex, readings r4 and r5 of the slice). What it does not cover,
     # named: the three installs of build-and-attest itself (cryptography, build, rfc8785) stay next to `id-token: write`
     # until their own supply-chain slice before the tag of 7.1.0.
     runs-on: ubuntu-latest

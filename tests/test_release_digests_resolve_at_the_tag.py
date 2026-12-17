@@ -99,7 +99,10 @@ def _liste(needs) -> list:
 _JOB_SCHLUESSEL = {"runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
 _SCHRITT_SCHLUESSEL = {"name", "id", "run", "uses", "with"}
 _ACTION_EINGABEN = {"actions/checkout": {"fetch-depth", "persist-credentials"}, "actions/setup-python": {"python-version"}}
-_AUSGABE = re.compile(r"\$\{\{\s*steps\.[A-Za-z0-9_-]+\.outputs\.[A-Za-z0-9_-]+\s*\}\}")
+_AUSGABE = re.compile(r"\$\{\{\s*steps\.([A-Za-z0-9_-]+)\.outputs\.[A-Za-z0-9_-]+\s*\}\}")
+#: The runners the exception assumes: GitHub-hosted Ubuntu images, a fresh virtual machine per job (Codex, reading r5 of
+#: the slice, P1 3: a self-hosted runner can hold files, processes or credentials whatever the permissions of the job).
+_GEHOSTETE_RUNNER = {"ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"}
 
 
 def _ausdruecke(wert) -> list:
@@ -113,25 +116,34 @@ def _ausnahme_vor_dem_tor(wf: dict, tor: str, andere: str) -> bool:
     17 December 2026). The check of the release page installs a parser from the index; it runs in a job of its own
     before the gate job, so that no package code runs next to `id-token: write`. Such a job is admitted only when all of
     this holds, read as a closed surface: the gate job needs it; it has no key but `_JOB_SCHLUESSEL` (so no `needs`, `if`,
-    `environment`, `env`, `container`, `services`, `defaults` or `strategy`), its permissions are exactly
-    `contents: read`, and the workflow has no `env`; each step has no key but `_SCHRITT_SCHLUESSEL` (so no `env`); every
+    `environment`, `env`, `container`, `services`, `defaults` or `strategy`), it runs on a GitHub-hosted Ubuntu image
+    (`_GEHOSTETE_RUNNER`), its permissions are exactly `contents: read`, and the workflow has no `env`; each step has no key but `_SCHRITT_SCHLUESSEL` (so no `env`); every
     action is the checkout or the setup of Python pinned to a full commit, with no input but `_ACTION_EINGABEN`, and the
-    checkout keeps no credential in .git/config; and the only expressions are outputs of its own steps under `outputs`.
+    checkout keeps no credential in .git/config; and the only expressions are outputs of steps this job has, under
+    `outputs`.
     Anything else must need the gate job.
 
     THE BOUNDARY THIS HOLDS, NAMED (Codex, readings r3 and r4): no expression reaches a context such as `github` or
     `secrets`, so nothing beyond the job token is passed in. The job token itself can only read: the checkout action
-    receives it as its default input, and its post step runs on the same runner after the other steps."""
+    receives it as its default input, and its post step runs on the same runner after the other steps. ASSUMED, not
+    measured here: that a GitHub-hosted runner is a fresh machine per job, as GitHub documents it."""
     jobs = wf.get("jobs") or {}
     j = jobs.get(andere) or {}
     if andere not in _liste((jobs.get(tor) or {}).get("needs")) or "env" in wf:
         return False
     if set(j) - _JOB_SCHLUESSEL or j.get("permissions") != {"contents": "read"}:
         return False
-    ausgaben = j.get("outputs") or {}
-    if not isinstance(ausgaben, dict) or not all(isinstance(w, str) and _AUSGABE.fullmatch(w.strip()) for w in ausgaben.values()):
+    if not isinstance(j.get("runs-on"), str) or j.get("runs-on") not in _GEHOSTETE_RUNNER:
         return False
     schritte = j.get("steps") or []
+    eigene_ids = {s.get("id") for s in schritte if isinstance(s, dict) and isinstance(s.get("id"), str)}
+    ausgaben = j.get("outputs") or {}
+    if not isinstance(ausgaben, dict):
+        return False
+    for w in ausgaben.values():
+        m = _AUSGABE.fullmatch(w.strip()) if isinstance(w, str) else None
+        if not m or m.group(1) not in eigene_ids:   # the output of a step this job has (reading r5, P2 4)
+            return False
     if _ausdruecke({k: w for k, w in j.items() if k != "outputs"}):
         return False
     auschecken = 0
@@ -183,7 +195,7 @@ _CO, _SP = "actions/checkout@" + "3d" * 20, "actions/setup-python@" + "6d" * 20
 def _vor_dem_tor(**aenderung) -> dict:
     """A workflow with a gate job `t`, a job `p` before it as Way A shapes it, and a job `n` after it; `aenderung` replaces
     or removes (value None) keys of `p`, or of the gate job with the key `t_needs`."""
-    p = {"runs-on": "x", "permissions": {"contents": "read"},
+    p = {"runs-on": "ubuntu-latest", "permissions": {"contents": "read"},
          "steps": [{"uses": _CO, "with": {"persist-credentials": False}}, {"uses": _SP}, {"run": "python scripts/a.py"}]}
     t_needs = aenderung.pop("t_needs", "p")
     for k, v in aenderung.items():
@@ -199,7 +211,8 @@ def _vor_dem_tor(**aenderung) -> dict:
 
 def test_the_job_before_the_gate_is_admitted_as_way_a_shapes_it():
     assert _brauchen_den_torjob(_vor_dem_tor(), "t") == []
-    mit_ausgabe = _vor_dem_tor(outputs={"o": "${{ steps.s.outputs.x }}"})
+    mit_ausgabe = _vor_dem_tor(outputs={"o": "${{ steps.s.outputs.x }}"},
+                               steps=[{"uses": _CO, "with": {"persist-credentials": False}}, {"id": "s", "run": "true"}])
     assert _brauchen_den_torjob(mit_ausgabe, "t") == []
 
 
@@ -237,6 +250,9 @@ def test_a_workflow_env_takes_the_exception_away():
     ({"defaults": {"run": {"shell": "x"}}}, "defaults of its own"),
     ({"steps": [{"uses": _CO, "with": {"persist-credentials": False, "repository": "someone/x"}}]}, "another input"),
     ({"steps": [{"uses": _CO, "with": {"persist-credentials": False}}, {"run": "x", "with": {"a": "b"}}]}, "with on a run"),
+    ({"runs-on": "self-hosted"}, "a self-hosted runner"),
+    ({"runs-on": ["self-hosted", "linux"]}, "runner labels"),
+    ({"outputs": {"o": "${{ steps.foreign.outputs.value }}"}}, "the output of a step the job does not have"),
     ({"if": "always()"}, "it runs under a condition"),
     ({"needs": "n"}, "it needs another job"),
     ({"environment": "pypi"}, "it runs in an environment"),
@@ -245,7 +261,7 @@ def test_a_workflow_env_takes_the_exception_away():
 ], ids=["not needed by the gate", "write", "id-token", "inherited permissions", "job env token", "step secret",
         "token by index", "secret by index", "another action", "checkout by tag", "checkout token", "checkout key",
         "github context", "secrets in the shell", "expression in the shell", "foreign output", "container", "defaults",
-        "another input", "with on a run",
+        "another input", "with on a run", "self-hosted", "labels", "missing step",
         "condition", "needs a job", "environment", "credential kept", "no checkout"])
 def test_a_job_that_is_not_the_named_exception_must_need_the_gate(aenderung, grund):
     """Gate meta: each way out of the exception falls back on the contract, so the job must need the gate job."""

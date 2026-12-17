@@ -312,37 +312,85 @@ def _installiert(zeile: str) -> bool:
     return any(a == "-m" and b in ("pip", "ensurepip") for a, b in zip(woerter, woerter[1:]))
 
 
-#: The three installs of build-and-attest, each bound to its job and to the start of its step name, named until their own
-#: supply-chain slice before the tag of 7.1.0. No other install runs in a job that can write or request an OIDC token, and
-#: these three run nowhere else (reading r4, P1 2: the allowed lines were allowed by their text alone).
-_BENANNTE_INSTALLATIONEN = {
-    ("build-and-attest", "Install cryptography", 'python -m pip install "cryptography>=42"'),
-    ("build-and-attest", "Build sdist and wheel", "python -m pip install build"),
-    ("build-and-attest", "Built bytes", 'python -m pip install "rfc8785==0.1.4"'),
+def _befehle(run: str) -> list:
+    """The logical command lines of a `run:` text: comment lines dropped, and a line ending in a backslash joined with the
+    next one, as the shell reads a continued line (Codex, reading r5 of the slice, P1 2: `pip\\` and `3 install` on two
+    lines ran as `pip3 install` and passed). NAMED LIMIT: a name assembled from parts inside one word (quotes or escapes
+    within it) is not read; this reading finds the installers it knows by name, it does not decide every shell text."""
+    zeilen, jetzt = [], ""
+    for z in run.splitlines():
+        if not jetzt and z.lstrip().startswith("#"):
+            continue
+        if z.endswith("\\") and not z.endswith("\\\\"):
+            jetzt += z[:-1]
+            continue
+        jetzt += z
+        if jetzt.strip():
+            zeilen.append(" ".join(jetzt.split()))
+        jetzt = ""
+    if jetzt.strip():
+        zeilen.append(" ".join(jetzt.split()))
+    return zeilen
+
+
+#: The three installs of build-and-attest, named until their own supply-chain slice before the tag of 7.1.0. Each is bound
+#: to its job, to exactly one step of that job whose name starts as given, to the whole command text of that step and to
+#: its whole environment (Codex, reading r5 of the slice, P1 1: `PIP_REQUIREMENT` in the environment of an allowed line
+#: adds packages to it, and a second step of the same name start passed as well).
+_BENANNTE_SCHRITTE = {
+    ("build-and-attest", "Install cryptography"): (['python -m pip install "cryptography>=42"'], None),
+    ("build-and-attest", "Build sdist and wheel"): (
+        ["python -m pip install build",
+         "python scripts/build_reproducible.py --outdir dist --with-wheel --expect-backend-from .github/build-constraints.txt"],
+        {"PIP_CONSTRAINT": "${{ github.workspace }}/.github/build-constraints.txt"}),
+    ("build-and-attest", "Built bytes"): (
+        ['python -m pip install "rfc8785==0.1.4"',
+         'python scripts/release_dist_matches_signed_candidate.py --version "${GITHUB_REF_NAME#v}"'], None),
 }
+#: Variables through which pip or uv take requirements, indexes or configuration from the environment.
+_PIP_UMGEBUNG = re.compile(r"(?i)^(?:PIP_|UV_|PIPX_|PYTHONUSERBASE$|PYTHONPATH$|PYTHONSTARTUP$)")
 
 
-def _benannt(job: str, schritt: str, zeile: str) -> bool:
-    return any(job == j and str(schritt or "").startswith(s) and zeile == z for j, s, z in _BENANNTE_INSTALLATIONEN)
+def _benannt(job: str, steps: list, s: dict) -> bool:
+    """Whether step `s` of `job` is one of the named three: the only step of its job with that name start, holding exactly
+    the recorded command lines and exactly the recorded environment."""
+    for (j, anfang), (befehle, umgebung) in _BENANNTE_SCHRITTE.items():
+        if job != j or not str(s.get("name") or "").startswith(anfang):
+            continue
+        gleichnamig = [x for x in steps if str(x.get("name") or "").startswith(anfang)]
+        return len(gleichnamig) == 1 and _befehle(s.get("run") or "") == befehle and (s.get("env") or None) == umgebung
+    return False
 
 
 def _seitencode_befunde(wf: dict) -> list:
     """WAY A AS A RULE OVER THE WHOLE WORKFLOW (finding 1 of Codex, reading r2 of the release page slice). In a job whose
     permissions are not exactly `contents: read` (write access, `id-token: write`, or the permissions of the workflow):
     no step runs the code that checks the page (the parser from its requirements file and the two scripts that render and
-    check), and every package install is one of the three named ones (`_BENANNTE_INSTALLATIONEN`), so a parser brought in
-    another way is found as well (reading r3, P1 2). The allowed surface is named, everything outside it is a finding."""
+    check); a step that installs with an installer this reading knows by name (`_installiert`, over the logical lines of
+    `_befehle`) is one of the three named steps (`_BENANNTE_SCHRITTE`), each bound to its job, to one step, to its whole
+    command text and to its whole environment; and no environment of the workflow, the job or a step configures pip or uv
+    (`_PIP_UMGEBUNG`) outside those steps. NAMED LIMITS: a program that installs from its own code, a command built at run
+    time and a name assembled inside one word are not seen; this is a reading of the installers it knows, not a decision
+    over every shell text."""
     befunde = []
     for name, job in (wf.get("jobs") or {}).items():
         if job.get("permissions") == {"contents": "read"}:
             continue
-        for s in job.get("steps") or []:
-            befehle = [z.strip() for z in (s.get("run") or "").splitlines() if z.strip() and not z.lstrip().startswith("#")]
+        steps = job.get("steps") or []
+        for ort, umgebung in (("workflow", wf.get("env")), ("job " + name, job.get("env"))):
+            for k in umgebung or {}:
+                if _PIP_UMGEBUNG.match(str(k)):
+                    befunde.append(((name, ort), f"configures pip or uv from the environment: {k}"))
+        for s in steps:
+            befehle = _befehle(s.get("run") or "")
             treffer = [c for c in _SEITENCODE if any(c in z for z in befehle)]
             if treffer:
                 befunde.append(((name, s.get("name")), f"runs {treffer} with permissions {job.get('permissions')}"))
+            benannt = _benannt(name, steps, s)
+            if not benannt and any(_PIP_UMGEBUNG.match(str(k)) for k in s.get("env") or {}):
+                befunde.append(((name, s.get("name")), "configures pip or uv from the environment"))
             for z in befehle:
-                if _installiert(z) and not _benannt(name, s.get("name"), z):
+                if _installiert(z) and not benannt:
                     befunde.append(((name, s.get("name")), f"installs outside the named three: {z[:80]!r}"))
     return befunde
 
@@ -403,8 +451,54 @@ def test_an_install_outside_the_named_three_is_found_in_a_job_that_can_do_more(b
     wf["jobs"]["j"]["steps"][0]["env"] = {"GH_TOKEN": "${{ github.token }}"}
     assert any("installs a package" in b for _, b in _token_befunde(wf, REPO)), befehl
     benannt = {"jobs": {"build-and-attest": {"permissions": _KANN_MEHR, "steps": [
-        {"name": s + " and more", "run": z} for _, s, z in sorted(_BENANNTE_INSTALLATIONEN)]}}}
+        {"name": anfang + " and more", "run": "\n".join(befehle), **({"env": umgebung} if umgebung else {})}
+        for (_, anfang), (befehle, umgebung) in sorted(_BENANNTE_SCHRITTE.items())]}}}
     assert _seitencode_befunde(benannt) == []
+
+
+def _baujob(**aenderung) -> dict:
+    """build-and-attest with the three named steps as the workflow holds them, and `aenderung` applied."""
+    steps = [{"name": anfang + " (named)", "run": "\n".join(befehle), **({"env": dict(umgebung)} if umgebung else {})}
+             for (_, anfang), (befehle, umgebung) in sorted(_BENANNTE_SCHRITTE.items())]
+    job = {"permissions": _KANN_MEHR, "steps": steps}
+    for k, v in aenderung.items():
+        if k == "schritt":
+            steps.append(v)
+        elif k == "env_des_bauschritts":
+            next(s for s in steps if s["name"].startswith("Build sdist"))["env"].update(v)
+        else:
+            job[k] = v
+    return {"jobs": {"build-and-attest": job}}
+
+
+def test_the_three_named_steps_pass_as_they_stand():
+    assert _seitencode_befunde(_baujob()) == []
+
+
+@pytest.mark.parametrize("aenderung, grund", [
+    ({"env_des_bauschritts": {"PIP_REQUIREMENT": "page-requirements.txt"}}, "requirements from the environment"),
+    ({"env": {"PIP_CONFIG_FILE": "x.conf"}}, "pip configured for the job"),
+    ({"schritt": {"name": "Install cryptography again", "run": 'python -m pip install "cryptography>=42"'}},
+     "a second step of the same name start"),
+    ({"schritt": {"name": "s", "run": "pip\\\n3 install markdown-it-py\npython3 -c 'import markdown_it'"}},
+     "an installer on a continued line"),
+    ({"schritt": {"name": "s", "run": "echo a && \\\n  /usr/bin/pip install x"}}, "a path on a continued line"),
+], ids=["PIP_REQUIREMENT", "PIP_CONFIG_FILE", "second step", "continued pip3", "continued path"])
+def test_a_named_install_moved_out_of_its_bounds_is_found(aenderung, grund):
+    """Gate meta of Codex, reading r5 of the slice, P1 1 and P1 2: each way out of the three bound steps is found."""
+    assert _seitencode_befunde(_baujob(**aenderung)), grund
+
+
+def test_the_workflow_holds_the_three_named_steps_exactly():
+    """The binding is read against the workflow itself: each named step exists once, with the recorded commands and
+    environment, so a change to one of them is a finding until the binding is changed with it in review."""
+    import yaml  # noqa: PLC0415
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    for (job, anfang), (befehle, umgebung) in _BENANNTE_SCHRITTE.items():
+        steps = jobs[job]["steps"]
+        s = [x for x in steps if str(x.get("name") or "").startswith(anfang)]
+        assert len(s) == 1 and _befehle(s[0].get("run") or "") == befehle and (s[0].get("env") or None) == umgebung, anfang
+        assert _benannt(job, steps, s[0]), anfang
 
 
 def test_build_and_attest_builds_only_on_the_page_the_check_recorded(tmp_path):
@@ -728,9 +822,10 @@ def test_a_listing_that_is_no_list_of_releases_is_not_measured(tmp_path, roh):
 @pytest.mark.parametrize("objekte, erwartet", [
     ([{}], "without a readable tag"),
     ([{"id": 7, "tag_name": 9, "draft": True}], "without a readable tag"),
+    ([{"id": 12, "tag_name": ""}], "without a readable tag"),
     ([_release("x") | {"draft": 1}], "names no draft state"),
     ([_release("x") | {"draft": "true"}], "names no draft state"),
-], ids=["empty object", "tag not a string", "draft 1", "draft a string"])
+], ids=["empty object", "tag not a string", "empty tag", "draft 1", "draft a string"])
 def test_an_entry_the_notice_cannot_read_is_not_measured(tmp_path, objekte, erwartet):
     """Codex, reading r4 of the release page slice, P2 4: an object without a readable tag made the notice say that no
     release carries the tag, and `draft: 1` compared equal to True and fell out of every list. Now each is NOT MEASURED."""
@@ -741,6 +836,16 @@ def test_an_entry_the_notice_cannot_read_is_not_measured(tmp_path, objekte, erwa
     assert "not published now" not in out and "IS public" not in out, out
     if erwartet == "names no draft state":   # the id of the run IS listed with the tag, so it is not said to be missing
         assert "is not listed" not in out, out
+
+
+def test_the_release_read_by_its_id_without_a_tag_names_the_tag_not_measured(tmp_path):
+    """Codex, reading r5 of the slice, P2 5: the release read by its id without a tag was said to carry the tag None."""
+    for objekt in ({"id": REL_ID, "draft": True}, {"id": REL_ID, "draft": True, "tag_name": ""}):
+        eins = tmp_path / "eins.json"
+        eins.write_text(json.dumps(objekt), encoding="utf-8")
+        rc, out = _notice(tmp_path, json.dumps([]), "--release-id", str(REL_ID), "--release-by-id-json", str(eins))
+        assert rc == 0 and "has a tag that is NOT MEASURED and is a draft" in out, out
+        assert "the tag None" not in out and "the tag ''" not in out, out
 
 
 @pytest.mark.parametrize("draft", [1, [], {}, None, "false"])
@@ -898,8 +1003,8 @@ def _token_befunde(wf: dict, repo: Path) -> list:
             if not _hat_token(wf.get("env"), job.get("env"), s.get("env"), s.get("with")):
                 continue
             wer = (name, s.get("name"))
-            befehle = [z.strip() for z in (s.get("run") or "").splitlines() if z.strip() and not z.strip().startswith("#")]
-            if any(_installiert(z) for z in befehle):   # every installer this reading knows (readings r3 and r4, P1 2)
+            befehle = _befehle(s.get("run") or "")
+            if any(_installiert(z) for z in befehle):   # every installer this reading knows (readings r3 to r5, P1 2)
                 befunde.append((wer, "installs a package"))
             for z in befehle:
                 for aufruf in _PYTHON.findall(z):

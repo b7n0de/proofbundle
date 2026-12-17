@@ -174,7 +174,8 @@ def _ist_leitsatz(zeile: str) -> bool:
     """A tagline: the whole line renders as ONE run of strong emphasis, read from the inline tokens of the parser (Codex,
     reading r4 of the slice, P1 3: `** hi **` renders no bold and passed a reading of the delimiters, and ``**Use `**`
     here**`` renders bold and was refused). The line opens with `**`, the strong emphasis the parser opens first closes at
-    the last token, and nothing stands outside it. The same reading for the head of the page and for the README."""
+    the last token, nothing stands outside it, and it holds visible text. The same reading for the head of the page and for
+    the README."""
     if not zeile.startswith("**") or "\n" in zeile:
         return False
     c = [x for x in _inline(zeile) if not (x.type == "text" and x.content == "")]
@@ -185,7 +186,9 @@ def _ist_leitsatz(zeile: str) -> bool:
         tiefe += {"strong_open": 1, "strong_close": -1}.get(x.type, 0)
         if tiefe == 0 and i != len(c) - 1:
             return False   # the first run closed before the end: something stands outside it
-    return True
+    # VISIBLE TEXT INSIDE IT (Codex, reading r5 of the slice, P1 6): `**<span></span>**` renders strong emphasis around HTML
+    # alone and shows nothing. A tagline holds text or code that is not blank.
+    return bool("".join(x.content for x in c if x.type in ("text", "code_inline")).strip())
 _URL = re.compile(r"(?:https?://|www\.)[^\s)<>\]\"']+", re.I)
 #: A bare URL as GitHub's autolink extension starts it (Codex riegel_r6 finding 3): at the start, after white space or after
 #: * _ ~ (, then a scheme or `www.` (the extended www autolink of GFM, Codex reading r1 of the release page slice, P2 8) and
