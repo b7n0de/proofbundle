@@ -435,6 +435,38 @@ def test_a_reference_or_a_code_span_that_renders_a_letter_still_shows_it():
     assert not M._zeigt("<span></span>") and not M._zeigt("[](https://example.org/a1)")
 
 
+_EINSTIEG = "7.0.0 is a major release following 6.6.1"
+_VOR_INSTALL = "The two SVR flags still accept False, their default."
+
+
+def _ersetze_zeile(seite: str, teil: str, neu: str) -> str:
+    zeile = next(z for z in seite.splitlines() if teil in z)
+    return seite.replace(zeile, neu, 1)
+
+
+def test_a_link_reference_definition_is_no_line_of_text():
+    """Codex, reading r8 of the slice, P1 2: `[id]: https://example.org` as the lead renders nothing on the page, and it
+    passed. A line no rendered block of text covers is no line of text (`_dokument`, `_Leser.text_hier`)."""
+    befunde = _befunde(_ersetze_zeile(_neu(), _EINSTIEG, "[id]: https://example.org"))
+    assert befunde, befunde
+    # The control: in the box the line continues the paragraph of `> [!IMPORTANT]`, and a link reference definition
+    # cannot interrupt a paragraph (CommonMark 4.7), so there it renders as text and is a line of text.
+    assert _befunde(_ersetze_zeile(_neu(), "> Some existing calls are refused", "> [id]: https://example.org")) == []
+
+
+def test_a_reference_link_is_read_with_the_definitions_of_its_page():
+    """Codex, reading r8 of the slice, P1 2: `[&#8203;][id]` renders a link whose text is U+200B once `[id]` is defined
+    elsewhere in the page; read alone it showed the letters of its label. Every inline reading resolves the references of
+    the document it stands in, and a visible reference stays visible."""
+    with M._dokument("x\n\n[id]: https://example.org\n"):
+        assert not M._zeigt("[&#8203;][id]") and not M._zeigt("[&#8203;]")
+        assert M._zeigt("[Docs][id]") and M._zeigt("[id]")
+    assert M._zeigt("[&#8203;][id]"), "control: read alone, the label shows, which is the gap the context closes"
+    seite = _ersetze_zeile(_neu(), _EINSTIEG, "[&#8203;][id]")
+    seite = _ersetze_zeile(seite, _VOR_INSTALL, "[id]: https://example.org")
+    assert _befunde(seite)
+
+
 def test_the_closed_definition_keeps_every_part_of_a_valid_page():
     assert M._sichtbar("a") and M._sichtbar("7") and M._ist_leitsatz("**`x`**") and M._punkt("- **K** A sentence.")
 

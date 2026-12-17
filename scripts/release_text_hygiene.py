@@ -39,6 +39,8 @@ Exit 0 sauber, exit 1 bei jeder Verletzung. Read-only.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import contextvars
 import json
 import re
 import subprocess
@@ -240,9 +242,36 @@ def _md():
     return _MD
 
 
+#: THE DOCUMENT A LINE STANDS IN (Codex, reading r8 of the slice, P1 2: a line read alone is not the line GitHub renders;
+#: `[id]: https://example.org` as the lead is a link reference definition and renders nothing, and `[&#8203;][id]` is a
+#: link whose text is U+200B once the definition stands elsewhere in the page). While a page or a README is read, this
+#: holds its link reference definitions and the indices of its lines that no rendered block of text covers.
+_DOKUMENT: "contextvars.ContextVar[tuple | None]" = contextvars.ContextVar("release_text_hygiene_dokument", default=None)
+
+
+@contextlib.contextmanager
+def _dokument(text: str):
+    """Read the lines of TEXT in its context: every inline reading resolves the link reference definitions of TEXT, as
+    GitHub renders the whole page, and `_Leser` knows the lines that no inline content of a block covers (`stumm`)."""
+    env: dict = {}
+    toks = _md().parse(text, env)
+    gedeckt: set = set()
+    for x in toks:
+        if x.type == "inline" and x.map:
+            gedeckt.update(range(x.map[0], x.map[1]))
+    stumm = frozenset(i for i, z in enumerate(text.split("\n")) if i not in gedeckt and z.strip())
+    marke = _DOKUMENT.set((env.get("references", {}), stumm))
+    try:
+        yield
+    finally:
+        _DOKUMENT.reset(marke)
+
+
 def _inline(zeile: str) -> list:
-    """The inline tokens of one line of Markdown as CommonMark reads them."""
-    t = _md().parseInline(zeile)
+    """The inline tokens of one line of Markdown as CommonMark reads them, with the link reference definitions of the
+    document it stands in (`_dokument`), so a reference link reads as the link it renders."""
+    k = _DOKUMENT.get()
+    t = _md().parseInline(zeile, {"references": k[0]} if k else None)
     return t[0].children if t and t[0].children else []
 
 
@@ -410,7 +439,8 @@ def readme_kopf(readme: str) -> "tuple[str | None, str | None]":
     if m is None:
         return None, None
     bild = _BILD.search(m[0])
-    leitsatz = next((z for z in m[0].split("\n") if _ist_leitsatz(z)), None)
+    with _dokument(readme):   # the tagline is read with the link reference definitions of the README
+        leitsatz = next((z for z in m[0].split("\n") if _ist_leitsatz(z)), None)
     return (bild.group(2) if bild else None), leitsatz
 
 
@@ -458,6 +488,13 @@ class _Leser:
 
     def __init__(self, zeilen: "list[str]"):
         self.z, self.i, self.halt = [z.rstrip(" \t") for z in zeilen], 0, None
+        k = _DOKUMENT.get()
+        self.stumm = k[1] if k else frozenset()   # lines no rendered block of text covers (`_dokument`)
+
+    def text_hier(self, zeile: str) -> bool:
+        """Whether the current line is a line of text as the page renders it: `_ist_text`, and covered by a block that
+        renders inline content, so a link reference definition is no line of text."""
+        return self.i not in self.stumm and _ist_text(zeile)
 
     def jetzt(self) -> str:
         return self.z[self.i] if self.i < len(self.z) else "<end of the head>"
@@ -484,7 +521,7 @@ class _Leser:
     def texte(self, hoechstens: int) -> "list[str]":
         """Up to `hoechstens` lines of text, each followed by a blank line."""
         out = []
-        while self.halt is None and len(out) < hoechstens and self.i < len(self.z) and _ist_text(self.z[self.i]):
+        while self.halt is None and len(out) < hoechstens and self.i < len(self.z) and self.text_hier(self.z[self.i]):
             out.append(self.z[self.i])
             self.i += 1
             self.leer()
@@ -497,7 +534,15 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
     """Every finding against the house form of a release page; an empty list when the page holds it. `version` binds the
     head to one release; `readme` gives the image and the tagline; `technical` is the technical text the collapsed block
     must hold byte for byte; `breaking` marks a break that the version does not show; `changelog` is the CHANGELOG whose
-    section of the version may record a break."""
+    section of the version may record a break. Every line is read in the context of the whole page (`_dokument`)."""
+    if "\r" in text:
+        return ["the page holds a carriage return"]
+    with _dokument(text):
+        return _hausform_befunde(text, version, readme, technical, breaking, changelog)
+
+
+def _hausform_befunde(text: str, version: "str | None", readme: "str | None", technical: "str | None",
+                      breaking: bool, changelog: "str | None") -> "list[str]":
     befunde: "list[str]" = []
     if "\r" in text:
         return ["the page holds a carriage return"]
@@ -551,7 +596,7 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
     L.leer()
     L.nimm(lambda z: z == "</div>", "the end of the centred block </div>")
     L.leer()
-    einstieg = L.nimm(_ist_text, "the intro, one line of text")
+    einstieg = L.nimm(L.text_hier, "the intro, one line of text")
     L.leer()
     if einstieg:
         texte.append(einstieg)
@@ -560,7 +605,7 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
     kasten = L.ist("> [!IMPORTANT]")
     if kasten:
         L.i += 1
-        box = L.nimm(lambda z: z.startswith("> ") and _ist_text(z[2:]), "the one line of the box")
+        box = L.nimm(lambda z: z.startswith("> ") and L.text_hier(z[2:]), "the one line of the box")
         if box:
             texte.append(box[2:])
         L.leer()

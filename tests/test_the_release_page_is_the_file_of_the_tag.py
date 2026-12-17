@@ -314,60 +314,6 @@ def _installiert(zeile: str) -> bool:
     return any(a == "-m" and b.split(".")[0] in ("pip", "ensurepip") for a, b in zip(woerter, woerter[1:]))
 
 
-def _abdruck(wert: object) -> str:
-    """The SHA-256 of a parsed YAML value in one canonical JSON form (every key as text, keys sorted), a record of it.
-    Comments are no part of it: they do not run."""
-    def als_text(x: object) -> object:
-        if isinstance(x, dict):
-            return {str(k): als_text(v) for k, v in x.items()}
-        if isinstance(x, list):
-            return [als_text(v) for v in x]
-        return x
-    roh = json.dumps(als_text(wert), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(roh.encode("utf-8")).hexdigest()
-
-
-#: THE JOBS THAT CAN WRITE OR REQUEST AN OIDC TOKEN, AS REVIEWED, AND THE WORKFLOW AROUND THEM (Codex, reading r7 of the
-#: slice, P1 1: `python -m pip.__main__ install` passed the installer reader; readings r3 to r7 each found the next form a
-#: list of installers or of patterns missed, so the surface is closed by a record instead). Each such job is held by the
-#: SHA-256 of its whole mapping (`_abdruck`: its permissions, needs, conditions, environment and every step with every
-#: key), and the workflow outside its jobs (triggers, concurrency, permissions, defaults) by the same. A job of that kind
-#: that is not recorded, a recorded one that is missing or reads only, and any change to one of them or to the workflow
-#: around them is a finding until the record changes with it, in the review of that change. A job without `permissions`
-#: counts as one that can write. What the recorded jobs do is the workflow itself, which the page-code and installer
-#: readers below judge as well. NOT HELD: the code of a script a step runs from the repository, the code of a pinned
-#: action, and what earlier steps leave on the runner (see `_BENANNTE_SCHRITTE`).
-_GEPRUEFTE_JOBS = {
-    "build-and-attest": "3066b3ff4c966681519a84252e895d8df758ae8bad07283e5d33383efa51fa0b",
-    "check-draft-page": "a09aa4ed3cd9da1b777195910c29b4d9f82a14dad336d85596054284ff20435e",
-    "orphan-draft-notice": "a1f15d4a154ff967490ad0fae1adc1c6c299de1c349e5b7784cd522624f502ef",
-    "publish-pypi": "50bd3e1c4e02c4fa9da840fc4788fb1dea0a76c3ad80cb3ed1d8e3a44e15b947",
-    "publish-release": "649285114e1944baf2fd2f22987f421d64d7e9b6425e7b552782083c46771448",
-}
-_GEPRUEFTER_RAHMEN = "ee1ae9f69a8305ad8d2f5b84f75c823a3fcac1af8e37406a641310a3412d9c48"
-
-
-def _privilegiert(job: dict) -> bool:
-    return not isinstance(job, dict) or job.get("permissions") != {"contents": "read"}
-
-
-def _flaechen_befunde(wf: dict) -> list:
-    """Every way the workflow leaves the recorded surface (`_GEPRUEFTE_JOBS`, `_GEPRUEFTER_RAHMEN`)."""
-    befunde = []
-    if _abdruck({k: v for k, v in wf.items() if k != "jobs"}) != _GEPRUEFTER_RAHMEN:
-        befunde.append(("workflow", "the workflow outside its jobs is not the one recorded"))
-    jobs = wf.get("jobs") or {}
-    priv = {n for n, j in jobs.items() if _privilegiert(j)}
-    for n in sorted(priv - set(_GEPRUEFTE_JOBS)):
-        befunde.append((n, "a job that can write or request an OIDC token is not recorded"))
-    for n in sorted(set(_GEPRUEFTE_JOBS) - priv):
-        befunde.append((n, "a recorded job is missing or can only read"))
-    for n in sorted(priv & set(_GEPRUEFTE_JOBS)):
-        if _abdruck(jobs[n]) != _GEPRUEFTE_JOBS[n]:
-            befunde.append((n, "the job is not the one recorded"))
-    return befunde
-
-
 def _befehle(run: str) -> list:
     """The logical command lines of a `run:` text: comment lines dropped, and a line ending in a backslash joined with the
     next one, as the shell reads a continued line (Codex, reading r5 of the slice, P1 2: `pip\\` and `3 install` on two
@@ -457,40 +403,141 @@ def _seitencode_befunde(wf: dict) -> list:
     return befunde
 
 
+def _knoten(n: object) -> object:
+    """A YAML node as its kind, its tag, its style and its raw text, children in source order (`yaml.compose`). Two
+    sources that any YAML reader could read apart give two values: the raw text of a plain scalar is kept, so `false`
+    and `no`, and the keys `on` and `true`, stay apart, whatever the YAML 1.1 resolution of PyYAML makes of them (Codex,
+    reading r8 of the slice, P1 1: `yaml.safe_load` made each pair one value, while GitHub reads a plain `no` as a string
+    under YAML 1.2); a quoted and a plain scalar differ by style. Comments are no node: they do not run."""
+    import yaml  # noqa: PLC0415
+    if isinstance(n, yaml.ScalarNode):
+        return ["S", n.tag, n.style, n.value]
+    if isinstance(n, yaml.SequenceNode):
+        return ["L", n.tag, n.flow_style, [_knoten(x) for x in n.value]]
+    if isinstance(n, yaml.MappingNode):
+        return ["M", n.tag, n.flow_style, [[_knoten(k), _knoten(v)] for k, v in n.value]]
+    raise TypeError(f"no YAML node: {type(n).__name__}")
+
+
+def _abdruck(knoten: object) -> str:
+    """The SHA-256 of a node value of `_knoten` in one canonical JSON form, a record of what the node reads as."""
+    return hashlib.sha256(json.dumps(knoten, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+#: THE JOBS THAT CAN WRITE OR REQUEST AN OIDC TOKEN, AS REVIEWED, AND THE WORKFLOW AROUND THEM (Codex, reading r7 of the
+#: slice, P1 1: `python -m pip.__main__ install` passed the installer reader; readings r3 to r7 each found the next form a
+#: list of installers or of patterns missed, so the surface is closed by a record instead). Each such job is held by the
+#: SHA-256 of its whole node (`_knoten`: its permissions, needs, conditions, environment and every step with every key,
+#: each scalar with its tag, its style and its raw text), and the workflow outside its jobs (triggers, concurrency,
+#: permissions, defaults) by the same. A job of that kind that is not recorded, a recorded one that is missing, stands
+#: twice or reads only, and any change to one of them or to the workflow around them is a finding until the record
+#: changes with it, in the review of that change. A job counts as one that can only read when its permissions are
+#: exactly `contents: read`; any other job, one without `permissions` included, counts as one that can write. What the
+#: recorded jobs do is the workflow itself, which the page-code and installer readers below judge as well. NOT HELD: the
+#: code of a script a step runs from the repository, the code of a pinned action, and what earlier steps leave on the
+#: runner (see `_BENANNTE_SCHRITTE`).
+_GEPRUEFTE_JOBS = {
+    "build-and-attest": "809fc72abff7d8282343020dde2e282b142ebef91fa9478b2eb3d5fc0d9e3f86",
+    "check-draft-page": "27faa1910a55317d83a35668fb875aa554b02d562a5490e330dfe8613adcc23e",
+    "orphan-draft-notice": "c66b4f4b6f9924140b14c05c06f8efbd358450de89467dc56165c54cf5fcb958",
+    "publish-pypi": "8e0b9d624a55ba0cd591e8193550bf1c77419151641204b4a1ea0ee3830d1660",
+    "publish-release": "4d77bc267de4da384e74322ff712df8453a7d4d5a0d679252cd447758d4c4d48",
+}
+_GEPRUEFTER_RAHMEN = "4605a309e64499ee4b7cad5a98c81b57ecf1e1c5f9752fc773d8532f45b41aaa"
+
+
+def _skalar(n: object, wert: str) -> bool:
+    import yaml  # noqa: PLC0415
+    return isinstance(n, yaml.ScalarNode) and n.style is None and n.value == wert
+
+
+def _liest_nur(job: object) -> bool:
+    """Whether the node of a job holds exactly the permissions `contents: read`, read from the node."""
+    import yaml  # noqa: PLC0415
+    if not isinstance(job, yaml.MappingNode):
+        return False
+    rechte = [v for k, v in job.value if _skalar(k, "permissions")]
+    return (len(rechte) == 1 and isinstance(rechte[0], yaml.MappingNode) and len(rechte[0].value) == 1
+            and _skalar(rechte[0].value[0][0], "contents") and _skalar(rechte[0].value[0][1], "read"))
+
+
+def _flaechen_befunde(quelle: str) -> list:
+    """Every way the workflow SOURCE leaves the recorded surface (`_GEPRUEFTE_JOBS`, `_GEPRUEFTER_RAHMEN`), read from its
+    YAML nodes, never from the values one resolution makes of them."""
+    import yaml  # noqa: PLC0415
+    wurzel = yaml.compose(quelle)
+    if not isinstance(wurzel, yaml.MappingNode):
+        return [("workflow", "the workflow is not a mapping")]
+    rahmen = [[_knoten(k), _knoten(v)] for k, v in wurzel.value if not _skalar(k, "jobs")]
+    jobs = [v for k, v in wurzel.value if _skalar(k, "jobs")]
+    befunde = []
+    if _abdruck(["M", wurzel.tag, wurzel.flow_style, rahmen]) != _GEPRUEFTER_RAHMEN:
+        befunde.append(("workflow", "the workflow outside its jobs is not the one recorded"))
+    if len(jobs) != 1 or not isinstance(jobs[0], yaml.MappingNode):
+        return befunde + [("workflow", "the workflow does not hold one mapping of jobs")]
+    priv: dict = {}
+    for k, v in jobs[0].value:
+        if not _liest_nur(v):
+            priv.setdefault(k.value if isinstance(k, yaml.ScalarNode) else repr(_knoten(k)), []).append(v)
+    for n in sorted(set(priv) - set(_GEPRUEFTE_JOBS)):
+        befunde.append((n, "a job that can write or request an OIDC token is not recorded"))
+    for n in sorted(set(_GEPRUEFTE_JOBS) - set(priv)):
+        befunde.append((n, "a recorded job is missing or can only read"))
+    for n in sorted(set(priv) & set(_GEPRUEFTE_JOBS)):
+        if len(priv[n]) != 1:
+            befunde.append((n, "a recorded job stands twice"))
+        elif _abdruck(_knoten(priv[n][0])) != _GEPRUEFTE_JOBS[n]:
+            befunde.append((n, "the job is not the one recorded"))
+    return befunde
+
+
 def test_every_job_that_can_write_or_request_an_oidc_token_is_the_one_recorded():
-    import yaml  # noqa: PLC0415
-    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    assert _flaechen_befunde(wf) == []
+    assert _flaechen_befunde(WORKFLOW.read_text(encoding="utf-8")) == []
 
 
-def _mit(wf: dict, wo: str, aenderung) -> dict:
-    import copy  # noqa: PLC0415
-    neu = copy.deepcopy(wf)
-    aenderung(neu if wo == "workflow" else neu["jobs"][wo] if wo in neu["jobs"] else neu)
-    return neu
+_PIP_SCHRITT = ("      - name: s\n        run: python -m pip.__main__ install markdown-it-py\n")
+_IN_BUILD = "      - name: Install cryptography"
 
 
-@pytest.mark.parametrize("wo, aenderung, grund", [
-    ("build-and-attest", lambda j: j["steps"].append({"name": "s", "run": "python -m pip.__main__ install markdown-it-py"}),
-     "the job is not the one recorded"),
-    ("build-and-attest", lambda j: j.__setitem__("env", {"PIP_REQUIREMENT": "r.txt"}), "the job is not the one recorded"),
-    ("build-and-attest", lambda j: j["steps"][0].__setitem__("name", j["steps"][0].get("name", "") + " "),
-     "the job is not the one recorded"),
-    ("publish-pypi", lambda j: j["steps"].pop(), "the job is not the one recorded"),
-    ("workflow", lambda w: w.__setitem__("env", {"PIP_CONFIG_FILE": "x"}), "the workflow outside its jobs"),
-    ("workflow", lambda w: w["jobs"].__setitem__("extra", {"permissions": {"id-token": "write"}, "steps": []}),
-     "is not recorded"),
-    ("workflow", lambda w: w["jobs"].__setitem__("extra", {"steps": [{"run": "true"}]}), "is not recorded"),
-    ("check-draft-page", lambda j: j.__setitem__("permissions", {"contents": "read"}), "missing or can only read"),
-], ids=["pip.__main__ step", "job env", "a renamed step", "a step removed", "workflow env", "a new OIDC job",
-        "a job without permissions", "a recorded job reads only"])
-def test_a_change_to_the_recorded_surface_is_found(wo, aenderung, grund):
-    """Gate meta of Codex, reading r7 of the slice, P1 1: each change to a job that can write or request an OIDC token, or
-    to the workflow around them, is a finding, whatever form it takes."""
-    import yaml  # noqa: PLC0415
-    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    befunde = _flaechen_befunde(_mit(wf, wo, aenderung))
-    assert any(grund in b for _, b in befunde), befunde
+@pytest.mark.parametrize("alt, neu, grund", [
+    (_IN_BUILD, _PIP_SCHRITT + _IN_BUILD, "build-and-attest', 'the job is not the one recorded"),
+    ("  build-and-attest:\n", "  build-and-attest:\n    env:\n      PIP_REQUIREMENT: r.txt\n",
+     "build-and-attest', 'the job is not the one recorded"),
+    ("      - name: Install cryptography", "      - name: Install cryptographY",
+     "build-and-attest', 'the job is not the one recorded"),
+    ("          generate_release_notes: false", "          generate_release_notes: no",
+     "build-and-attest', 'the job is not the one recorded"),
+    ("    permissions:\n      id-token: write\n", "    permissions:\n      id-token: 'write'\n",
+     "publish-pypi', 'the job is not the one recorded"),
+    ("  cancel-in-progress: false", "  cancel-in-progress: no", "workflow', 'the workflow outside its jobs"),
+    ("\non:\n", "\ntrue:\n", "workflow', 'the workflow outside its jobs"),
+    ("\njobs:\n", "\nenv:\n  PIP_CONFIG_FILE: x\njobs:\n", "workflow', 'the workflow outside its jobs"),
+    ("\n  check-draft-page:\n", "\n  extra:\n    permissions:\n      id-token: write\n    steps: []\n  check-draft-page:\n",
+     "extra', 'a job that can write or request an OIDC token is not recorded"),
+    ("\n  check-draft-page:\n", "\n  extra:\n    steps:\n      - run: echo\n  check-draft-page:\n",
+     "extra', 'a job that can write or request an OIDC token is not recorded"),
+    ("      contents: write        # a draft is visible only with write access",
+     "      contents: read", "check-draft-page', 'a recorded job is missing or can only read"),
+    ("\n  publish-pypi:\n", "\n  publish-pypi:\n    runs-on: ubuntu-latest\n    steps: []\n  publish-pypi:\n",
+     "publish-pypi', 'a recorded job stands twice"),
+], ids=["pip.__main__ step", "job env", "a renamed step", "false to no in a job", "a quoted permission",
+        "false to no in the frame", "on to true", "workflow env", "a new OIDC job", "a job without permissions",
+        "a recorded job reads only", "a job key twice"])
+def test_a_change_to_the_recorded_surface_is_found(alt, neu, grund):
+    """Gate meta of Codex, readings r7 and r8 of the slice, P1 1: each change to a job that can write or request an OIDC
+    token, or to the workflow around them, is a finding, in the source as GitHub reads it."""
+    quelle = WORKFLOW.read_text(encoding="utf-8")
+    assert quelle.count(alt) == 1, alt
+    befunde = _flaechen_befunde(quelle.replace(alt, neu, 1))
+    assert any(grund in str(b) for b in befunde), befunde
+
+
+def test_a_comment_is_no_part_of_the_record():
+    """The control: a comment does not run, so a changed comment in a recorded job is no finding."""
+    quelle = WORKFLOW.read_text(encoding="utf-8")
+    anker = "      contents: write        # create the GitHub Release"
+    assert quelle.count(anker) == 1
+    assert _flaechen_befunde(quelle.replace(anker, "      contents: write        # another comment", 1)) == []
 
 
 def test_the_code_of_the_page_check_runs_only_in_a_job_that_can_only_read():
@@ -500,11 +547,11 @@ def test_the_code_of_the_page_check_runs_only_in_a_job_that_can_only_read():
     no step runs that code and the only installs the reader finds are the named three. A `python -m pip.__main__` step is
     found by both (Codex, reading r7 of the slice, P1 1)."""
     import yaml  # noqa: PLC0415
-    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    assert _flaechen_befunde(wf) == [] and _seitencode_befunde(wf) == []
-    zusatz = _mit(wf, "build-and-attest", lambda j: j["steps"].append(
-        {"name": "s", "run": 'python -m pip.__main__ install markdown-it-py\npython -c "import markdown_it"'}))
-    assert _seitencode_befunde(zusatz) and _flaechen_befunde(zusatz)
+    quelle = WORKFLOW.read_text(encoding="utf-8")
+    wf = yaml.safe_load(quelle)
+    assert _flaechen_befunde(quelle) == [] and _seitencode_befunde(wf) == []
+    zusatz = quelle.replace(_IN_BUILD, _PIP_SCHRITT + _IN_BUILD, 1)
+    assert _seitencode_befunde(yaml.safe_load(zusatz)) and _flaechen_befunde(zusatz)
     job = wf["jobs"]["check-release-page"]
     assert job["permissions"] == {"contents": "read"}
     assert "needs" not in job and "if" not in job and "environment" not in job

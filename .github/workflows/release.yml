@@ -605,7 +605,8 @@ jobs:
       # upload ends this job after the draft exists, and the action names no release id. These two steps run only when the
       # mark before the draft step was set, so the gate, the step and the build had passed and the code they run is the code
       # the outside verifier compared. The listing is a `gh api` call with the token; the notice is the script of the tag
-      # and runs without it. orphan-draft-notice below covers the jobs after this one and needs this job's success, as
+      # and is not passed the GitHub API token, though as a step of this job it can request an OIDC token under its
+      # permissions (Codex, reading r8 of the slice, P2 3). orphan-draft-notice below covers the jobs after this one and needs this job's success, as
       # tests/test_release_digests_resolve_at_the_tag.py asks of every job that runs under always(). A run that is forced to
       # stop or loses its runner runs neither: RELEASE.md says what to read on GitHub after any run that did not end green.
       - name: List the releases after a failed draft step
