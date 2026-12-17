@@ -408,6 +408,33 @@ def test_a_part_that_shows_nothing_is_not_read_as_text(zeichen):
     assert any("is not the tagline" in b for b in befunde), befunde
 
 
+@pytest.mark.parametrize("ref", ["&#8203;", "&#x200B;", "&ZeroWidthSpace;", "&#12644;", "&nbsp;"],
+                         ids=["decimal", "hex", "named", "hangul filler", "nbsp"])
+@pytest.mark.parametrize("stelle, alt, neu", [
+    ("the lead", "7.0.0 is a major release following 6.6.1", "{r}"),
+    ("the box line", "> Some existing calls are refused", "> {r}"),
+    ("a cell", "`prereg_document`, the preregistration's exact bytes", "{r}"),
+    ("a keyword", "- **Python and Rust.** Our", "- **{r}** Our"),
+    ("a sentence", "- **Python and Rust.** Our Python and Rust checkers now agree in more cases.",
+     "- **Python and Rust.** {r}."),
+], ids=["lead", "box", "cell", "keyword", "sentence"])
+def test_a_character_reference_that_renders_nothing_shows_nothing(ref, stelle, alt, neu):
+    """Codex, reading r7 of the slice, P1 2: `&#8203;` holds ASCII digits in the source and renders U+200B, and it passed as
+    the lead, a box line, a cell, a keyword and a sentence. What shows something is read from the rendered tokens
+    (`_zeigt`), each place replaced alone on the page of 7.0.0."""
+    assert not M._zeigt(ref) and not M._ist_text(ref)
+    seite = _neu()
+    zeile = next(z for z in seite.splitlines() if alt in z)
+    ersetzt = {"the lead": ref, "the box line": "> " + ref}.get(stelle, zeile.replace(alt, neu.format(r=ref), 1))
+    befunde = _befunde(seite.replace(zeile, ersetzt, 1))
+    assert befunde, (stelle, ref)
+
+
+def test_a_reference_or_a_code_span_that_renders_a_letter_still_shows_it():
+    assert M._zeigt("&#65;") and M._zeigt("`&#8203;`") and M._zeigt("[x](https://example.org)") and M._zeigt("a&amp;b")
+    assert not M._zeigt("<span></span>") and not M._zeigt("[](https://example.org/a1)")
+
+
 def test_the_closed_definition_keeps_every_part_of_a_valid_page():
     assert M._sichtbar("a") and M._sichtbar("7") and M._ist_leitsatz("**`x`**") and M._punkt("- **K** A sentence.")
 

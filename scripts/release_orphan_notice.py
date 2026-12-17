@@ -123,14 +123,21 @@ def meldung(liste: "list | None", repo: str, tag: str, release_id: str, ergebnis
             zeilen.append(f"::notice title=No release of this tag::{vorn} None of the {len(liste)} releases of {repo} read "
                           f"(the newest, at most 100) carries the tag {tag}. Whether this run made a draft before is NOT "
                           f"MEASURED: a draft deleted or moved to another tag since leaves no trace in this listing.")
+        # THE ID OF THE RUN IS LOOKED UP IN THE WHOLE LISTING (Codex, reading r7 of the slice, P2 3: a release listed under
+        # another tag was titled "not listed", and an unread id under another tag was not counted as an uncertainty).
         gelistet = entwuerfe + oeffentlich + unklar + ungebunden + ohne_tag
+        anderswo = [r for r in liste if _id(r) == release_id and r not in gelistet]
         if release_id and release_id not in {_id(r) for r in gelistet}:
-            if any(_id(r) is None for r in gelistet):
+            if anderswo:
+                t = anderswo[0].get("tag_name")
+                zeilen.append(f"::warning title=The release of this run carries another tag::The run named the release "
+                              f"id {release_id}; the listing shows it with the tag {t!r}, not {tag}.")
+            elif any(_id(r) is None for r in liste):
                 zeilen.append(f"::warning title=Release state not readable::The run named the release id {release_id}; "
                               f"whether the listing shows it is NOT MEASURED, since a release there has no readable id.")
             else:
                 zeilen.append(f"::warning title=The release of this run is not listed::The run named the release id "
-                              f"{release_id}, which the listing does not show with the tag {tag}.")
+                              f"{release_id}, which none of the {len(liste)} releases read shows.")
     if release_id and nach_id_gelesen:
         if nach_id is None or _id(nach_id) != release_id:
             zeilen.append(f"::warning title=Release state not readable::The release id {release_id} of this run could not "

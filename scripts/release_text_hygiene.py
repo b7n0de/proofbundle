@@ -88,7 +88,7 @@ def betreffs_seit(tag: str) -> str:
 #:   - for a break, and on its own otherwise: the box `> [!IMPORTANT]` with one line;
 #:   - for a break, and on its own otherwise: `## Before you upgrade` with the table `| If your code | In <version> | Use
 #:     instead |`, its separator of three columns and one or more rows of three cells that each show something
-#:     (`_sichtbar`), then at most one line;
+#:     (`_zeigt`), then at most one line;
 #:   - `## Install`, the house command `python -m pip install --upgrade proofbundle==<version>` alone in a fence of `sh`, then
 #:     one line;
 #:   - `## What is new`, `### Highlights in short`, one to five items `- **<keyword>** <one sentence>` (or `*`), each on one line,
@@ -168,7 +168,7 @@ def _punkt(zeile: str) -> "tuple[str, str] | None":
     stichwort, rest = (zeile[4:ende], zeile[ende + 2:]) if ende != -1 else ("", "")
     if not stichwort or stichwort[0].isspace() or not rest.startswith(" ") or not rest[1:2].strip():
         return None
-    if not _sichtbar(stichwort) or not _sichtbar(rest[1:]):   # a keyword and a sentence that show something
+    if not _zeigt(stichwort) or not _zeigt(rest[1:]):   # a keyword and a sentence that render something
         return None
     return stichwort, rest[1:]
 
@@ -177,8 +177,9 @@ def _ist_leitsatz(zeile: str) -> bool:
     """A tagline: the whole line renders as ONE run of strong emphasis, read from the inline tokens of the parser (Codex,
     reading r4 of the slice, P1 3: `** hi **` renders no bold and passed a reading of the delimiters, and ``**Use `**`
     here**`` renders bold and was refused). The line opens with `**`, the strong emphasis the parser opens first closes at
-    the last token, nothing stands outside it, and its text and code hold at least one ASCII letter or digit
-    (`_sichtbar`). The same reading for the head of the page and for the README."""
+    the last token, nothing stands outside it, and the text and code it renders hold at least one ASCII letter or digit
+    (`_sichtbar` over the tokens, as `_zeigt` reads a line). The same reading for the head of the page and for the
+    README."""
     if not zeile.startswith("**") or "\n" in zeile:
         return False
     c = [x for x in _inline(zeile) if not (x.type == "text" and x.content == "")]
@@ -202,14 +203,22 @@ _REPO = re.compile(r"b7n0de/proofbundle\b", re.I)
 _KEIN_TEXT = ("#", ">", "|", "-", "*", "+", "<", "```", "~~~", " ", "\t")
 #: WHAT SHOWS SOMETHING, A CLOSED DEFINITION (Codex, reading r6 of the slice, P1 3: `strip()` keeps U+200B, so a zero-width
 #: space alone passed as a tagline). Every part the house form requires to say something (the tagline, a highlight's
-#: keyword and sentence, a line of text, a cell of the upgrade table) holds at least one ASCII letter or digit. The house
+#: keyword and sentence, a line of text, a cell of the upgrade table) RENDERS at least one ASCII letter or digit. The house
 #: form writes English, so a valid page holds one in each; an invisible or formatting character alone (U+200B, U+3164,
 #: U+2800, a combining mark) holds none, and no list of such characters is kept.
 _SICHTBAR = re.compile(r"[A-Za-z0-9]")
 
 
 def _sichtbar(text: str) -> bool:
+    """Whether TEXT, read as the characters it is, holds an ASCII letter or digit."""
     return _SICHTBAR.search(text) is not None
+
+
+def _zeigt(quelle: str) -> bool:
+    """Whether one line of Markdown SOURCE renders an ASCII letter or digit: `_sichtbar` over the text and code of its
+    inline tokens as CommonMark reads them, never over the source (Codex, reading r7 of the slice, P1 2: `&#8203;` holds
+    ASCII digits in the source and renders U+200B; a link target, an HTML tag and a character reference are source)."""
+    return _sichtbar("".join(x.content for x in _inline(quelle) if x.type in ("text", "code_inline")))
 _HUELLE = re.compile(r"## Technical details[ \t]*\n\n<details>\n<summary>[^\n<]+</summary>\n\n(.*)\n</details>\n\n"
                      + re.escape(OFFENLEGUNG) + r"[ \t]*\n?\Z", re.S)
 _RELEASESEGMENT = re.compile(r"(?:\d+!)?(\d+(?:\.\d+)*)(?![.]?\d)")
@@ -414,9 +423,9 @@ def _saetze(text: str) -> int:
 
 
 def _ist_text(zeile: str) -> bool:
-    """A line of text: it shows something (`_sichtbar`) and is not the start of a block (heading, quote, table, list, HTML,
+    """A line of text: it renders something (`_zeigt`) and is not the start of a block (heading, quote, table, list, HTML,
     fence, indentation)."""
-    return _sichtbar(zeile) and not zeile.startswith(_KEIN_TEXT)
+    return not zeile.startswith(_KEIN_TEXT) and _zeigt(zeile)
 
 
 def _zellen(zeile: str) -> "list[str] | None":
@@ -566,7 +575,7 @@ def hausform_befunde(text: str, version: "str | None" = None, readme: "str | Non
         zeilen = 0
         while L.halt is None and L.i < len(L.z) and L.z[L.i].startswith("|"):
             c = _zellen(L.z[L.i])
-            if c is None or len(c) != 3 or not all(_sichtbar(x) for x in c):
+            if c is None or len(c) != 3 or not all(_zeigt(x) for x in c):
                 L.fehl("a row of three cells that each show something")
                 break
             zellen += c
