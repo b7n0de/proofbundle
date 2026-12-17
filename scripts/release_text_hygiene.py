@@ -26,9 +26,9 @@ DREI EINGAENGE, und der erste ist der genaue:
                        -f tag_name=v6.0.0 -f previous_tag_name=v5.1.0 --jq .body \\
                        | python scripts/release_text_hygiene.py --stdin --label release-notes
   --text-file F  eine Datei, etwa die Tag-Nachricht (`git tag -l --format='%(contents)' v6.0.0`)
-  --house-form   zusaetzlich die Form einer Release-Seite (Kopf der README, Abschnitte, Grenzen), nur mit --version und
-                 --readme; mit --technical-text auch den eingeklappten technischen Text bytegleich. Englisch beschrieben
-                 am Kommentarblock THE RELEASE PAGE IN THE FORM OF THE README.
+  --house-form   also the form of a release page (head of the README, sections, limits), only with --version and
+                 --readme; with --technical-text also the collapsed technical text, byte for byte. Described in the
+                 comment block THE RELEASE PAGE IN THE FORM OF THE README.
   --since-tag T  VORPRUEFUNG auf die EINGABEN: die Commit-Betreffs seit T, aus denen GitHub den
                  Text spaeter komponiert. EHRLICHE GRENZE: GitHub nimmt PR-Titel, nicht
                  Commit-Betreffs. Bei Squash-Merges sind sie gleich, sonst nur nahe daran — diese
