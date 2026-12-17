@@ -161,6 +161,30 @@ These are the next slices; each will graduate the same way — an independent Ru
 `main.rs`, the built binary, and `crosscheck.py`) hold that claim honest going forward, not just at the
 moment it was written.
 
+## External readers of the decision-receipt test vectors
+
+Readers written by other people from the text of draft-gruszka-audit-decision-receipts, run against its test package. Each entry reports the scope described by the reader. A reader listed here agreeing with the expected results does not show that the draft is correct or that any receipt is true.
+
+### sebbi.pro reader (Justin Dobson), 14 December 2026
+
+- **Reader:** `sebbi_adr_reader.py`, SHA-256 `d2437d5512cc6413b5811cb0ffbb6093f64161d6cfa61b34a2dd59d7433206e2`.
+  - Written from Sections 3.2, 3.4, 3.8, 3.10 and 4 of revision -13.
+  - It does not import, run or read the package's verifier or `run_vectors.py`, and the expected results were read only after the run.
+- **Package:** `draft-gruszka-audit-decision-receipts-13-test-vectors.tar.gz`, 433,293 bytes, SHA-256 `bafec66f7d357a8d317e2bea30795598fade438c6b88a839c002a7aac200a8df`. Every file of `MANIFEST.sha256` checked.
+- **Results:** `results-gruszka-13.txt`, SHA-256 `a76d943ab955262e51f508bb5d0af86d310aae3f4d6a4597bd53cc6656cbdf1c`.
+
+| Vector | Reader | Expected | |
+|---|---|---|---|
+| V3-decision with V3-good | PASS | pass | AGREE |
+| V3-bad | FAIL at 3.4 step 4, decisionRef names the content root of the V1 decision | fail at step 4 of 3.4 | AGREE |
+| F10 | decision receipt passes, then REFUSED under Section 4 item 1 | refused under item 1 after a pass | AGREE |
+
+- **Own controls:** F10 against the empty consumption state c0.json passes. V3-good with one character of the outcome signature changed fails at step 3.
+- **Scope reported by the reader:**
+  - The Case 1 checks cover the approval digest, approver equal to principal.id, actionDigest equal to parametersDigest, and approvedAt <= T < validUntil.
+  - The approver signatures of Section 3.11 are not implemented.
+- **Publication status:** Permission to share this entry has been obtained. The reader and the results are not part of this repository's tests.
+
 ## No-Overclaim
 
 Cross-implementation agreement attests that two independent implementations compute the same
