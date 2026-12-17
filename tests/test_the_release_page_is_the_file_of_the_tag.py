@@ -427,21 +427,22 @@ def _abdruck(knoten: object) -> str:
 #: THE JOBS THAT CAN WRITE OR REQUEST AN OIDC TOKEN, AS REVIEWED, AND THE WORKFLOW AROUND THEM (Codex, reading r7 of the
 #: slice, P1 1: `python -m pip.__main__ install` passed the installer reader; readings r3 to r7 each found the next form a
 #: list of installers or of patterns missed, so the surface is closed by a record instead). Each such job is held by the
-#: SHA-256 of its whole node (`_knoten`: its permissions, needs, conditions, environment and every step with every key,
-#: each scalar with its tag, its style and its raw text), and the workflow outside its jobs (triggers, concurrency,
-#: permissions, defaults) by the same. A job of that kind that is not recorded, a recorded one that is missing, stands
-#: twice or reads only, and any change to one of them or to the workflow around them is a finding until the record
-#: changes with it, in the review of that change. A job counts as one that can only read when its permissions are
+#: SHA-256 of its key node and its whole value node (`_knoten`: its name, its permissions, needs, conditions, environment
+#: and every step with every key, each scalar with its tag, its style and its raw text), and the workflow outside its jobs
+#: (triggers, concurrency, permissions, defaults) by the same. A job name that stands twice (any job, one that can only
+#: read included), a job of that kind that is not recorded, a recorded one that is missing or reads only, and any change
+#: to one of them or to the workflow around them is a finding until the record changes with it, in the review of that
+#: change. A job counts as one that can only read when its permissions are
 #: exactly `contents: read`; any other job, one without `permissions` included, counts as one that can write. What the
 #: recorded jobs do is the workflow itself, which the page-code and installer readers below judge as well. NOT HELD: the
 #: code of a script a step runs from the repository, the code of a pinned action, and what earlier steps leave on the
 #: runner (see `_BENANNTE_SCHRITTE`).
 _GEPRUEFTE_JOBS = {
-    "build-and-attest": "809fc72abff7d8282343020dde2e282b142ebef91fa9478b2eb3d5fc0d9e3f86",
-    "check-draft-page": "27faa1910a55317d83a35668fb875aa554b02d562a5490e330dfe8613adcc23e",
-    "orphan-draft-notice": "c66b4f4b6f9924140b14c05c06f8efbd358450de89467dc56165c54cf5fcb958",
-    "publish-pypi": "8e0b9d624a55ba0cd591e8193550bf1c77419151641204b4a1ea0ee3830d1660",
-    "publish-release": "4d77bc267de4da384e74322ff712df8453a7d4d5a0d679252cd447758d4c4d48",
+    "build-and-attest": "8d5596204826d8bcbb3eaed3dca521aa25fcdc289a9e44b3962364b2f0e4efec",
+    "check-draft-page": "443a5e06afdce7165f36c14f9afb630f6d71e664192e01e82faeb57e1da8b549",
+    "orphan-draft-notice": "6f1b0f192d27e3f0f938639cf83f1f2c168408de3ed3b65df795f59534f38b28",
+    "publish-pypi": "9c9ae0d42affa5ba06c9d3f90b9dae7755e281124555d936754943eda1fd4be7",
+    "publish-release": "afb4d6550400ae1e4dc01d510b8c95f61a2b214df1673c00ef59416ee28dcc3a",
 }
 _GEPRUEFTER_RAHMEN = "4605a309e64499ee4b7cad5a98c81b57ecf1e1c5f9752fc773d8532f45b41aaa"
 
@@ -475,18 +476,22 @@ def _flaechen_befunde(quelle: str) -> list:
         befunde.append(("workflow", "the workflow outside its jobs is not the one recorded"))
     if len(jobs) != 1 or not isinstance(jobs[0], yaml.MappingNode):
         return befunde + [("workflow", "the workflow does not hold one mapping of jobs")]
-    priv: dict = {}
+    # EVERY JOB NAME ONCE, BEFORE ANY JOB IS SET ASIDE (Codex, reading r9 of the slice, P1: a second `publish-pypi` that
+    # can only read stood before the recorded one and was set aside first, so the twice was not seen). A name is the
+    # text of its scalar key, the name GitHub reads, so `publish-pypi` and `"publish-pypi"` are one name.
+    namen: dict = {}
     for k, v in jobs[0].value:
-        if not _liest_nur(v):
-            priv.setdefault(k.value if isinstance(k, yaml.ScalarNode) else repr(_knoten(k)), []).append(v)
+        namen.setdefault(k.value if isinstance(k, yaml.ScalarNode) else repr(_knoten(k)), []).append((k, v))
+    for n in sorted(n for n, paare in namen.items() if len(paare) != 1):
+        befunde.append((n, "a job name stands twice"))
+    priv = {n: paare[0] for n, paare in namen.items() if len(paare) == 1 and not _liest_nur(paare[0][1])}
     for n in sorted(set(priv) - set(_GEPRUEFTE_JOBS)):
         befunde.append((n, "a job that can write or request an OIDC token is not recorded"))
     for n in sorted(set(_GEPRUEFTE_JOBS) - set(priv)):
-        befunde.append((n, "a recorded job is missing or can only read"))
+        befunde.append((n, "a recorded job is missing, stands twice or can only read"))
     for n in sorted(set(priv) & set(_GEPRUEFTE_JOBS)):
-        if len(priv[n]) != 1:
-            befunde.append((n, "a recorded job stands twice"))
-        elif _abdruck(_knoten(priv[n][0])) != _GEPRUEFTE_JOBS[n]:
+        k, v = priv[n]
+        if _abdruck([_knoten(k), _knoten(v)]) != _GEPRUEFTE_JOBS[n]:   # the key node with the job (r9: its style)
             befunde.append((n, "the job is not the one recorded"))
     return befunde
 
@@ -517,15 +522,23 @@ _IN_BUILD = "      - name: Install cryptography"
     ("\n  check-draft-page:\n", "\n  extra:\n    steps:\n      - run: echo\n  check-draft-page:\n",
      "extra', 'a job that can write or request an OIDC token is not recorded"),
     ("      contents: write        # a draft is visible only with write access",
-     "      contents: read", "check-draft-page', 'a recorded job is missing or can only read"),
+     "      contents: read", "check-draft-page', 'a recorded job is missing, stands twice or can only read"),
     ("\n  publish-pypi:\n", "\n  publish-pypi:\n    runs-on: ubuntu-latest\n    steps: []\n  publish-pypi:\n",
-     "publish-pypi', 'a recorded job stands twice"),
+     "publish-pypi', 'a job name stands twice"),
+    ("\n  publish-pypi:\n", "\n  publish-pypi:\n    permissions:\n      contents: read\n    steps: []\n  publish-pypi:\n",
+     "publish-pypi', 'a job name stands twice"),
+    ("\n  orphan-draft-notice:\n",
+     "\n  publish-pypi:\n    permissions:\n      contents: read\n    steps: []\n  orphan-draft-notice:\n",
+     "publish-pypi', 'a job name stands twice"),
+    ("\n  publish-pypi:\n", '\n  "publish-pypi":\n', "publish-pypi', 'the job is not the one recorded"),
 ], ids=["pip.__main__ step", "job env", "a renamed step", "false to no in a job", "a quoted permission",
         "false to no in the frame", "on to true", "workflow env", "a new OIDC job", "a job without permissions",
-        "a recorded job reads only", "a job key twice"])
+        "a recorded job reads only", "a job key twice", "a reading duplicate before", "a reading duplicate after",
+        "a quoted job key"])
 def test_a_change_to_the_recorded_surface_is_found(alt, neu, grund):
-    """Gate meta of Codex, readings r7 and r8 of the slice, P1 1: each change to a job that can write or request an OIDC
-    token, or to the workflow around them, is a finding, in the source as GitHub reads it."""
+    """Gate meta of Codex, readings r7 to r9 of the slice: each change to a job that can write or request an OIDC token,
+    or to the workflow around them, is a finding, in the source as GitHub reads it, a second job of a recorded name that
+    can only read and a changed style of a job key included."""
     quelle = WORKFLOW.read_text(encoding="utf-8")
     assert quelle.count(alt) == 1, alt
     befunde = _flaechen_befunde(quelle.replace(alt, neu, 1))
