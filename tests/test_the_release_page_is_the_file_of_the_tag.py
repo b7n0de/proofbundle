@@ -335,8 +335,12 @@ def _befehle(run: str) -> list:
 
 #: The three installs of build-and-attest, named until their own supply-chain slice before the tag of 7.1.0. Each is bound
 #: to its job, to exactly one step of that job whose name starts as given, to the whole command text of that step and to
-#: its whole environment (Codex, reading r5 of the slice, P1 1: `PIP_REQUIREMENT` in the environment of an allowed line
-#: adds packages to it, and a second step of the same name start passed as well).
+#: the `env` field of that step (Codex, reading r5 of the slice, P1 1: `PIP_REQUIREMENT` in the environment of an allowed
+#: line adds packages to it, and a second step of the same name start passed as well).
+#: NOT BOUND, A NAMED RESIDUAL RISK (Codex, reading r6 of the slice, P1 1): what earlier steps of the job leave on the
+#: shared runner. A line an earlier step writes to $GITHUB_ENV or $GITHUB_PATH, a pip configuration file or a changed
+#: site-packages reaches these installs, and no reading of one step sees it; more patterns would not close that. The
+#: three installs stay beside `id-token: write` until their supply-chain slice moves them out of that job.
 _BENANNTE_SCHRITTE = {
     ("build-and-attest", "Install cryptography"): (['python -m pip install "cryptography>=42"'], None),
     ("build-and-attest", "Build sdist and wheel"): (
@@ -353,7 +357,8 @@ _PIP_UMGEBUNG = re.compile(r"(?i)^(?:PIP_|UV_|PIPX_|PYTHONUSERBASE$|PYTHONPATH$|
 
 def _benannt(job: str, steps: list, s: dict) -> bool:
     """Whether step `s` of `job` is one of the named three: the only step of its job with that name start, holding exactly
-    the recorded command lines and exactly the recorded environment."""
+    the recorded command lines and exactly the recorded `env` field. What earlier steps leave on the runner is not read
+    (see `_BENANNTE_SCHRITTE`)."""
     for (j, anfang), (befehle, umgebung) in _BENANNTE_SCHRITTE.items():
         if job != j or not str(s.get("name") or "").startswith(anfang):
             continue
@@ -368,10 +373,11 @@ def _seitencode_befunde(wf: dict) -> list:
     no step runs the code that checks the page (the parser from its requirements file and the two scripts that render and
     check); a step that installs with an installer this reading knows by name (`_installiert`, over the logical lines of
     `_befehle`) is one of the three named steps (`_BENANNTE_SCHRITTE`), each bound to its job, to one step, to its whole
-    command text and to its whole environment; and no environment of the workflow, the job or a step configures pip or uv
+    command text and to its `env` field; and no `env` field of the workflow, the job or a step configures pip or uv
     (`_PIP_UMGEBUNG`) outside those steps. NAMED LIMITS: a program that installs from its own code, a command built at run
-    time and a name assembled inside one word are not seen; this is a reading of the installers it knows, not a decision
-    over every shell text."""
+    time and a name assembled inside one word are not seen, and neither is what earlier steps leave on the shared runner
+    ($GITHUB_ENV, $GITHUB_PATH, files), which reaches the three named installs; this is a reading of the workflow text,
+    not a decision over every shell text or over the state of a runner."""
     befunde = []
     for name, job in (wf.get("jobs") or {}).items():
         if job.get("permissions") == {"contents": "read"}:
@@ -490,8 +496,8 @@ def test_a_named_install_moved_out_of_its_bounds_is_found(aenderung, grund):
 
 
 def test_the_workflow_holds_the_three_named_steps_exactly():
-    """The binding is read against the workflow itself: each named step exists once, with the recorded commands and
-    environment, so a change to one of them is a finding until the binding is changed with it in review."""
+    """The binding is read against the workflow itself: each named step exists once, with the recorded commands and `env`
+    field, so a change to one of them is a finding until the binding is changed with it in review."""
     import yaml  # noqa: PLC0415
     jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
     for (job, anfang), (befehle, umgebung) in _BENANNTE_SCHRITTE.items():
@@ -846,6 +852,39 @@ def test_the_release_read_by_its_id_without_a_tag_names_the_tag_not_measured(tmp
         rc, out = _notice(tmp_path, json.dumps([]), "--release-id", str(REL_ID), "--release-by-id-json", str(eins))
         assert rc == 0 and "has a tag that is NOT MEASURED and is a draft" in out, out
         assert "the tag None" not in out and "the tag ''" not in out, out
+
+
+@pytest.mark.parametrize("ohne_id", [None, "12", True, 0, -3, 1.5], ids=["missing", "a string", "true", "zero", "negative",
+                                                                     "a float"])
+def test_a_release_whose_id_is_not_read_is_never_named_by_an_id(tmp_path, ohne_id):
+    """Codex, reading r6 of the slice, P2 2: a draft of the tag without an id was named `id None`, and the line offered a
+    DELETE path ending in /None. An id is a positive integer; anything else is NOT MEASURED and gets no command."""
+    r = _release("x")
+    if ohne_id is None:
+        del r["id"]
+    else:
+        r["id"] = ohne_id
+    rc, out = _notice(tmp_path, json.dumps([r]), "--release-id", str(REL_ID))
+    assert rc == 0, out
+    assert "not published now" in out and "1 whose id is NOT MEASURED" in out, out
+    assert "DELETE" not in out and "None" not in out.replace("None of the", ""), out
+    assert "no command to discard it is given" in out, out
+    # the id of the run is not said to be missing while a release of the listing has no readable id
+    assert "is not listed" not in out and "whether the listing shows it is NOT MEASURED" in out, out
+    # the same release read by its id without a readable id is not read
+    eins = tmp_path / "eins.json"
+    eins.write_text(json.dumps(r), encoding="utf-8")
+    rc, out = _notice(tmp_path, json.dumps([]), "--release-id", str(REL_ID), "--release-by-id-json", str(eins))
+    assert rc == 0 and "could not be read directly; its state is NOT MEASURED" in out, out
+
+
+def test_a_draft_with_a_read_id_keeps_its_command_beside_one_without(tmp_path):
+    ohne = _release("x", rel_id=REL_ID + 1)
+    del ohne["id"]
+    rc, out = _notice(tmp_path, json.dumps([ohne, _release("x")]), "--release-id", str(REL_ID))
+    assert rc == 0, out
+    assert f"id {REL_ID} and 1 whose id is NOT MEASURED" in out, out
+    assert f"gh api -X DELETE repos/{REPO_NAME}/releases/{REL_ID}" in out and "is not listed" not in out, out
 
 
 @pytest.mark.parametrize("draft", [1, [], {}, None, "false"])

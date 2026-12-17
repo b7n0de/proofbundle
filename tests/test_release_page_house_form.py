@@ -165,7 +165,7 @@ FAELLE = [
     ("a table with two columns", _ersetze("| If your code | In 7.0.0 | Use instead |\n|---|---|---|",
                                           "| If your code | In 7.0.0 |\n|---|---|"),
      "is not the header | If your code | In 7.0.0 | Use instead |"),
-    ("an empty cell", _ersetze(_ZELLE, " "), "is not a row of three cells that are not empty"),
+    ("an empty cell", _ersetze(_ZELLE, " "), "is not a row of three cells that each show something"),
     ("no Install", _ersetze("## Install\n", "## Installation\n"), "is not the section ## Install"),
     ("Install twice", _ersetze("## What is new\n", "## Install\n\n## What is new\n"),
      "is not the section ## What is new"),
@@ -246,11 +246,11 @@ FAELLE = [
     # An escaped backslash before a bar leaves the bar a separator: four cells (Codex riegel_r4).
     ("a row with an escaped backslash before a bar",
      lambda t: re.sub(r"(\|---\|---\|---\|\n)\|[^\n]*\n", lambda m: m.group(1) + "| a \\\\| b | c | d |\n", t, count=1),
-     "is not a row of three cells that are not empty"),
+     "is not a row of three cells that each show something"),
     # Three cells to a split on every bar, two as Markdown shows them: the row must be refused (the old reading passed it).
     ("a row whose escaped bar leaves two cells",
      lambda t: re.sub(r"(\|---\|---\|---\|\n)\|[^\n]*\n", lambda m: m.group(1) + "| a \\| b | c |\n", t, count=1),
-     "is not a row of three cells that are not empty"),
+     "is not a row of three cells that each show something"),
     # Codex riegel_r5: a URL in code is no link; with the links of Check it yourself turned into code spans the section
     # links nothing of the repository, although every URL still carries the tag.
     ("the links of Check it yourself only as code",
@@ -388,6 +388,28 @@ def test_a_tagline_is_one_run_of_bold_as_the_parser_renders_it():
     assert not M._ist_leitsatz(unsichtbar) and not M._ist_leitsatz("**` `**") and M._ist_leitsatz("**`x`**")
     befunde = _befunde(_neu().replace(alt, unsichtbar, 1), readme=README.replace(alt, unsichtbar, 1))
     assert any("is not the tagline" in b for b in befunde), befunde
+
+
+@pytest.mark.parametrize("zeichen", ["\u200b", "\u3164", "\u2800", "\u2060", "\ufeff", "\u00a0", "\u0301", "\u180e",
+                                     "\u200b\u200b", ". ,"],
+                         ids=["zero width space", "hangul filler", "braille blank", "word joiner", "zero width no-break",
+                              "no-break space", "combining mark", "mongolian vowel separator", "two", "punctuation"])
+def test_a_part_that_shows_nothing_is_not_read_as_text(zeichen):
+    """Codex, reading r6 of the slice, P1 3: `strip()` keeps U+200B, so a zero-width space alone passed as a tagline. What
+    shows something is a closed definition, at least one ASCII letter or digit (`_sichtbar`), held for every part the
+    house form requires: the tagline on the page and in the README, a highlight's keyword and sentence, a line of text."""
+    assert not M._sichtbar(zeichen)
+    assert not M._ist_leitsatz(f"**{zeichen}**")
+    assert M._punkt(f"- **{zeichen}** One sentence.") is None and M._punkt(f"- **Key** {zeichen}") is None
+    assert not M._ist_text(zeichen)
+    alt = "**Portable evidence for AI work, verifiable offline. Integrity, not truth**"
+    assert alt in _neu() and alt in README
+    befunde = _befunde(_neu().replace(alt, f"**{zeichen}**", 1), readme=README.replace(alt, f"**{zeichen}**", 1))
+    assert any("is not the tagline" in b for b in befunde), befunde
+
+
+def test_the_closed_definition_keeps_every_part_of_a_valid_page():
+    assert M._sichtbar("a") and M._sichtbar("7") and M._ist_leitsatz("**`x`**") and M._punkt("- **K** A sentence.")
 
 
 def test_a_tagline_with_an_escape_is_read_alike_in_the_readme_and_on_the_page():
