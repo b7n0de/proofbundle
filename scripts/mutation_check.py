@@ -496,10 +496,18 @@ MUTATIONS = [
     # refuses it with the reason of the table. Without the branch a mixed-order pin loads again and verifies nothing one
     # step later. Killed by tests/test_ed25519_small_order_profile.py (the pin-time tests) and by
     # tests/test_trust_anchor_keys_refused_on_every_surface.py (DistinctPointsAreNotDistinctParties).
+    # 2026-12-19: the target follows today's source, where the branch also names a key that is no point.
     ("src/proofbundle/signature.py",
-     '    if not _ed25519_key_has_order_l(public_key) and _ed25519_decode_point(public_key) is not None:\n        return "mixed-order"\n',
-     "",
+     '        return "non-point" if _ed25519_decode_point(public_key) is None else "mixed-order"\n',
+     '        return "non-point" if _ed25519_decode_point(public_key) is None else None\n',
      "signature: the mixed-order answer dropped from ed25519_trust_anchor_weakness (a mixed-order pin loads again)", True),
+    # THE PIN-TIME RULE FOR A KEY THAT IS NO POINT (review of the 7.0.1 candidate, round 1, finding 1): 32 bytes that
+    # decode to no point were pinned, loaded and then verified nothing. Killed by
+    # tests/test_ed25519_small_order_profile.py (the non-point pin tests).
+    ("src/proofbundle/signature.py",
+     '        return "non-point" if _ed25519_decode_point(public_key) is None else "mixed-order"\n',
+     '        return None if _ed25519_decode_point(public_key) is None else "mixed-order"\n',
+     "signature: the non-point answer dropped from ed25519_trust_anchor_weakness (a pin that is no point loads again)", True),
     # THE CLASS BEHIND IT: a caller that judges the answer by a fixed list of classes misses the class added later.
     # Killed by tests/test_ed25519_small_order_profile.py::test_no_module_judges_a_weakness_by_a_fixed_list_of_classes
     # and by the bundle test that reads the refusal text of an in-band mixed-order key.
@@ -515,6 +523,10 @@ MUTATIONS = [
      '    if weakness == "mixed-order":\n        raise PolicyError(',
      '    if False:\n        raise PolicyError(',
      "policy: a pinned mixed-order key named as a low-order point (the loader says what it did not measure)", True),
+    ("src/proofbundle/policy.py",
+     '    if weakness == "non-point":\n        raise PolicyError(',
+     '    if False:\n        raise PolicyError(',
+     "policy: a pinned key that is no point named as a low-order point (the loader says what it did not measure)", True),
     # THE REASON FROM THE ONE TABLE (run 2, iteration 3, R2I3B-01): every surface reads
     # `TRUST_ANCHOR_REFUSAL`, so every surface case would have carried a wrong text along. Killed by
     # TheRule.test_the_table_says_what_the_measurement_shows (the text against the measurement, no

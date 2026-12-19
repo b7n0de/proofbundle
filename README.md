@@ -51,7 +51,7 @@ Then ask for `/proofbundle:verify receipt.json` in Claude Code, or for the skill
 **A patch release following 7.0.0, and a security release.** The Ed25519 check of the package refuses a public key that is not of order L and a signature whose S is at or above L, in the bare primitive, where a key is pinned, in `pb_verify_rs` and in the standalone verifiers of the repository. Every release tag from 0.1.0 to 7.0.0 is affected. Before upgrading, review the CHANGELOG entries for `signature.verify_ed25519`, the statement check and the release page.
 
 - **The bare primitive.** In 7.0.0 `signature.verify_ed25519` accepted the identity point as public key with the signature R = identity, S = 0 for every message. It now applies the profile of draft-gruszka-audit-decision-receipts-14, Section 3.2 step 3.
-- **Pinned keys.** A key of mixed order is refused where it is pinned, at the load of a trust policy, a log or witness vkey, a Trust Pack or an AGT key, and in `pb_verify_rs` at its pin load.
+- **Pinned keys.** A key of mixed order and a key that is no point of the curve are refused where they are pinned, at the load of a trust policy, a log or witness vkey, a Trust Pack or an AGT key, and in `pb_verify_rs` at its pin load.
 - **One decision.** The package, the Rust verifier and the six standalone verifiers decide by one rule; a test pins each standalone copy to `signature.py`.
 
 In the tagged tree, check `audit_artifacts/701/pre_tag_receipt_v7.0.1.json` for the recorded audit command and result.

@@ -73,7 +73,8 @@ class PolicyError(ProofBundleError):
 
 def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
     """Fail-closed check for a PINNED trusted Ed25519 public key. Must decode to 32 bytes, be a CANONICAL
-    encoding (y < p), NOT be a low-order point and NOT be a point of mixed order. The library behind the
+    encoding (y < p), NOT be a low-order point, NOT be a point of mixed order and decode to a point of the
+    curve at all (since 7.0.1: 32 bytes that decode to no point were loaded and then verified nothing). The library behind the
     verifier accepts small-order, mixed-order and non-canonical keys (SPEC §4a, "Taming the Many EdDSAs");
     pinning a small-order one as a trusted identity would let a signature made with no private key verify for
     many (for the identity encodings, ALL) messages — forgery of a trusted identity without a secret. A
@@ -102,6 +103,10 @@ def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
     if weakness == "mixed-order":
         raise PolicyError(
             f"{ctx} public_key_b64 is a mixed-order Ed25519 point — rejected: "
+            f"{TRUST_ANCHOR_REFUSAL[weakness]}, so it cannot be a trusted identity")
+    if weakness == "non-point":
+        raise PolicyError(
+            f"{ctx} public_key_b64 is no point of the Ed25519 curve — rejected: "
             f"{TRUST_ANCHOR_REFUSAL[weakness]}, so it cannot be a trusted identity")
     if weakness is not None:
         raise PolicyError(

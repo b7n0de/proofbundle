@@ -596,17 +596,27 @@ fn schwaeche_der_kodierung(schluessel: &[u8; 32]) -> Option<&'static str> {
 
 /// The key decodes as a point of the curve and that point is not in the prime-order subgroup: with the
 /// cheap rule passed (so not the neutral element and not of small order) it is a point of order L plus a
-/// point of small order. A key that does not decode at all is not "mixed" (it verifies nothing and cannot
-/// sit in a quorum), as in Python, where `_ed25519_decode_point` answers None for it. This is the one
-/// place outside the signature check that builds a dalek key to ask the question; it verifies nothing.
+/// point of small order. A key that does not decode at all is not "mixed": `schwaeche_eines_vertrauensankers`
+/// names it "non-point" before it asks this, as Python does where `_ed25519_decode_point` answers None for
+/// it. With `kein_punkt` the only places outside the signature check that build a dalek key to ask a
+/// question about a pin; they verify nothing.
 fn punkt_ist_gemischt(schluessel: &[u8; 32]) -> bool {
     VerifyingKey::from_bytes(schluessel).is_ok_and(|vk| !vk.to_edwards().is_torsion_free())
+}
+
+/// The 32 bytes decode to no point of the curve (RFC 8032 section 5.1.3): dalek's decoding fails. With the
+/// cheap rule passed (y < p) that is a y without a square root, the case Python's `_ed25519_decode_point`
+/// answers None for. Since 7.0.1 (review of the candidate, round 1, finding 1) the pin rule names such a
+/// key; before, a policy that pinned one was loaded and then verified nothing.
+fn kein_punkt(schluessel: &[u8; 32]) -> bool {
+    VerifyingKey::from_bytes(schluessel).is_err()
 }
 
 /// Mirror of Python `signature.ed25519_trust_anchor_weakness`: why a 32-byte key cannot stand as a
 /// TRUSTED Ed25519 identity, or `None` when it can. The same rule in the same order, on the bytes, so
 /// both verifiers refuse the same keys: the cheap part (`schwaeche_der_kodierung`: "non-canonical",
-/// "low-order") and then "mixed-order": a point of order L plus a point of small order. Signing under
+/// "low-order"), then "non-point" (the bytes decode to no point of the curve, so no signature verifies
+/// under them) and then "mixed-order": a point of order L plus a point of small order. Signing under
 /// such a key still needs the secret of its prime-order part, so it is no forgery; but its owner can
 /// sign under each of the eight spellings A + T of one key by grinding the nonce, so one party fills
 /// several seats of a quorum that counts distinct key bytes (SPEC section 4b). Every site that takes a
@@ -615,6 +625,9 @@ fn punkt_ist_gemischt(schluessel: &[u8; 32]) -> bool {
 fn schwaeche_eines_vertrauensankers(schluessel: &[u8; 32]) -> Option<&'static str> {
     if let Some(schwaeche) = schwaeche_der_kodierung(schluessel) {
         return Some(schwaeche);
+    }
+    if kein_punkt(schluessel) {
+        return Some("non-point");
     }
     if punkt_ist_gemischt(schluessel) {
         return Some("mixed-order");
@@ -635,6 +648,10 @@ fn grund_der_schwaeche(schwaeche: &str) -> &'static str {
         "mixed-order" => {
             "a trusted key is a point of order L: a point of order L plus a point of small order lets \
              its holder sign under each of eight spellings of one key, so one party fills several seats"
+        }
+        "non-point" => {
+            "a trusted key is a point of order L, and these 32 bytes decode to no point of the curve \
+             (RFC 8032 section 5.1.3), so no signature verifies under them"
         }
         _ => "a trusted Ed25519 key is exactly 32 bytes",
     }
@@ -3898,6 +3915,11 @@ fn gepinnter_schluessel_pruefen(b64: &str, ctx: &str) -> Result<(), String> {
              a trusted identity",
             grund_der_schwaeche(s)
         )),
+        Some(s @ "non-point") => Err(format!(
+            "{ctx} public_key_b64 is no point of the Ed25519 curve \u{2014} rejected: {}, so it cannot be \
+             a trusted identity",
+            grund_der_schwaeche(s)
+        )),
         Some(s) => Err(format!(
             "{ctx} public_key_b64 is a low-order Ed25519 point \u{2014} rejected: {}, so it cannot be \
              a trusted identity",
@@ -7016,7 +7038,8 @@ mod tests {
                 assert!(VerifyingKey::from_bytes(&k).is_ok(), "{}", hex::encode(k));
             }
         }
-        // Negative controls: an honest key of order L passes, and a key that does not decode stays None.
+        // Negative controls: an honest key of order L passes, and a key that does not decode is no
+        // mixed-order key: since 7.0.1 the rule names it "non-point".
         assert_eq!(schwaeche_eines_vertrauensankers(&h32(HONEST_PUB)), None);
         let kein_punkt = (2u8..=255)
             .map(|b| {
@@ -7026,7 +7049,10 @@ mod tests {
             })
             .find(|k| VerifyingKey::from_bytes(k).is_err() && schwaeche_der_kodierung(k).is_none())
             .expect("a y below p that is no point");
-        assert_eq!(schwaeche_eines_vertrauensankers(&kein_punkt), None);
+        assert_eq!(
+            schwaeche_eines_vertrauensankers(&kein_punkt),
+            Some("non-point")
+        );
         // The text is the Python text, word for word.
         assert_eq!(
             grund_der_schwaeche("mixed-order"),
@@ -7067,6 +7093,52 @@ mod tests {
                 && e.contains("mixed-order")
                 && e.contains(grund_der_schwaeche("mixed-order")),
             "{e}"
+        );
+    }
+
+    #[test]
+    fn a_pin_that_is_no_point_is_refused_by_the_sites_that_take_a_pin() {
+        // Review of the 7.0.1 candidate, round 1, finding 1: y = 2 (02 followed by 31 zero bytes) decodes to
+        // no point, the cheap rule names nothing, and the pin load took it. Red before the fix: the rule
+        // answered None and the relation-signer pin was loaded.
+        let std = base64::engine::general_purpose::STANDARD;
+        let mut kein = [0u8; 32];
+        kein[0] = 2;
+        assert!(VerifyingKey::from_bytes(&kein).is_err());
+        assert_eq!(schwaeche_der_kodierung(&kein), None);
+        assert_eq!(schwaeche_eines_vertrauensankers(&kein), Some("non-point"));
+        let e = gepinnter_schluessel_pruefen(&std.encode(kein), "relation_signer.supersedes")
+            .expect_err("a key that is no point was pinned");
+        assert!(
+            e.contains("is no point of the Ed25519 curve")
+                && e.contains(grund_der_schwaeche("non-point")),
+            "{e}"
+        );
+        // the key of an attached DSSE target, and a trust pack that holds one
+        assert!(ed25519_schluessel(&kein).is_none());
+        let statement = serde_json::json!({"_type": INTOTO_STATEMENT_TYPE,
+            "subject": [{"digest": {"sha256": "0".repeat(64)}}], "predicate": {
+            "keys": {"l1": {"publicKey": std.encode(kein)}, "l2": {"publicKey": std.encode(h32(HONEST_PUB))}},
+            "roles": {"root": {"keyIds": ["l1", "l2"], "threshold": 1}}}});
+        let body = serde_json::to_vec(&statement).expect("json");
+        let env = serde_json::json!({"payloadType": "application/vnd.in-toto+json",
+            "payload": std.encode(body),
+            "signatures": [{"keyid": "l2", "sig": std.encode([0u8; 64])}]});
+        let e =
+            verify_trust_pack_threshold(&env).expect_err("a key that is no point stood in a pack");
+        assert!(
+            e.contains("keys['l1']")
+                && e.contains("non-point")
+                && e.contains(grund_der_schwaeche("non-point")),
+            "{e}"
+        );
+        // negative control: the honest key of the same policy is pinned
+        assert!(gepinnter_schluessel_pruefen(&std.encode(h32(HONEST_PUB)), "ctx").is_ok());
+        // The text is the Python text, word for word.
+        assert_eq!(
+            grund_der_schwaeche("non-point"),
+            "a trusted key is a point of order L, and these 32 bytes decode to no point of the curve \
+             (RFC 8032 section 5.1.3), so no signature verifies under them"
         );
     }
 

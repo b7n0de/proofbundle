@@ -501,9 +501,80 @@ def test_the_trust_anchor_rule_keeps_its_other_answers():
         assert ed25519_trust_anchor_weakness(key) == ("non-canonical" if y >= P else "low-order"), key.hex()
     assert ed25519_trust_anchor_weakness(b"\x01" * 31) == "malformed"
     assert ed25519_trust_anchor_weakness(None) == "malformed"
-    y = next(y for y in range(2, 400) if with_y(y) is None)
-    assert ed25519_trust_anchor_weakness(y.to_bytes(32, "little")) is None, "a key that is no point is not named here"
-    assert verify_ed25519(y.to_bytes(32, "little"), bytes(64), b"m") is False, "and it verifies nothing"
+
+
+# ---- PIN TIME: a key that is no point of the curve is refused where it is PINNED (since 7.0.1) -------------------------
+# Review of the 7.0.1 candidate, round 1, finding 1: the rule named no such key, so a pin of 02 followed by 31 zero bytes
+# (y = 2, no point) was loaded by the policy and by pb_verify_rs and then verified nothing. Each test below is red on the
+# code before the fix, where the rule answered None for these keys.
+def keys_that_are_no_point() -> list:
+    """Keys with y < p that decode to no point, with the x-sign bit clear and set."""
+    ys = [y for y in range(2, 400) if with_y(y) is None][:6]
+    out = [y.to_bytes(32, "little") for y in ys]
+    return out + [(y | (1 << 255)).to_bytes(32, "little") for y in ys[:2]]
+
+
+def test_the_trust_anchor_rule_names_a_key_that_is_no_point():
+    keys = keys_that_are_no_point()
+    assert len(keys) == 8 and (2).to_bytes(32, "little") in keys
+    for key in keys:
+        assert signature._ed25519_decode_point(key) is None, "precondition: the key is no point"
+        assert signature._ed25519_y_class(key) is None, "precondition: the cheap rule names nothing"
+        assert ed25519_trust_anchor_weakness(key) == "non-point", key.hex()
+        assert ed25519_trust_anchor_weakness(bytearray(key)) == "non-point", key.hex()
+        assert verify_ed25519(key, bytes(64), b"m") is False, "and it verifies nothing"
+
+
+def test_the_reason_of_a_key_that_is_no_point_names_the_decoding_and_no_forgery():
+    reason = TRUST_ANCHOR_REFUSAL["non-point"]
+    assert "no point of the curve" in reason and "order L" in reason and "no private key" not in reason
+
+
+def test_the_policy_loader_refuses_a_pinned_key_that_is_no_point():
+    from proofbundle.policy import PolicyError, _validate_pinned_ed25519_pubkey, load_policy
+    key = (2).to_bytes(32, "little")
+    b64 = base64.b64encode(key).decode()
+    with pytest.raises(PolicyError) as refused:
+        _validate_pinned_ed25519_pubkey(b64, "pin")
+    assert "is no point of the Ed25519 curve" in str(refused.value), str(refused.value)
+    assert TRUST_ANCHOR_REFUSAL["non-point"] in str(refused.value)
+    assert "low-order" not in str(refused.value), "the loader says what it measured"
+    for policy in ({"schema": "proofbundle/trust-policy/v0.1", "policy_id": "x", "allowed_issuers": [{"public_key_b64": b64}]},
+                   {"schema": "proofbundle/trust-policy/v0.2", "policy_id": "x",
+                    "decision_receipt": {"trusted_decision_makers": [{"public_key_b64": b64}]}}):
+        with pytest.raises(PolicyError):
+            load_policy(policy)
+    load_policy({"schema": "proofbundle/trust-policy/v0.1", "policy_id": "x",
+                 "allowed_issuers": [{"public_key_b64": base64.b64encode(HONEST_PUB).decode()}]})   # negative control
+
+
+def test_a_checkpoint_vkey_a_trust_pack_and_the_agt_adapter_refuse_a_key_that_is_no_point():
+    from proofbundle import checkpoint as cp
+    from proofbundle.adapters import agt_receipt
+    from proofbundle.errors import BundleFormatError
+    from proofbundle.trust_pack import validate_trust_pack_predicate
+    key = (2).to_bytes(32, "little")
+    for write in (lambda: cp.vkey("log", key), lambda: cp.cosign_vkey("wit", key)):
+        with pytest.raises(BundleFormatError) as refused:
+            write()
+        assert "non-point" in str(refused.value)
+    keys = {"a": key, "b": HONEST_PUB}
+    pred = {"schemaVersion": "0.1.0", "trustPackId": "tp", "version": 1, "expires": "2099-01-01T00:00:00Z",
+            "prevVersionDigest": None, "roles": {"root": {"keyIds": list(keys), "threshold": 1}},
+            "keys": {k: {"publicKey": base64.b64encode(v).decode()} for k, v in keys.items()},
+            "nonClaims": ["does not assert the key holders are honest"]}
+    errors = validate_trust_pack_predicate(pred)
+    assert any("keys['a']" in e and "non-point" in e for e in errors), errors
+    assert not any("keys['b']" in e for e in errors), errors
+    assert agt_receipt._schwaeche(key) == "non-point"
+    assert agt_receipt._schwaeche(HONEST_PUB) is None
+
+
+def test_the_trust_anchor_rule_keeps_its_answer_for_a_key_of_order_l_and_for_a_mixed_order_key():
+    """Negative control of the non-point answer: the decoding asked after the order-L test changes no other answer."""
+    assert ed25519_trust_anchor_weakness(HONEST_PUB) is None
+    for t, key in MIXED:
+        assert ed25519_trust_anchor_weakness(key) == "mixed-order"
 
 
 def test_the_reason_of_a_mixed_order_key_names_the_quorum_and_no_forgery():
@@ -585,7 +656,7 @@ def _class_lists(source: str) -> list:
     passed a rule that wanted every element to be a string."""
     import ast
     import warnings
-    names = {"low-order", "non-canonical", "mixed-order"}
+    names = {"low-order", "non-canonical", "mixed-order", "non-point"}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         tree = ast.parse(source)

@@ -37,7 +37,8 @@ count of distinct points. Distinct points are not distinct parties: one party ca
 which keys belong to independent parties stays a question for your roster. The mixed-order variants of a
 key (the key plus a point of small order) are no further keys: the pin refuses a key that is not of
 order L, with the reason `mixed-order`, and the signature check refuses it as well (SPEC.md sections 4a
-and 4b).
+and 4b). Since 7.0.1 the pin also refuses 32 bytes that decode to no point of the curve, with the reason
+`non-point`; such a key verifies nothing either.
 
 ## Making the pinning machine-readable — a trust policy (v0.1)
 

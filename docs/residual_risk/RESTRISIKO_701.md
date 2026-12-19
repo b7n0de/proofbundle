@@ -10,13 +10,14 @@ The Ed25519 check of the package refuses a key that is not of order L and a sign
 
 ## Named exceptions of 7.0.1
 
-By the owner's choice A on card OA-666ef3becb (2026-12-18), recorded in RELEASE.md under “Named exceptions for 7.0.1 only”:
+By the owner's choice A on card OA-666ef3becb (2026-12-18), and for exception (iv) on card OA-e0533f133d (2026-12-19), recorded in RELEASE.md under “Named exceptions for 7.0.1 only”:
 
 | Id | Stage | In plain words | Recorded in |
 |---|---|---|---|
 | MUTATION-CANONICAL-RUN-NOT-RUN-FOR-7.0.1-01 | P2 | Exception (ii): the canonical mutation run over the whole operator list does not run for this release. In its place a run covers the operators of the Ed25519 profile and every operator whose target the change touches, against the candidate; at this snapshot that run is pending. The run over all operators is the first item of the next cycle. | RELEASE.md, exception (ii) |
 | SIGNING-ORDER-AS-IN-7.0.0-01 | P3 | Exception (iii): the pre-tag receipt and the readiness evidence of the short soak and the Rust differential are measured on the candidate with unsigned bodies and signed in one act afterwards, as for 7.0.0. | RELEASE.md, exception (iii) |
 | CANDIDATE-LOCAL-UNTIL-RELEASE-GO-01 | P3 | Exception (i): the candidate of this security release exists only in a local branch until the owner's release GO; every other stash entry and local branch is checked as RELEASE.md asks. | RELEASE.md, exception (i) |
+| AUDIT-REPORT-AFTER-THE-GATE-01 | P3 | Exception (iv): the commit after the gated candidate adds the report of the deep-gate run under `audit_artifacts/701/` and nothing else; the verdict of the run holds for that commit only when `git diff --name-only` between the two commits lists Markdown files directly under `audit_artifacts/701/` and no other path. | RELEASE.md, exception (iv) |
 
 ## Named limits of 7.0.1
 
@@ -24,7 +25,7 @@ A finding at P0 or P1 under the release standard (one that changes a verdict, an
 
 | Id | Stage | In plain words | Recorded in |
 |---|---|---|---|
-| ED25519-PIN-TEST-SENTENCE-01 | P3 (reviewer: P1) | A sentence of `tests/test_vendored_ed25519_profile.py` says that running the six standalone files as modules shows any behaviour on its corpus as a different verdict; the check compares verdicts on a finite corpus, partly drawn at random, so a side effect that leaves every verdict alone, or a change for an input outside the corpus, is not seen. The syntactic pin beside it is unchanged. | the test named |
+| ED25519-PIN-TEST-SENTENCE-01 | P3 (reviewer: P1) | A sentence of `tests/test_vendored_ed25519_profile.py` says that running the six standalone files as modules shows any behaviour on its corpus as a different verdict; the check compares verdicts on a finite corpus, partly drawn at random, so a side effect that leaves every verdict alone, or a change for an input outside the corpus, is not seen by that check. Since the review of the candidate the syntactic pin beside it refuses a store into a vendored function after its definition and any use of one other than a call, so such a change in those forms is seen there; a change made through the module object or the import system is not read. | the test named |
 | ED25519-FIXTURE-SWEEP-CLAIMS-01 | P3 (reviewer: P1) | The property sweep that found test keys outside the profile is a tool of the release preparation and not part of the repository. Its report claimed more than the tool showed in several sentences, and some name rules of the tool could hide a key from its first tier. A loosened copy of the sweep found two more fixtures of the class, which this release replaces, and no further one. | the release preparation |
 | ED25519-FIXTURE-SWEEP-NAME-RULES-01 | P2 | A test key under a name that no rule of the sweep reads, or built at run time, is not found by the sweep. The full test suite is the evidence for those places. | the release preparation |
 | PLUGIN-GATE-SELFTEST-IDENTITY-KEY-01 | P2 | The self-test of the plugin gate writes a throwaway trust policy with the identity point as the allowed issuer (`plugins/proofbundle/server/proofbundle_mcp.py` and its copy in the guard plugin). The policy loader refuses that key; by its own comment the self-test does not load the policy. The plugins are released on their own, and the change belongs to a plugin release. | the two files named |

@@ -187,6 +187,8 @@ def _ed25519_key_has_order_l(key: bytes) -> bool:
 #: are no point at all (2 + 10 + 7 = 19; gate run 2, iteration 3, R2I3A-01: an earlier sentence said
 #: twelve, the count of all points among them). So the non-canonical reason is the encoding, and the
 #: forgery is named only where it holds. ``pb_verify_rs`` carries the same texts (``grund_der_schwaeche``).
+#: ``"non-point"`` since 7.0.1 (review of the candidate, round 1, finding 1): a pin of 32 bytes that decode to
+#: no point was loaded and then verified nothing.
 TRUST_ANCHOR_REFUSAL = {
     "low-order": "a signature made with no private key verifies under a point of small order",
     "non-canonical": ("a trusted key has exactly one encoding (y < p), and y = p and y = p + 1 "
@@ -194,6 +196,8 @@ TRUST_ANCHOR_REFUSAL = {
     "malformed": "a trusted Ed25519 key is exactly 32 bytes",
     "mixed-order": ("a trusted key is a point of order L: a point of order L plus a point of small order lets its "
                     "holder sign under each of eight spellings of one key, so one party fills several seats"),
+    "non-point": ("a trusted key is a point of order L, and these 32 bytes decode to no point of the curve "
+                  "(RFC 8032 section 5.1.3), so no signature verifies under them"),
 }
 
 
@@ -324,7 +328,8 @@ def ed25519_trust_anchor_weakness(public_key) -> "str | None":
 
     Returns ``"malformed"`` (not 32 bytes), ``"non-canonical"`` (y >= p), ``"low-order"`` (y of the
     8-torsion subgroup, either sign), ``"mixed-order"`` (a point that is not of order L and not of small
-    order: a point of order L plus a torsion component) or None. The forgery above is the reason for
+    order: a point of order L plus a torsion component), ``"non-point"`` (y < p, and the 32 bytes decode
+    to no point of the curve) or None. The forgery above is the reason for
     ``"low-order"``; a non-canonical spelling is refused for its encoding, and only two of the nineteen
     (y = p and y = p + 1) also spell points of small order; ``"mixed-order"`` is refused for the quorum
     reason below (``TRUST_ANCHOR_REFUSAL``).
@@ -349,13 +354,18 @@ def ed25519_trust_anchor_weakness(public_key) -> "str | None":
     signature check): a key that was evicted pays again, and a key that does not decode is decoded again on every
     call (about 0.2 ms), because its answer is "not of order L" and carries no point.
 
-    WHAT IT STILL DOES NOT ANSWER, on purpose. A key that is no point of the curve at all (y below p with no
-    square root) is not named here: it verifies nothing, because the profile requires a key that decodes to a point
-    of order L (rule 4 of :func:`_ed25519_profile_refusal`, asked by :func:`_ed25519_profile_verdict`), and it cannot
-    take part in a quorum. That does not rest on the library: measured, ``Ed25519PublicKey.from_public_bytes`` builds a
-    key object from the bytes of y = 2, which is no point, so the refusal is the profile's own and
-    ``tests/test_ed25519_small_order_profile.py`` holds it with a library that answers yes to everything. A count of distinct keys is never a count of distinct parties: one party can generate a
-    second prime-order key, and no signature reveals it."""
+    THE NON-POINT ANSWER (since 7.0.1, review of the candidate, round 1, finding 1). A key that is no point of
+    the curve at all (y below p with no square root) verifies nothing, because the profile requires a key that
+    decodes to a point of order L (rule 4 of :func:`_ed25519_profile_refusal`, asked by
+    :func:`_ed25519_profile_verdict`). That does not rest on the library: measured, ``Ed25519PublicKey.from_public_bytes``
+    builds a key object from the bytes of y = 2, which is no point, so the refusal is the profile's own and
+    ``tests/test_ed25519_small_order_profile.py`` holds it with a library that answers yes to everything. Until
+    the candidate review this rule did not name such a key, so a policy or a vkey that pinned one was loaded and
+    then verified nothing. It is named ``"non-point"`` now, so every place that takes a trusted key refuses it
+    where it is pinned, as it refuses a mixed-order key; the signature check refuses it as before.
+
+    A count of distinct keys is never a count of distinct parties: one party can generate a second prime-order
+    key, and no signature reveals it."""
     # Read by what the key stores (round 12, `canonical._bytes_von`): `len()` and `bytes()` of a
     # `bytes` subclass run its own `__len__` and `__bytes__`, and the verify below would then read
     # another key than the one this rule judged.
@@ -365,10 +375,11 @@ def ed25519_trust_anchor_weakness(public_key) -> "str | None":
     refusal = _ed25519_y_class(public_key)
     if refusal is not None:
         return refusal
-    # y < p and not a torsion y-value: the key is a point of order L or a point of mixed order. The cached
-    # answer of the signature check; a key that is no point at all is neither (it is not named here).
-    if not _ed25519_key_has_order_l(public_key) and _ed25519_decode_point(public_key) is not None:
-        return "mixed-order"
+    # y < p and not a torsion y-value: the key is a point of order L, a point of mixed order or no point of
+    # the curve. The cached answer of the signature check decides order L; only a key that is not of order L
+    # is decoded again, to tell the two refusals apart.
+    if not _ed25519_key_has_order_l(public_key):
+        return "non-point" if _ed25519_decode_point(public_key) is None else "mixed-order"
     return None
 
 

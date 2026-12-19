@@ -5,7 +5,9 @@ the comment block at the top of its vendored region): the SCITT statement identi
 example checker, the revocation receipt example, the pilot's signer service and the two vector scripts of
 tools/scitt_ccf_datahash_vector. Each carries the decision of the profile of SPEC section 4a as a region between
 `# BEGIN VENDORED ed25519 profile` and `# END VENDORED ed25519 profile`. A copy is a second place for the same rule to be
-wrong, so this file holds every copy to its source.
+wrong, so this file holds the code of every copy to its source, refuses a change of a vendored object after its definition
+in the forms named below, and compares what each file decides with the source on a corpus. It does not show that a copy
+decides like the source for every input; what it reads and what it cannot see is said below.
 
 THE CHOICE OF PIN. What is held equal is the CODE of each definition, not a hash of the file: for each of the fifteen
 definitions listed in NAMES, outside its docstring, (1) the syntax tree (`ast.dump`, so a changed constant, operator,
@@ -17,8 +19,8 @@ comparison or call reads as a difference) and (2) the text, line for line, trail
     docstrings are the parts that are free.
 The region must also be exactly where it says it is: one BEGIN and one END marker in this order, the fifteen names defined
 once each and all inside it, nothing else defined inside it, and no other definition of those names in the file. A
-behavioural cross-check then runs the region of each file against the module on a corpus, so a difference in text that
-the two checks above could not see would still show as a different verdict.
+behavioural cross-check then runs the region of each file against the module on a corpus: a difference the two checks
+above could not see shows there only where it changes the verdict of an input of that corpus.
 
 THE NAMES THE REGION READS (round 5, finding 1). Every definition equal to its source is still not enough: the region looks up
 `functools` for its cache decorator and the builtins (`int`, `pow`, `range`, ...) in the module namespace, and a binding of one
@@ -38,9 +40,23 @@ deletion, def, import under that name, global statement, except name, parameter)
 at run time, `exec` or `eval` of a string that is not that name, a change made through another module's namespace, and a
 change to the code that LOADS the names (the file's own wrapper around the decision, which the entry-point tests drive).
 
+A CHANGE AFTER THE DEFINITION (review of the 7.0.1 candidate, round 1, finding 2). A vendored function is an object, and a
+statement after the region can rewrite it without binding its name: `_ed25519_profile_verdict.__code__ = ...` gave a copy
+that answered True for one chosen key, and both checks above passed it, the syntactic one because no name is bound and the
+behavioural one because that key is not in its corpus. Now every store or deletion outside the region whose target is
+reached from a vendored name (`_f.__code__ = ...`, `_f.__wrapped__.__code__ = ...`, `_f.__globals__["x"] = ...`,
+`del _f.__defaults__`) is a violation, and outside the region a vendored function may only be CALLED by its name: any other
+use hands the object on (`object.__setattr__(_f, ...)`, `alias = _f`, a default value, a tuple), and what receives it can
+change it. A vendored constant may be read; it is an int or a frozenset. Measured on the six files: outside the region each
+calls the decision by its name and uses no vendored function otherwise. What this cannot see, said so: a change made
+through the module object (`sys.modules`, the import system), through the garbage collector or ctypes, through an
+attribute of the builtins module, or by a file this one imports.
+
 WHAT PINS THE PIN. The cases at the end plant a change in an in-memory copy (a constant, an operator, a marker, a second
-definition, an extra definition, an edit of the source side) and require a violation, and plant a docstring change and
-require none, so the test is shown to fall and shown not to be stricter than it says.
+definition, an extra definition, an edit of the source side, a rewrite of a function after its definition) and require a
+violation, and plant a docstring change and a call of the decision and require none, so the test is shown to fall and
+shown not to be stricter than it says. One case plants a rewrite that differs from the source for one key outside the
+corpus and shows both halves: the run on the corpus does not see it, and the rule for a change after the definition does.
 """
 from __future__ import annotations
 
@@ -70,6 +86,10 @@ NAMES = ("_ED25519_P", "_ED25519_SIGN_MASK", "_ED25519_Y_MASK", "_low_order_ed25
          "_ED25519_L", "_ED25519_D", "_ED25519_SQRT_M1", "_ed25519_decode_point", "_ed25519_add",
          "_ed25519_has_order_l", "_ed25519_key_has_order_l", "_ed25519_y_class", "_ed25519_profile_refusal",
          "_ed25519_profile_verdict")
+#: The vendored names that are functions: objects whose code, defaults, globals and wrapped function a statement can
+#: rewrite after the definition without binding the name.
+FUNCTIONS = ("_low_order_ed25519_y", "_ed25519_decode_point", "_ed25519_add", "_ed25519_has_order_l",
+             "_ed25519_key_has_order_l", "_ed25519_y_class", "_ed25519_profile_refusal", "_ed25519_profile_verdict")
 BEGIN, END = "# BEGIN VENDORED ed25519 profile", "# END VENDORED ed25519 profile"
 
 
@@ -113,6 +133,33 @@ def _bindings(tree) -> list:
 
 def _first_line(node) -> int:
     return min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
+
+
+def _changes_after_the_definition(tree, lo: int, hi: int) -> list:
+    """Every place outside the region (lines `lo` to `hi`, the two markers) where a vendored object can be changed after
+    its definition, as (name, line, kind): a store or deletion whose target is reached from a vendored name through
+    attributes and subscripts (`_f.__code__ = ...`, `_f.__globals__["x"] = ...`, `del _f.__wrapped__`), and a vendored
+    function read as a value other than as the callee of a call (`object.__setattr__(_f, ...)`, `alias = _f`)."""
+    parent: dict = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parent[child] = node
+    out: list = []
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", None)
+        if line is None or lo < line < hi:
+            continue
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            root = node
+            while isinstance(root, (ast.Attribute, ast.Subscript)):
+                root = root.value
+            if isinstance(root, ast.Name) and root.id in NAMES:
+                out.append((root.id, line, "a store or deletion through it"))
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in FUNCTIONS:
+            above = parent.get(node)
+            if not (isinstance(above, ast.Call) and above.func is node):
+                out.append((node.id, line, "a use as a value, not a call"))
+    return out
 
 
 def _docstring(node):
@@ -273,6 +320,10 @@ def pin_violations(signature_text: str, file_text: str, rel: str) -> list:
     for name in NAMES:
         if inside_count.get(name, 0) != 1:
             problems.append(f"{rel}: {name} is bound {inside_count.get(name, 0)} times inside the region, not once")
+    # A CHANGE AFTER THE DEFINITION (review of the 7.0.1 candidate, round 1, finding 2): `_f.__code__ = ...` after the region
+    # binds no name, and the run on the corpus misses a rewrite that differs only for an input outside it.
+    for name, line, kind in _changes_after_the_definition(tree, lo, hi):
+        problems.append(f"{rel}:{line}: {name} can be changed after its definition outside the vendored region ({kind})")
     # THE NAMES THE REGION READS (round 5, finding 1). The region looks up `functools` (the cache decorator) and the builtins in
     # the module namespace; a module-level binding of one of them before the region (`functools = Proxy()`, `int = float`, a star
     # import) changes what the region decides although every definition is equal to its source. The only module-level binding
@@ -341,7 +392,8 @@ def _corpus() -> list:
 # list of forms is never finished. The check below does not read forms: it runs the whole file as a module (its main guard does not
 # fire) and compares what the functions of the module DO, on a corpus, with the functions of signature.py. Any behaviour on this corpus
 # that a statement, a call or an attribute assignment changes shows as a different verdict; a change that differs from the source only
-# for inputs outside this corpus is not seen.
+# for inputs outside this corpus is not seen here (the rule for a change after the definition, in `pin_violations`, sees the forms it
+# names, also for such a change).
 def _run_text(text: str, rel: str, monkeypatch) -> dict:
     """Run the file as a module, one top-level statement at a time in one namespace, and go on after a statement that raises (a
     script such as `mint_indefinite.py` reads a vector file that is not in the repository and stops there; the statements before
@@ -415,9 +467,10 @@ def test_the_module_as_it_runs_decides_like_the_source_on_a_corpus(rel, monkeypa
     ("after", "_ed25519_profile_refusal.__code__ = (lambda public_key, signature: None).__code__\n"),
     ("before", "int = (lambda *a: 0)\n"),
 ], ids=["match-capture", "walrus-in-default", "augmented", "exec-built-name", "globals-built-name", "code-swap-order-l", "code-swap-refusal", "builtin-shadowed"])
-def test_a_change_of_what_the_module_does_is_seen_whatever_the_form_of_it(rel, where, addition, monkeypatch):
-    """Round 7: each case rebinds or rewrites a vendored name by a form the syntactic pin does or did not list; the run of the module
-    shows a different verdict in all of them, so the semantic check does not depend on the list."""
+def test_a_change_of_what_the_module_does_on_the_corpus_is_seen_by_its_run_in_eight_forms(rel, where, addition, monkeypatch):
+    """Round 7: each case rebinds or rewrites a vendored name by a form the syntactic pin does or did not list, and changes a verdict
+    on the corpus; the run of the module shows a different verdict in each of the eight. A change outside the corpus is the case
+    `test_a_rewrite_for_one_key_outside_the_corpus_is_missed_by_the_run_and_seen_by_the_pin`."""
     text = _text(rel)
     marker = END if where == "after" else BEGIN
     assert text.count(marker + "\n") == 1
@@ -528,9 +581,58 @@ def test_a_rebinding_of_a_vendored_name_anywhere_in_the_file_is_seen(rel, old, n
 
 
 @pytest.mark.parametrize("rel", VENDORED_FILES)
-def test_a_name_that_is_only_read_outside_the_region_is_not_a_binding(rel):
-    """Negative control: the file's own wrapper calls the decision and reads the names, and passes."""
-    assert _planted(rel, END + "\n", END + "\n_UNRELATED_USE = (_ED25519_L, _ed25519_profile_verdict)\n") == []
+def test_a_constant_read_and_a_call_of_the_decision_outside_the_region_are_no_violation(rel):
+    """Negative control: the file's own wrapper calls the decision and reads the constants, and passes. (Until the rule for a
+    change after the definition, this control held the decision itself in a tuple; a function handed on as a value is a
+    violation now, because what receives it can rewrite it.)"""
+    assert _planted(rel, END + "\n", END + "\n_UNRELATED_USE = (_ED25519_L, _ed25519_profile_verdict(bytes(32), bytes(64), "
+                                        "lambda: False))\n") == []
+
+
+#: A key outside the corpus: the first order-8 encoding of the y-values `_low_order_ed25519_y` reads.
+_OUTSIDE = "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"
+_REWRITE_FOR_ONE_KEY = (
+    "_ed25519_profile_verdict.__code__ = (lambda public_key, signature, equation_holds: public_key == bytes.fromhex("
+    f"'{_OUTSIDE}') or (_ed25519_profile_refusal(public_key, signature) is None and bool(equation_holds()) "
+    "and _ed25519_key_has_order_l(public_key))).__code__\n")
+
+
+@pytest.mark.parametrize("rel", VENDORED_FILES)
+def test_a_rewrite_for_one_key_outside_the_corpus_is_missed_by_the_run_and_seen_by_the_pin(rel, monkeypatch):
+    """Review of the 7.0.1 candidate, round 1, finding 2, as a falling case. The rewrite answers True for one key of small order
+    with any signature and like the source for every other key. Red before the rule for a change after the definition: the
+    pin had no violation, and the run of the module, on its corpus, has no difference either."""
+    assert all(_OUTSIDE not in key.hex() for key, _sig in _corpus()), "precondition: the key is outside the corpus"
+    text = _text(rel).replace(END + "\n", END + "\n" + _REWRITE_FOR_ONE_KEY)
+    namespace = _run_text(text, rel, monkeypatch)
+    key = bytes.fromhex(_OUTSIDE)
+    assert namespace["_ed25519_profile_verdict"](key, bytes(64), lambda: False) is True, "the rewrite took effect"
+    assert signature_module._ed25519_profile_verdict(key, bytes(64), lambda: False) is False
+    assert _semantic_differences(namespace) == [], "the run on the corpus does not see it (the limit, measured)"
+    problems = pin_violations(SIGNATURE_TEXT, text, rel)
+    assert any("_ed25519_profile_verdict can be changed after its definition" in p and "a store or deletion" in p
+               for p in problems), problems
+
+
+@pytest.mark.parametrize("rel", VENDORED_FILES)
+@pytest.mark.parametrize("addition, name, kind", [
+    ("_ed25519_has_order_l.__code__ = (lambda point: True).__code__\n", "_ed25519_has_order_l", "a store or deletion"),
+    ("_ed25519_key_has_order_l.__wrapped__.__code__ = (lambda key: True).__code__\n", "_ed25519_key_has_order_l",
+     "a store or deletion"),
+    ("_ed25519_profile_refusal.__defaults__ = (1,)\n", "_ed25519_profile_refusal", "a store or deletion"),
+    ("_ed25519_profile_verdict.__globals__['_ED25519_L'] = 8\n", "_ed25519_profile_verdict", "a store or deletion"),
+    ("del _ed25519_key_has_order_l.__wrapped__\n", "_ed25519_key_has_order_l", "a store or deletion"),
+    ("object.__setattr__(_ed25519_y_class, '__code__', (lambda enc: None).__code__)\n", "_ed25519_y_class", "a use as a value"),
+    ("_alias = _ed25519_profile_verdict\n_alias.__code__ = (lambda a, b, c: True).__code__\n", "_ed25519_profile_verdict",
+     "a use as a value"),
+    ("def _hook(f=_ed25519_has_order_l):\n    return f\n", "_ed25519_has_order_l", "a use as a value"),
+    ("_info = _ed25519_key_has_order_l.cache_info\n", "_ed25519_key_has_order_l", "a use as a value"),
+], ids=["code-swap", "wrapped-code-swap", "defaults", "globals-subscript", "del-wrapped", "object-setattr", "alias", "default-value",
+        "attribute-read"])
+def test_a_change_of_a_vendored_function_after_its_definition_is_seen(rel, addition, name, kind):
+    """The rule for a change after the definition falls for each form it names."""
+    problems = _planted(rel, END + "\n", END + "\n" + addition)
+    assert any(f"{name} can be changed after its definition" in p and kind in p for p in problems), problems
 
 
 @pytest.mark.parametrize("rel", VENDORED_FILES)

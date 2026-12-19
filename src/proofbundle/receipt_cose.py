@@ -473,7 +473,9 @@ def _statement_keys(entries: Any) -> tuple:
             ignored.append(f"entry {i}: not a 32-byte Ed25519 public key")
             continue
         weakness = ed25519_trust_anchor_weakness(raw)
-        if weakness is not None and weakness != "mixed-order":   # a mixed-order key is named by rule 2 of Section 4.4 below
+        # A key that is no point and a mixed-order key are named by rules 1 and 2 of Section 4.4 below; any other
+        # class the rule names, a later one included, is refused here.
+        if weakness is not None and weakness != "mixed-order" and weakness != "non-point":
             ignored.append(f"entry {i}: {weakness} Ed25519 key, refused as a trust anchor")
             continue
         point = _decode_point(raw)

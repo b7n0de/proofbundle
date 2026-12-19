@@ -1275,7 +1275,7 @@ _LOOKUPS_CLASSIFIED = {
     ("proofbundle/policy.py", "_ungehandhabte_regeln", "_ERLAUBNIS_BRAUCHT", "(abschnitt, schluessel)"):
         (1, "own value: a pair from the module-level _REGELN of this package"),
     ("proofbundle/policy.py", "_validate_pinned_ed25519_pubkey", "TRUST_ANCHOR_REFUSAL", "weakness"):
-        (3, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returned before it"),
+        (4, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returned before it"),
     ("proofbundle/pytest_plugin.py", "_verdict_from_the_counts", "_COMPARE", "comparator"):
         (1, "guarded: is_member(comparator, _COMPARATORS) returns before it, and _COMPARE has exactly those keys"),
     ("proofbundle/renewal.py", "verify_sequence", "HASH_REGISTRY", "_neuester_alg"):

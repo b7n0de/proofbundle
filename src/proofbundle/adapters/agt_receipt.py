@@ -500,7 +500,8 @@ def _schluesselbytes(eintrag) -> "bytes | None":
 
 
 def _schwaeche(eintrag) -> "str | None":
-    """Why an entry cannot stand as a trusted Ed25519 key (`low-order`, `non-canonical`, `mixed-order`), or None.
+    """Why an entry cannot stand as a trusted Ed25519 key (`low-order`, `non-canonical`, `mixed-order`, `non-point`),
+    or None.
     An entry that names no 32-byte key is None here: it names no key, verifies nothing and matches
     nothing, and the signature check or the list comparison says so on its own."""
     roh = _schluesselbytes(eintrag)

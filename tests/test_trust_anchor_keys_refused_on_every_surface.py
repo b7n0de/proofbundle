@@ -335,7 +335,11 @@ class TheRule(unittest.TestCase):
         self.assertNotIn("no private key", TRUST_ANCHOR_REFUSAL["mixed-order"])
         self.assertIn("order L", TRUST_ANCHOR_REFUSAL["mixed-order"])
         self.assertIn("eight", TRUST_ANCHOR_REFUSAL["mixed-order"])
-        self.assertEqual(set(TRUST_ANCHOR_REFUSAL), {"low-order", "non-canonical", "malformed", "mixed-order"})
+        # The non-point reason (since 7.0.1) names the decoding, not a forgery: such a key verifies nothing.
+        self.assertNotIn("no private key", TRUST_ANCHOR_REFUSAL["non-point"])
+        self.assertIn("no point of the curve", TRUST_ANCHOR_REFUSAL["non-point"])
+        self.assertEqual(set(TRUST_ANCHOR_REFUSAL),
+                         {"low-order", "non-canonical", "malformed", "mixed-order", "non-point"})
 
     def test_the_rust_mirror_carries_the_same_texts_without_the_binary(self):
         """Word for word from the source, so a drift is caught where cargo is absent too (R2I3B-01),
@@ -349,6 +353,7 @@ class TheRule(unittest.TestCase):
         self.assertEqual(literals, ["low-order", TRUST_ANCHOR_REFUSAL["low-order"],
                                     "non-canonical", TRUST_ANCHOR_REFUSAL["non-canonical"],
                                     "mixed-order", TRUST_ANCHOR_REFUSAL["mixed-order"],
+                                    "non-point", TRUST_ANCHOR_REFUSAL["non-point"],
                                     TRUST_ANCHOR_REFUSAL["malformed"]], literals)
         self.assertIn("_ =>", body, "the default arm moved; this reading of the source needs looking at")
 
@@ -1262,6 +1267,9 @@ RUST_IN_BAND: dict = {
     # The decoder of the pin rule itself: it builds a dalek key only to ask whether the point is torsion free (the
     # "mixed-order" answer of `schwaeche_eines_vertrauensankers`), and verifies nothing.
     "punkt_ist_gemischt": "the decoder of the pin rule",
+    # Since 7.0.1: the other decoder of the pin rule, for the "non-point" answer. It asks only whether the 32 bytes decode
+    # to a point, and verifies nothing.
+    "kein_punkt": "the decoder of the pin rule",
 }
 # A local name for the key type: `type VK = VerifyingKey;` or `use ...::VerifyingKey as VK;`. Gate
 # iteration 3, lens C (C3-02) built a key through `VK::from_bytes` and the sweep saw nothing.

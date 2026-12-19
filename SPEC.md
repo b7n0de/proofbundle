@@ -190,11 +190,14 @@ holder key). The forgery is the reason for the torsion points; a non-canonical
 spelling is refused because a trusted key has exactly one encoding, and of the
 nineteen (y = p … p + 18) only y = p and y = p + 1 also spell points of small
 order; a mixed-order key is refused because its holder can sign under each of
-eight variants of one key (below). A key that is no point of the curve at all is
-not named by the rule; it verifies nothing, because the profile (§4a) requires a key
+eight variants of one key (below). A key that is no point of the curve at all
+(y < p with no square root) verifies nothing, because the profile (§4a) requires a key
 that decodes to a point of order L. That is the profile's own refusal and does not rest
 on the library, which builds a key object from such bytes (measured for y = 2); a test
-holds it with a library that answers yes to everything. A refused vkey is a malformed input; any other refused key simply
+holds it with a library that answers yes to everything. Since 7.0.1 the rule names such
+a key as well (`non-point`), so a pin of it is refused where it is pinned, as a
+mixed-order key is; before, the trust-policy loader took such a pin and it then verified
+nothing. A refused vkey is a malformed input; any other refused key simply
 verifies nothing, and for the bundle's own key the `ed25519-signature` check
 fails with the reason. Until 6.6.0 the bundle's own key kept the bare library envelope,
 because trust in it comes from a pin that already carries this rule. Without a
