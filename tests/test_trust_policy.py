@@ -417,7 +417,10 @@ class TestVerifyLensFixes(unittest.TestCase):
         # merkle hash matches (pass) BUT the signer is not allowed (fail) → policy_ok must be False.
         policy = load_policy(_base_policy(
             merkle={"required_hash_alg": "sha256-rfc6962"},
-            allowed_issuers=[{"public_key_b64": base64.b64encode(b"\x02" * 32).decode()}],
+            # another key of order L than the signer (since 7.0.1 the policy loader refuses 32 bytes that decode to no point,
+            # such as 02 repeated, which this case used to pin)
+            allowed_issuers=[{"public_key_b64": base64.b64encode(
+                generate_signer().public_key().public_bytes_raw()).decode()}],
             signature={"require_expected_signer": True}))
         res = evaluate_policy(bundle, verify_bundle(bundle), policy)
         self.assertFalse(res["policy_ok"])
