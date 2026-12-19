@@ -35,7 +35,7 @@ A finding at P0 or P1 under the release standard (one that changes a verdict, an
 | MUTATION-CANONICAL-RUN-FIRST-IN-7.0.1-01 | P2 | Moved to the next cycle by the exception above. | plan of 7.0.0, carried |
 | SIGNING-SYNC-NOT-LOCKED-DURING-ACT-01 | P2 | Unchanged: the sync into the signing folder is not locked during the signing act. | plan of 7.0.0, carried |
 | SIGNING-REMOVAL-RACE-NEEDS-CONCURRENT-WRITER-01 | P2 | Unchanged: a concurrent writer with the owner's rights could swap the signature file between a comparison and its removal. | plan of 7.0.0, carried |
-| F1A-NUMBERS-NOT-IN-THE-7.0.0-NOTES-01 | P3 | The two numbers of the budget measurement of 7.0.0 were not in its notes; the notes of 7.0.1 carry the two numbers of the reference measurement of 7.0.1. | plan of 7.0.0, carried |
+| F1A-NUMBERS-NOT-IN-THE-7.0.0-NOTES-01 | P3 | The two numbers of the budget measurement of 7.0.0 were not in its notes; the notes of 7.0.1 are to state the two numbers of its reference measurement; they are rendered after the commit they describe. | plan of 7.0.0, carried |
 | AUDIT-661-SOURCE-NOT-MEASURED-01 | P2 | Unchanged: whether the pre-tag audit of 6.6.1 tested the candidate's source is not measured. | plan of 7.0.0, carried |
 | SIGNING-PROBE-NOT-EVALUABLE-SKIPS-CLEANUP-CHECK-01 | P2 | Unchanged: the dry run of the signing path does not check the cleanup in its not-evaluable branch. | plan of 7.0.0, carried |
 | TRUTH-TEST-VACUITY-GUARD-DEPENDS-ON-TIMING-01 | P3 | Moved to the next cycle: the vacuity guard of one plugin test relies on the timing of an index write. | plan of 7.0.0, carried |

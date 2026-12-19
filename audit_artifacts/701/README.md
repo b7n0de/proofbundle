@@ -21,7 +21,7 @@ The pre-tag receipt is to be produced from a fresh checkout of the final release
 | Six-lens pre-tag audit of the release candidate, recorded in this directory | Pending |
 | Final pre-tag audit and signed receipt, with the tracked audit output | Pending |
 | Mutation run | Pending: by the named exception (ii) for 7.0.1 in RELEASE.md, the operators of the Ed25519 profile and every operator whose target the change of 7.0.1 touches, at the release candidate |
-| Reference measurement of the budget cost axis | Measured on the reference machine on 2026-12-19 using the code at d4107960a708; the release notes state its numbers. Its record is not in this tree at this snapshot. |
+| Reference measurement of the budget cost axis | Measured on the reference machine on 2026-12-19 using the code at d4107960a708; the release notes, rendered after the commit they describe, are to state its numbers. Its record is not in this tree at this snapshot. |
 | Short soak at the release candidate (C6.2) and Rust differential (C8.2), signed and bound to the candidate | Pending |
 | Full 24-hour soak (C6.3) | Informative; it runs beside the release from the release candidate and does not withhold readiness |
 | Findings register signed for 7.0.1 | Pending |
