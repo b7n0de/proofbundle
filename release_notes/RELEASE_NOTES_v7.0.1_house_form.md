@@ -69,7 +69,7 @@ python -m pip install --upgrade proofbundle==7.0.1
 
 ## Verify this release yourself
 
-Use the checksums and build provenance to check the downloaded files. To check the signed pre-tag audit receipt, use a clone at the source commit identified by the build attestation. The commands, prerequisites and limits are in [Verifying a published release](https://github.com/b7n0de/proofbundle/blob/1e92967b99e3d7feb0b14120707419c09441b263/RELEASE.md#verifying-a-published-release-anyone).
+Use the checksums and build provenance to check the downloaded files. To check the signed pre-tag audit receipt, use a clone at the source commit identified by the build attestation. The commands, prerequisites and limits are in [Verifying a published release](https://github.com/b7n0de/proofbundle/blob/37e83bb7227aaf34611b44796f8ae802911eafe8/RELEASE.md#verifying-a-published-release-anyone).
 
 ## What a receipt still does not prove
 
@@ -77,11 +77,15 @@ A valid signature binds the signed content to the signing key. It does not make 
 
 The signature of a bundle covers its payload; the root, the tree size and the leaf index of its `merkle` block are not under it. A bundle that passes the other checks still passes without an `--expected-tree-size` and without a `--trusted-checkpoint`; its pass then says that the key signed this payload and that the payload hashes to a leaf under the stated root. It does not say that the size or the index is that of a log.
 
-The negative list of [What proofbundle does not claim](https://github.com/b7n0de/proofbundle/blob/1e92967b99e3d7feb0b14120707419c09441b263/docs/NON_CLAIMS.md) stands for this release as for 7.0.0. A receipt does not prove the semantic truth of a result, fairness, safety, generalization, the right threshold or metric, or that a model or dataset is what its name suggests, and it does not replace an audit, in-toto, SLSA or a transparency log. A verified decision receipt is not an authorization token and does not prove that a decision was correct or that an action happened.
+The negative list of [What proofbundle does not claim](https://github.com/b7n0de/proofbundle/blob/37e83bb7227aaf34611b44796f8ae802911eafe8/docs/NON_CLAIMS.md) stands for this release as for 7.0.0. A receipt does not prove the semantic truth of a result, fairness, safety, generalization, the right threshold or metric, or that a model or dataset is what its name suggests, and it does not replace an audit, in-toto, SLSA or a transparency log. A verified decision receipt is not an authorization token and does not prove that a decision was correct or that an action happened.
 
 The experimental module `proofbundle.renewal` still departs from RFC 4998 in two points, and in a third it follows it only under a stamp policy. `renew_hashtree` does not hash the data again under the new hash algorithm (Section 5.2, step 2); it covers the earlier timestamps and the data digests as the caller supplies them. `verify_sequence` does not check that all timestamps of a chain use the same hash algorithm (Section 5.1). That each earlier timestamp was valid at the time of the next one (Section 5.3, step 2) is checked only with a `stamp_policy`; without one, `verify_sequence` checks at most the signature of the newest timestamp, as before, and says so in `renewal:older_stamps_unchecked`. A sequence verified without a stamp policy is not evidence that every earlier timestamp was valid at its time, and no verified sequence is evidence that the data is bound under the newest hash algorithm.
 
-Three limits of this release stand beside these. The dependency audit of the Rust cross-verifier lists RUSTSEC-2026-0620 as an exception with a review date of 2026-12-29: the advisory is not fixed in this release, and the CI checks on every run why it does not apply. By a named exception of RELEASE.md the mutation run over all operators did not run for 7.0.1; it covers the operators of the Ed25519 profile and every operator whose target the change touches, run against the release candidate. The 24-hour fuzz soak runs beside the release, and the record of known limitations names it as a residual risk until its result is recorded.
+Three limits of this release stand beside these. The dependency audit of the Rust cross-verifier lists RUSTSEC-2026-0620 as an exception with a review date of 2026-12-29: the advisory is not fixed in this release, and the CI checks on every run why it does not apply. By a named exception of RELEASE.md the mutation run over all operators does not run for 7.0.1; in its place a run covers the operators of the Ed25519 profile and every operator whose target the change touches, against the release candidate, and at the commit these notes describe that run is pending. The 24-hour fuzz soak runs beside the release, and the record of known limitations names it as a residual risk until its result is recorded.
+
+## Measured on the reference machine
+
+The budget cost axis was measured on the reference machine on 2026-12-19 using the code at d4107960a708. The record identifies the run as a reference measurement (`ist_referenzmessung=true`). All 12 expected axes and all 7 expected combinations passed, and no axis was skipped. The recorded calibration factor `maschinenfaktor_schnellstes_ende` is 1.0, and the timing-limit setting is `latte_aus_der_klammer=schnellstes_ende`. No file under `src/`, `tools/` or `scripts/` differs between d4107960a708 and the commit these notes describe. These results apply to the listed axes and combinations, not to every reader or input. The measurement record is not part of the tree these notes describe; its sha256 digest is 36cebde4426689ee82ba21342f2b6c5dd8401a38b85d1eb5ed8c8e9958f56972.
 
 ## Details
 
@@ -100,7 +104,7 @@ Three limits of this release stand beside these. The dependency audit of the Rus
 
 </details>
 
-[Full changelog](https://github.com/b7n0de/proofbundle/blob/1e92967b99e3d7feb0b14120707419c09441b263/CHANGELOG.md) · [Known limitations for 7.0.1](https://github.com/b7n0de/proofbundle/blob/1e92967b99e3d7feb0b14120707419c09441b263/docs/residual_risk/RESTRISIKO_701.md) · [Earlier risk record](https://github.com/b7n0de/proofbundle/blob/1e92967b99e3d7feb0b14120707419c09441b263/docs/residual_risk/RESTRISIKO_700.md) · [Release scope](https://github.com/b7n0de/proofbundle/blob/1e92967b99e3d7feb0b14120707419c09441b263/docs/release_scope/7.0.1.md) · [proofbundle.dev](https://proofbundle.dev)
+[Full changelog](https://github.com/b7n0de/proofbundle/blob/37e83bb7227aaf34611b44796f8ae802911eafe8/CHANGELOG.md) · [Known limitations for 7.0.1](https://github.com/b7n0de/proofbundle/blob/37e83bb7227aaf34611b44796f8ae802911eafe8/docs/residual_risk/RESTRISIKO_701.md) · [Earlier risk record](https://github.com/b7n0de/proofbundle/blob/37e83bb7227aaf34611b44796f8ae802911eafe8/docs/residual_risk/RESTRISIKO_700.md) · [Release scope](https://github.com/b7n0de/proofbundle/blob/37e83bb7227aaf34611b44796f8ae802911eafe8/docs/release_scope/7.0.1.md) · [proofbundle.dev](https://proofbundle.dev)
 
 The plugins under `plugins/` are not part of this package. They are released on their own, with release notes of their own.
 
