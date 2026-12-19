@@ -5,7 +5,7 @@
   "version": "7.0.1",
   "vorheriger_tag": "v7.0.0",
   "tag": "v7.0.1",
-  "release_commit": "28e577751ffdb1fd706b466cf586ba8b90e7e547",
+  "release_commit": "1e92967b99e3d7feb0b14120707419c09441b263",
   "kopfsatz": "**A security release following 7.0.0: the Ed25519 check of the package refuses a public key that is not of order L and a signature whose S is at or above L, in the bare primitive, where a key is pinned, in `pb_verify_rs` and in the standalone verifiers of the repository.** Every release tag from 0.1.0 to 7.0.0 is affected. In 7.0.0 `signature.verify_ed25519` accepted the identity point as public key with the signature R = identity, S = 0 for every message, and a key of mixed order verified where a key is pinned. 7.0.1 applies the profile of draft-gruszka-audit-decision-receipts-14, Section 3.2 step 3, by one decision. It also returns `input_error` from the statement check for the input error of the receipt procedure, and the release workflow takes the release page from the tag. A signature made under an ordinary key verifies as before; the CHANGELOG names each changed answer.",
   "highlights": [
     {
