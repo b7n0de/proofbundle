@@ -6,7 +6,7 @@ Where a finding names a source in the tree of this release, it names the file by
 
 ## What this release closes
 
-The Ed25519 check of the package refuses a key that is not of order L and a signature with S at or above L, in the bare primitive, where a key is pinned, in the independent Rust verifier and in the six standalone verifiers of the repository (CHANGELOG.md, entry “`signature.verify_ed25519` refuses the small-order class”). Every release tag from 0.1.0 to 7.0.0 is affected, the three beta tags of 2.0.0 included. Only the latest released minor version of the current major line receives fixes (SECURITY.md), so no release of an older line gets this fix. Register entry `ED25519-SMALL-ORDER-CLASS-ACCEPTED-01` records the finding as closed by this release.
+The Ed25519 check of the package refuses a key that is not of order L and a signature with S at or above L, in the bare primitive, where a key is pinned, in the independent Rust verifier and in the six standalone verifiers of the repository (CHANGELOG.md, entry “`signature.verify_ed25519` refuses the small-order class”). Every release tag from 0.1.0 to 7.0.0 is affected, the three beta tags of 2.0.0 included. Only the latest released minor version of the current major line receives fixes (SECURITY.md), so no release of an older line gets this fix. Register entry `ED25519-SMALL-ORDER-CLASS-ACCEPTED-01` in the producer of the findings register (`scripts/gen_findings_register.py`) records the finding as closed by this release; the register signed for 7.0.1 that carries it is pending at this snapshot (audit_artifacts/701/README.md).
 
 ## Named exceptions of 7.0.1
 
@@ -14,7 +14,7 @@ By the owner's choice A on card OA-666ef3becb (2026-12-18), recorded in RELEASE.
 
 | Id | Stage | In plain words | Recorded in |
 |---|---|---|---|
-| MUTATION-CANONICAL-RUN-NOT-RUN-FOR-7.0.1-01 | P2 | Exception (ii): the canonical mutation run over the whole operator list does not run for this release. The operators of the Ed25519 profile and every operator whose target the change touches run against the candidate; the run over all operators is the first item of the next cycle. | RELEASE.md, exception (ii) |
+| MUTATION-CANONICAL-RUN-NOT-RUN-FOR-7.0.1-01 | P2 | Exception (ii): the canonical mutation run over the whole operator list does not run for this release. In its place a run covers the operators of the Ed25519 profile and every operator whose target the change touches, against the candidate; at this snapshot that run is pending. The run over all operators is the first item of the next cycle. | RELEASE.md, exception (ii) |
 | SIGNING-ORDER-AS-IN-7.0.0-01 | P3 | Exception (iii): the pre-tag receipt and the readiness evidence of the short soak and the Rust differential are measured on the candidate with unsigned bodies and signed in one act afterwards, as for 7.0.0. | RELEASE.md, exception (iii) |
 | CANDIDATE-LOCAL-UNTIL-RELEASE-GO-01 | P3 | Exception (i): the candidate of this security release exists only in a local branch until the owner's release GO; every other stash entry and local branch is checked as RELEASE.md asks. | RELEASE.md, exception (i) |
 
@@ -35,7 +35,7 @@ A finding at P0 or P1 under the release standard (one that changes a verdict, an
 | MUTATION-CANONICAL-RUN-FIRST-IN-7.0.1-01 | P2 | Moved to the next cycle by the exception above. | plan of 7.0.0, carried |
 | SIGNING-SYNC-NOT-LOCKED-DURING-ACT-01 | P2 | Unchanged: the sync into the signing folder is not locked during the signing act. | plan of 7.0.0, carried |
 | SIGNING-REMOVAL-RACE-NEEDS-CONCURRENT-WRITER-01 | P2 | Unchanged: a concurrent writer with the owner's rights could swap the signature file between a comparison and its removal. | plan of 7.0.0, carried |
-| F1A-NUMBERS-NOT-IN-THE-7.0.0-NOTES-01 | P3 | The two numbers of the budget measurement of 7.0.0 were not in its notes; the notes of 7.0.1 are to carry the numbers of 7.0.1 once the reference measurement is recorded; at this snapshot it is not. | plan of 7.0.0, carried |
+| F1A-NUMBERS-NOT-IN-THE-7.0.0-NOTES-01 | P3 | The two numbers of the budget measurement of 7.0.0 were not in its notes; the notes of 7.0.1 carry the two numbers of the reference measurement of 7.0.1. | plan of 7.0.0, carried |
 | AUDIT-661-SOURCE-NOT-MEASURED-01 | P2 | Unchanged: whether the pre-tag audit of 6.6.1 tested the candidate's source is not measured. | plan of 7.0.0, carried |
 | SIGNING-PROBE-NOT-EVALUABLE-SKIPS-CLEANUP-CHECK-01 | P2 | Unchanged: the dry run of the signing path does not check the cleanup in its not-evaluable branch. | plan of 7.0.0, carried |
 | TRUTH-TEST-VACUITY-GUARD-DEPENDS-ON-TIMING-01 | P3 | Moved to the next cycle: the vacuity guard of one plugin test relies on the timing of an index write. | plan of 7.0.0, carried |

@@ -372,7 +372,8 @@ def test_a_mixed_order_key_verifies_nothing_though_its_holder_signed(t, key):
     assert verify_ed25519_pinned(key, sig, message) is False
 
 
-def test_every_carrier_refuses_a_mixed_order_key_and_the_ordinary_key_still_passes():
+def test_dsse_the_decision_receipt_and_the_bundle_refuse_a_mixed_order_key_and_the_ordinary_key_still_passes():
+    """Three carriers: a DSSE envelope, a decision receipt and the bundle's own key. It does not claim every carrier."""
     t, key = MIXED[0]
     body = b'{"_type":"https://in-toto.io/Statement/v1","subject":[]}'
     message = dsse.pae(INTOTO, body)
