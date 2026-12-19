@@ -43,6 +43,12 @@ Every line is checkable by someone else. "I think so" is not an answer.
 
 The signed pre-tag receipt, its verification by `scripts/pre_tag_audit_gate.py --strict` and every other release requirement remain unchanged and mandatory. This exception does not change that script. References elsewhere on this page to a deep-gate verdict do not assert that this candidate has one.
 
+**Named exceptions for 7.0.1 only** (owner choice A on card OA-666ef3becb, 2026-12-18). 7.0.1 is a security release, prepared while its fix was not public. For that single candidate three lines of this page are answered as below. Every other requirement stays unchanged and mandatory, among them a valid deep-gate verdict on the digest of the candidate, the signed pre-tag receipt and its verification by `scripts/pre_tag_audit_gate.py --strict`. `docs/residual_risk/RESTRISIKO_701.md` names each exception.
+
+- (i) **Work that exists only locally.** The candidate and its fix exist only in a local branch until the owner's release GO and become visible with the pull request that lands them. Every other stash entry and local branch is checked as the line on local work asks.
+- (ii) **Mutation run.** `make mutation` does not run over the whole operator list for this release. The operators of the Ed25519 profile and every operator whose target the change of 7.0.1 touches run against the candidate, and each must be killed or be a documented equivalent survivor. The run over all operators is the first item of the next cycle.
+- (iii) **Order of the signing act.** The pre-tag receipt and the readiness evidence of the short soak and the Rust differential are measured on the candidate with unsigned bodies and signed in one act afterwards, as for 7.0.0.
+
 - [ ] **Every digest the signed pre-tag receipt names resolves at the commit that will be tagged**
       (since 6.6.1). The audit output is a tracked file whose raw bytes have the receipt's
       `audit_output_digest`: copy the file that `scripts/pre_tag_receipt.py --audit-output-file`
@@ -133,7 +139,7 @@ The order below is the convention, not a suggestion. A release is a fact about `
 
 Historical note: the 2.0.0b1–b3 line shipped this way until **2.0.0 final** (2026-07-09).
 The `[experimental]` extra now ships with normal final releases.
-This checklist tracks the version currently being prepared (current: 7.0.0).
+This checklist tracks the version currently being prepared (current: 7.0.1).
 The checklist below is the convention for any FUTURE pre-release: `pip install proofbundle` never
 pulls a PEP 440 pre-release, so the current stable stays the default while a preview stabilizes.
 
