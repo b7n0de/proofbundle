@@ -8,7 +8,7 @@ _Editorial 2026-07-20: internal gate codename replaced by its external name thro
 
 ## [Unreleased]
 
-## [7.0.1] - YYYY-MM-DD (security: small-order and mixed-order Ed25519 keys)
+## [7.0.1] - 2026-12-19 (security: small-order and mixed-order Ed25519 keys)
 
 7.0.1 is a patch release following 7.0.0 and a security release, with no change to a wire format. The Ed25519 check of the package refuses a public key that is not of order L and a signature whose S is at or above L, in the bare primitive `signature.verify_ed25519`, where a key is pinned, in the independent Rust verifier `pb_verify_rs` and in the six standalone verifiers of the repository; until 7.0.0 the identity point as public key verified the signature R = identity, S = 0 for every message in the bare primitive, and a key of mixed order verified wherever a key is pinned. Every release tag from 0.1.0 to 7.0.0 is affected. `receipt_cose.check_statement` returns `input_error` for the input error of the receipt procedure, and the release workflow takes the release page from the tag and holds it to the house form.
 
