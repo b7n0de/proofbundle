@@ -19,8 +19,9 @@ comparison or call reads as a difference) and (2) the text, line for line, trail
     docstrings are the parts that are free.
 The region must also be exactly where it says it is: one BEGIN and one END marker in this order, the fifteen names defined
 once each and all inside it, nothing else defined inside it, and no other definition of those names in the file. A
-behavioural cross-check then runs the region of each file against the module on a corpus: a difference the two checks
-above could not see shows there only where it changes the verdict of an input of that corpus.
+behavioural cross-check then runs each file as a module and compares, on a corpus, seven constants and the answers of four
+functions with the source: a difference the two checks above could not see shows there only where it changes one of those
+values for an input of that corpus.
 
 THE NAMES THE REGION READS (round 5, finding 1). Every definition equal to its source is still not enough: the region looks up
 `functools` for its cache decorator and the builtins (`int`, `pow`, `range`, ...) in the module namespace, and a binding of one
@@ -390,10 +391,11 @@ def _corpus() -> list:
 # ------------------------------------------------------------------------------- the module as it RUNS (round 7)
 # Three rounds found a new FORM of binding each (augmented assignment, a shadowed `functools`, a default value, a match capture). A
 # list of forms is never finished. The check below does not read forms: it runs the whole file as a module (its main guard does not
-# fire) and compares what the functions of the module DO, on a corpus, with the functions of signature.py. Any behaviour on this corpus
-# that a statement, a call or an attribute assignment changes shows as a different verdict; a change that differs from the source only
-# for inputs outside this corpus is not seen here (the rule for a change after the definition, in `pin_violations`, sees the forms it
-# names, also for such a change).
+# fire) and compares, on a corpus, seven constants of the module and the answers of four of its functions (the decision, the order-L
+# test of the key, the refusal and the y class) with those of signature.py. A change of one of those values for an input of the corpus
+# shows as a difference, whatever statement, call or attribute assignment made it. A change that leaves those values alone (a side
+# effect, for instance) is not seen here, and neither is a change that differs from the source only for inputs outside this corpus (the
+# rule for a change after the definition, in `pin_violations`, sees the forms it names, also for such a change).
 def _run_text(text: str, rel: str, monkeypatch) -> dict:
     """Run the file as a module, one top-level statement at a time in one namespace, and go on after a statement that raises (a
     script such as `mint_indefinite.py` reads a vector file that is not in the repository and stops there; the statements before
@@ -468,8 +470,8 @@ def test_the_module_as_it_runs_decides_like_the_source_on_a_corpus(rel, monkeypa
     ("before", "int = (lambda *a: 0)\n"),
 ], ids=["match-capture", "walrus-in-default", "augmented", "exec-built-name", "globals-built-name", "code-swap-order-l", "code-swap-refusal", "builtin-shadowed"])
 def test_a_change_of_what_the_module_does_on_the_corpus_is_seen_by_its_run_in_eight_forms(rel, where, addition, monkeypatch):
-    """Round 7: each case rebinds or rewrites a vendored name by a form the syntactic pin does or did not list, and changes a verdict
-    on the corpus; the run of the module shows a different verdict in each of the eight. A change outside the corpus is the case
+    """Round 7: each case rebinds or rewrites a vendored name by a form the syntactic pin does or did not list, and changes a compared
+    value on the corpus; the run of the module shows a difference in each of the eight. A change outside the corpus is the case
     `test_a_rewrite_for_one_key_outside_the_corpus_is_missed_by_the_run_and_seen_by_the_pin`."""
     text = _text(rel)
     marker = END if where == "after" else BEGIN
@@ -629,8 +631,9 @@ def test_a_rewrite_for_one_key_outside_the_corpus_is_missed_by_the_run_and_seen_
     ("_info = _ed25519_key_has_order_l.cache_info\n", "_ed25519_key_has_order_l", "a use as a value"),
 ], ids=["code-swap", "wrapped-code-swap", "defaults", "globals-subscript", "del-wrapped", "object-setattr", "alias", "default-value",
         "attribute-read"])
-def test_a_change_of_a_vendored_function_after_its_definition_is_seen(rel, addition, name, kind):
-    """The rule for a change after the definition falls for each form it names."""
+def test_a_change_of_a_vendored_function_after_its_definition_is_seen_in_nine_forms(rel, addition, name, kind):
+    """The rule for a change after the definition falls for each of the nine forms listed above; a change through the module object
+    or the import system is not among them (see the module docstring)."""
     problems = _planted(rel, END + "\n", END + "\n" + addition)
     assert any(f"{name} can be changed after its definition" in p and kind in p for p in problems), problems
 

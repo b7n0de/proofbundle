@@ -7062,7 +7062,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mixed_order_pin_is_refused_by_the_sites_that_take_a_pin() {
+    fn a_mixed_order_key_is_refused_as_a_policy_pin_an_attached_target_and_in_a_trust_pack() {
         let std = base64::engine::general_purpose::STANDARD;
         let mixed = h32(MIXED_PUB);
         // the pinned relation-signer key (policy), in Python's words
@@ -7097,7 +7097,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_that_is_no_point_is_refused_by_the_sites_that_take_a_pin() {
+    fn a_non_point_key_is_refused_as_policy_pin_dsse_key_attached_target_and_in_trust_pack() {
         // Review of the 7.0.1 candidate, round 1, finding 1: y = 2 (02 followed by 31 zero bytes) decodes to
         // no point, the cheap rule names nothing, and the pin load took it. Red before the fix: the rule
         // answered None and the relation-signer pin was loaded.
@@ -7114,6 +7114,10 @@ mod tests {
                 && e.contains(grund_der_schwaeche("non-point")),
             "{e}"
         );
+        // the caller's DSSE key: the envelope does not verify, where the decoding error ended the run (exit 2) before
+        let dsse_env = serde_json::json!({"payloadType": "application/vnd.test", "payload": "e30=",
+            "signatures": [{"sig": std.encode([0u8; 64])}]});
+        assert_eq!(verify_dsse(&dsse_env, &std.encode(kein), None), Ok(false));
         // the key of an attached DSSE target, and a trust pack that holds one
         assert!(ed25519_schluessel(&kein).is_none());
         let statement = serde_json::json!({"_type": INTOTO_STATEMENT_TYPE,

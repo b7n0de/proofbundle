@@ -548,7 +548,7 @@ def test_the_policy_loader_refuses_a_pinned_key_that_is_no_point():
                  "allowed_issuers": [{"public_key_b64": base64.b64encode(HONEST_PUB).decode()}]})   # negative control
 
 
-def test_a_checkpoint_vkey_a_trust_pack_and_the_agt_adapter_refuse_a_key_that_is_no_point():
+def test_a_checkpoint_vkey_is_neither_written_nor_read_a_trust_pack_is_refused_and_the_agt_adapter_names_a_key_that_is_no_point():
     from proofbundle import checkpoint as cp
     from proofbundle.adapters import agt_receipt
     from proofbundle.errors import BundleFormatError
@@ -558,6 +558,12 @@ def test_a_checkpoint_vkey_a_trust_pack_and_the_agt_adapter_refuse_a_key_that_is
         with pytest.raises(BundleFormatError) as refused:
             write()
         assert "non-point" in str(refused.value)
+    kid = f"{int.from_bytes(cp.cosign_key_id('wit', key), 'big'):08x}"
+    by_hand = f"wit+{kid}+" + base64.b64encode(bytes([0x04]) + key).decode()
+    note = cp.sign_checkpoint("example.com/log", 5, b"\x11" * 32, Ed25519PrivateKey.generate(), "log")
+    with pytest.raises(BundleFormatError) as read:
+        cp.verify_witnessed_checkpoint(note, cp.vkey("log", HONEST_PUB), [by_hand], threshold=1)
+    assert "non-point" in str(read.value), str(read.value)
     keys = {"a": key, "b": HONEST_PUB}
     pred = {"schemaVersion": "0.1.0", "trustPackId": "tp", "version": 1, "expires": "2099-01-01T00:00:00Z",
             "prevVersionDigest": None, "roles": {"root": {"keyIds": list(keys), "threshold": 1}},
