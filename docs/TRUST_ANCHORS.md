@@ -33,9 +33,11 @@ anchor in the table except the bundle issuer key refuses it before any signature
 keys, renewal time-authority keys, the classical leg of a hybrid signature and an AGT authorizer key: a
 vkey carrying it is malformed, and any other surface simply verifies nothing under it. A key that passes
 has one encoding, which is what makes "deduped by key material" for witnesses and trust-pack roots a
-count of distinct points. Distinct points are not distinct parties: one secret can also sign under the
-mixed-order variants of its key, so which keys belong to independent parties stays a question for your
-roster.
+count of distinct points. Distinct points are not distinct parties: one party can hold several keys, so
+which keys belong to independent parties stays a question for your roster. The mixed-order variants of a
+key (the key plus a point of small order) are no further keys: the pin refuses a key that is not of
+order L, with the reason `mixed-order`, and the signature check refuses it as well (SPEC.md sections 4a
+and 4b).
 
 ## Making the pinning machine-readable — a trust policy (v0.1)
 

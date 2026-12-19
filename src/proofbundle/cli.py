@@ -4013,7 +4013,7 @@ def build_parser() -> argparse.ArgumentParser:
                                 "repeatable for key rotation. Without it the receipt is verified against "
                                 "its own embedded key (self-attested scope) — a re-signed forgery would "
                                 "pass; with it, an issuer mismatch fails with exit 1. A pin naming a "
-                                "low-order or non-canonical Ed25519 key is refused (exit 2, SPEC 4b)")
+                                "low-order, non-canonical or mixed-order Ed25519 key is refused (exit 2, SPEC 4b)")
     show_eval.add_argument("--format", choices=("v0.1", "eval-receipt-v1"), default="v0.1",
                            help="v0.1 (default): an eval-claim v0.1 receipt bundle, as before. eval-receipt-v1 "
                                 "(EXPERIMENTAL): a Signed Evaluation Receipt of "

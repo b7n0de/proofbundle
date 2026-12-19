@@ -727,7 +727,6 @@ _RULE_SITES = {
                                                                  "each read once by plain_bytes and used as "
                                                                  "read; compared and verified, never written"),
     ("src/proofbundle/sdjwt_issue.py", "issue_sd_jwt"): (1, "PRODUCER, ProducersOfRawKeys"),
-    ("src/proofbundle/signature.py", "verify_ed25519_pinned"): (1, "the verify primitive"),
     ("src/proofbundle/trust_pack.py", "validate_trust_pack_predicate"): (
         1, "the validator; its producers read the predicate once first, ProducersOfKeyText"),
 }

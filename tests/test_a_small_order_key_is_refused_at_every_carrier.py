@@ -7,7 +7,7 @@ goes through the rule too (tests/test_bundle_own_key_of_small_order_is_refused.p
 case below that relied on the exception is turned round. #280 applied the rule to about twenty places
 and left three carriers.
 Measured on 126ed1dc with the identity point `0100..00` as key and the signature R = identity,
-S = 0, which the section 4a profile accepts for every message:
+S = 0, which the backing library (the section 4a envelope) accepts for every message:
 
 1. `adapters/agt_receipt.py`: the receipt's `signer_public_key` got the plain profile, `signature`
    True and `ok` True for a receipt nobody signed. AGT's authorization binds `receipt_payload_hash`
@@ -50,9 +50,12 @@ for _p in (str(REPO), str(REPO / "src")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+try:
+    from _ed25519_library import library_accepts  # tests/_ed25519_library.py
+except ModuleNotFoundError:  # `python -m unittest tests.<module>` and the driver processes put the root on sys.path
+    from tests._ed25519_library import library_accepts  # noqa: E402
 from proofbundle.signature import (  # noqa: E402
     TRUST_ANCHOR_REFUSAL,
-    verify_ed25519,
     verify_ed25519_pinned,
 )
 from tests.test_trust_anchor_keys_refused_on_every_surface import (  # noqa: E402
@@ -65,6 +68,13 @@ from tests.test_trust_anchor_keys_refused_on_every_surface import (  # noqa: E40
     _raw,
 )
 
+# A real key that is NOT the authorizer. It was thirty-two bytes of 0xaa, which is a point of MIXED order; since the pin rule names that
+# class (choice of 2026-12-18) such an entry is refused as a weak key (exit 2) where the test wants a relying-party miss (exit 3).
+# The key is FIXED, not generated, so that no run can draw the receipt's own key: the public key of the seed SHA-256 of the label
+# "proofbundle ed25519 small-order tests: a real key of order L that is not the authorizer of the AGT vectors, v1", computed once, a point of order L
+# and none of the keys of tests/vektoren/agt_receipts. No private key is in this file; the value is written in two halves.
+OTHER_REAL_KEY_HEX = ("c492d9fb90e724718e8bbf98743474b1"
+                      "105174ef5dfb0e5ae1913fd4c47aa443")
 ZERO = b"\x00" * 32            # y = 0, a point of order 4
 ZSIG = b"\x00" * 64            # R = the zero point, S = 0
 
@@ -104,18 +114,18 @@ def _agt_forged(key: bytes):
         msg = canonical_payload(r)
         for big_r in TORSION_R:
             sig = big_r + b"\x00" * 32
-            if verify_ed25519(key, sig, msg):
+            if library_accepts(key, sig, msg):
                 return dict(r, signature=sig.hex())
     return None
 
 
 class AgtSignerKey(unittest.TestCase):
 
-    def test_precondition_the_forgery_is_live_against_the_bare_profile(self):
+    def test_precondition_the_forgery_is_live_against_the_backing_library(self):
         from proofbundle.adapters.agt_receipt import canonical_payload
         r = _agt_forged(I1)
         self.assertIsNotNone(r)
-        self.assertIs(verify_ed25519(I1, bytes.fromhex(r["signature"]), canonical_payload(r)), True)
+        self.assertIs(library_accepts(I1, bytes.fromhex(r["signature"]), canonical_payload(r)), True)
 
     def test_a_receipt_nobody_signed_is_refused_for_every_weak_signer_key(self):
         from proofbundle.adapters.agt_receipt import exit_code, verify_agt_receipt
@@ -141,7 +151,7 @@ class AgtSignerKey(unittest.TestCase):
         from proofbundle.adapters.agt_receipt import canonical_payload, exit_code, verify_agt_receipt
         r = _agt("03_extern_autorisiert")
         r.update(signer_public_key=I1.hex(), signature=UNIV.hex())
-        self.assertIs(verify_ed25519(I1, UNIV, canonical_payload(r)), True)
+        self.assertIs(library_accepts(I1, UNIV, canonical_payload(r)), True)
         e = verify_agt_receipt(r, trusted_authorizer_keys=[r["authorizer_public_key"]])
         self.assertIs(e.ok, False)
         self.assertEqual(exit_code(e), 1)
@@ -218,7 +228,7 @@ class AgtAuthorizerList(unittest.TestCase):
             with self.subTest(liste=[str(x)[:8] for x in liste]):
                 e = verify_agt_receipt(r, trusted_authorizer_keys=liste)
                 self.assertIs(e.ok, True, [c.detail for c in e.checks if not c.ok])
-        self.assertEqual(exit_code(verify_agt_receipt(r, trusted_authorizer_keys=["aa" * 32])), 3,
+        self.assertEqual(exit_code(verify_agt_receipt(r, trusted_authorizer_keys=[OTHER_REAL_KEY_HEX])), 3,
                          "a real key that is not the authorizer stays a relying-party miss")
 
     # ── K2-01 (lens run 1 at 053c7800): the refusal walked fewer containers than the comparison ──
@@ -252,7 +262,7 @@ class AgtAuthorizerList(unittest.TestCase):
         r = _agt("03_extern_autorisiert")
         for name, make in self._containers().items():
             with self.subTest(container=name):
-                e = verify_agt_receipt(r, trusted_authorizer_keys=make(["aa" * 32, r["authorizer_public_key"]]))
+                e = verify_agt_receipt(r, trusted_authorizer_keys=make([OTHER_REAL_KEY_HEX, r["authorizer_public_key"]]))
                 self.assertEqual((e.ok, exit_code(e)), (True, 0), [c.detail for c in e.checks if not c.ok])
 
     def test_a_raw_bytes_entry_is_judged_as_a_key(self):
@@ -909,13 +919,13 @@ class AgtAuthorizerList(unittest.TestCase):
         with self.subTest(precondition="the table is records with a text key column"):
             self.assertEqual(str(table(weak, real).dtype), "[('key', '<U64'), ('label', '<U8')]")
             self.assertEqual(memoryview(table(weak, real)).format, "T{64w:key:8w:label:}")
-            self.assertEqual(str(table(real, "aa" * 32, dtype=None).dtype["key"]), "<U64")
+            self.assertEqual(str(table(real, OTHER_REAL_KEY_HEX, dtype=None).dtype["key"]), "<U64")
         with self.subTest(form="np.genfromtxt(names=True), a weak row and the real row"):
             self._assert_entry_refused(lambda: table(weak, real), 0, "records, pointers")
         with self.subTest(form="np.genfromtxt(names=True), the real row alone"):
-            self._assert_entry_refused(lambda: table(real, "aa" * 32), 0, "records, pointers")
+            self._assert_entry_refused(lambda: table(real, OTHER_REAL_KEY_HEX), 0, "records, pointers")
         with self.subTest(form="np.genfromtxt(names=True, dtype=None), numpy's inference, the real row alone"):
-            self._assert_entry_refused(lambda: table(real, "aa" * 32, dtype=None), 0, "records, pointers")
+            self._assert_entry_refused(lambda: table(real, OTHER_REAL_KEY_HEX, dtype=None), 0, "records, pointers")
         structured = lambda: np.array([(weak,), (real,)], dtype=[("k", "U64")])     # noqa: E731
         with self.subTest(form="numpy structured array"):
             self._assert_entry_refused(structured, 0, "records, pointers")
@@ -929,7 +939,7 @@ class AgtAuthorizerList(unittest.TestCase):
                 self.assertEqual((exit_code(e), e.checks[0].name), (2, "trusted-authorizer-keys"))
                 self.assertIn("trusted_authorizer_keys[0] (", e.checks[0].detail)
                 self.assertIn(TRUST_ANCHOR_REFUSAL["low-order"], e.checks[0].detail)
-                e = verify_agt_receipt_chain([r1, r2, r3], trusted_authorizer_keys=column(table(real, "aa" * 32)))
+                e = verify_agt_receipt_chain([r1, r2, r3], trusted_authorizer_keys=column(table(real, OTHER_REAL_KEY_HEX)))
                 self.assertEqual((e.ok, exit_code(e)), (True, 0), [c.detail for c in e.checks if not c.ok])
 
     # ── lens run 5 at c8c61651: a record whose buffer format names no record ──
@@ -1718,7 +1728,7 @@ class RegisterCarrier(unittest.TestCase):
 
     def test_the_identity_point_is_refused_and_no_view_says_verified(self):
         d = _signed(self.doc, I1, UNIV)
-        self.assertIs(verify_ed25519(I1, UNIV, self.g.canonical_bytes(d)), True, "precondition")
+        self.assertIs(library_accepts(I1, UNIV, self.g.canonical_bytes(d)), True, "precondition")
         state, detail = self.g._signatur_lage(d)
         self.assertEqual(state, "KEY_REFUSED")
         self.assertIn(TRUST_ANCHOR_REFUSAL["low-order"], detail)
@@ -1743,7 +1753,7 @@ class RegisterCarrier(unittest.TestCase):
         for rev in range(16):
             with self.subTest(register_revision=rev):
                 d = _signed(dict(doc, register_revision=rev), ZERO, ZSIG)
-                live += verify_ed25519(ZERO, ZSIG, self.g.canonical_bytes(d))
+                live += library_accepts(ZERO, ZSIG, self.g.canonical_bytes(d))
                 self.assertEqual(self.g._signatur_lage(d)[0], "KEY_REFUSED")
                 self.assertFalse(self.g._signaturzeile(d).startswith("Signed"))
         self.assertGreater(live, 0, "no body admitted the forgery; this case would measure nothing")
@@ -1947,7 +1957,7 @@ class ProducerSelfChecks(unittest.TestCase):
 
     def _refuses(self, producer: str):
         body = _body(producer)
-        self.assertIs(verify_ed25519(I1, UNIV, _canonical(producer, body)), True,
+        self.assertIs(library_accepts(I1, UNIV, _canonical(producer, body)), True,
                       "precondition: the bare profile accepts the signature nobody made")
         with tempfile.TemporaryDirectory() as d:
             r, out = _assemble_cli(producer, body, I1, UNIV, Path(d))
@@ -2229,6 +2239,8 @@ _LENGTH_32 = {
     ("scitt_ccf.py", "_verify_transparent_statement"): (2, "the canonical root and the payload digest, no key"),
     ("sdjwt_issue.py", "issue_sd_jwt"): (1, "the holder key; followed by the rule since this fix"),
     ("signature.py", "ed25519_trust_anchor_weakness"): (1, "the rule itself"),
+    ("signature.py", "verify_ed25519_pinned"): (1, "the cheap part of the pin rule asked before the signature check: the key's length "
+                                                  "before its y-class; verify_ed25519 judges the same key again"),
     ("signature.py", "verify_ed25519"): (1, "the SPEC 4a verify profile"),
     ("signed_eval_receipt.py", "verify_signed_eval_receipt"): (1, "a key that is not 32 bytes is an input error of the draft's Section 5, and a 32-byte key then meets rules 1 and 2 of its profile, which refuse non-canonical and small-order keys before any arithmetic"),
     ("tlogproof.py", "format_tlog_proof"): (1, "a hash, no key"),

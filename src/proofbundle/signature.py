@@ -3,6 +3,8 @@
 Wraps ``cryptography`` so we never implement signature math ourselves. Only
 verification is exposed as public API; key generation and signing live in the
 examples and are meant for tests and local demos, not for production issuance.
+The one thing computed here is the question whether a public KEY has order L (RFC 8032
+Section 5.1 arithmetic on the key, never on a signature): the library does not expose it.
 
 ES256 (Finding 20 / issue #27, PB-2026-07-15): ECDSA P-256 issuer-signature
 verification for SD-JWT / SD-JWT VC interop (RFC 7518 §3.4 — the JWS wire
@@ -13,6 +15,7 @@ before calling into the library, never re-implementing ECDSA itself).
 
 from __future__ import annotations
 
+import functools
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
@@ -113,6 +116,68 @@ def _low_order_ed25519_y() -> frozenset:
 
 _LOW_ORDER_ED25519_Y = _low_order_ed25519_y()
 
+# RFC 8032 section 5.1: the order L of the prime-order subgroup and the curve constant d. Point arithmetic here
+# DECIDES NO SIGNATURE: it answers one question about a public KEY (is it a point of order L), which the library
+# does not expose, and the equation of the signature is still checked by the library alone.
+_ED25519_L = 2 ** 252 + 27742317777372353535851937790883648493
+_ED25519_D = -121665 * pow(121666, _ED25519_P - 2, _ED25519_P) % _ED25519_P
+_ED25519_SQRT_M1 = pow(2, (_ED25519_P - 1) // 4, _ED25519_P)
+
+
+def _ed25519_decode_point(enc: bytes) -> "tuple | None":
+    """RFC 8032 Section 5.1.3 decoding of a 32-byte point; None when it fails: y not below p, no square
+    root, or x = 0 with the sign bit set. Point decoding only. THE ONE DECODER: the signature profile below,
+    the Signed Evaluation Receipt profile (``signed_eval_receipt._profile``) and the COSE statement keys
+    (``receipt_cose``) read a point here and nowhere else."""
+    v = int.from_bytes(enc, "little")
+    y, sign = v & _ED25519_Y_MASK, v >> 255
+    if y >= _ED25519_P:
+        return None
+    u = (y * y - 1) * pow(_ED25519_D * y * y + 1, _ED25519_P - 2, _ED25519_P) % _ED25519_P
+    if u == 0:
+        return None if sign else (0, y)
+    x = pow(u, (_ED25519_P + 3) // 8, _ED25519_P)
+    if (x * x - u) % _ED25519_P:
+        x = x * _ED25519_SQRT_M1 % _ED25519_P
+    if (x * x - u) % _ED25519_P:
+        return None
+    return (_ED25519_P - x if (x & 1) != sign else x, y)
+
+
+def _ed25519_add(p: tuple, q: tuple) -> tuple:
+    """Addition in extended coordinates (RFC 8032 section 5.1.4)."""
+    a = (p[1] - p[0]) * (q[1] - q[0]) % _ED25519_P
+    b = (p[1] + p[0]) * (q[1] + q[0]) % _ED25519_P
+    c = 2 * p[3] * q[3] * _ED25519_D % _ED25519_P
+    d = 2 * p[2] * q[2] % _ED25519_P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % _ED25519_P, g * h % _ED25519_P, f * g % _ED25519_P, e * h % _ED25519_P)
+
+
+def _ed25519_has_order_l(point: tuple) -> bool:
+    """A decoded point (x, y) is not the neutral element and L times it is, so it lies in the subgroup of
+    prime order L. A point of small order (8 times it is the neutral element) and a point of mixed order (a
+    point of order L plus one of small order) are both refused; so is the neutral element."""
+    x, y = point
+    if x == 0 and y == 1:
+        return False
+    acc, base, n = (0, 1, 1, 0), (x, y, 1, x * y % _ED25519_P), _ED25519_L
+    while n:
+        if n & 1:
+            acc = _ed25519_add(acc, base)
+        base, n = _ed25519_add(base, base), n >> 1
+    return acc[0] % _ED25519_P == 0 and (acc[1] - acc[2]) % _ED25519_P == 0
+
+
+@functools.lru_cache(maxsize=1024)
+def _ed25519_key_has_order_l(key: bytes) -> bool:
+    """Whether the exact 32 bytes ``key`` spell a canonical point of order L. Pure in its argument, so a
+    verifier that sees the same key again does not pay the scalar multiplication again while the answer is in the
+    cache (about 2 ms the first time; a key that 1024 other keys have pushed out pays again); the
+    argument must be an exact ``bytes`` (the callers read it once with ``canonical._bytes_von``)."""
+    point = _ed25519_decode_point(key)
+    return point is not None and _ed25519_has_order_l(point)
+
 
 #: Why each answer of :func:`ed25519_trust_anchor_weakness` refuses a key, in one place, so that every
 #: refusal says what was measured and nothing more (gate run 2, iteration 2, R2I2A-01). The earlier
@@ -127,6 +192,8 @@ TRUST_ANCHOR_REFUSAL = {
     "non-canonical": ("a trusted key has exactly one encoding (y < p), and y = p and y = p + 1 "
                       "also spell points of small order"),
     "malformed": "a trusted Ed25519 key is exactly 32 bytes",
+    "mixed-order": ("a trusted key is a point of order L: a point of order L plus a point of small order lets its "
+                    "holder sign under each of eight spellings of one key, so one party fills several seats"),
 }
 
 
@@ -243,20 +310,24 @@ def plain_text(value: Any) -> "str | None":
 def ed25519_trust_anchor_weakness(public_key) -> "str | None":
     """Why ``public_key`` cannot stand as a TRUSTED Ed25519 identity, or None when it can.
 
-    :func:`verify_ed25519` keeps the SPEC §4a profile, which accepts small-order components and one of
-    the non-canonical key encodings. That profile is right for checking a signature and wrong for a key
-    a caller trusts: under a low-order key a signature made with no private key verifies. Under the
-    identity point the fixed signature (R = identity, S = 0) verifies for EVERY message; under the other
-    points of small order it verifies for about one message in the key's order, and a forger who varies
-    the message or R finds one after a few tries. Nobody holds a private key for such a key. The rule was first written for the trust policy
-    (``policy._validate_pinned_ed25519_pubkey``) and stayed there while every other place that takes a
-    trusted key went without it (deep gate Z195, findings L1-Z195-01..03). It lives here now so that
-    each of those places asks the same question in the same words.
+    The library behind :func:`verify_ed25519` accepts small-order components and one of the non-canonical key
+    encodings (the SPEC §4a envelope of the BACKING library, still pinned by ``tests/test_ed25519_semantics.py``).
+    That envelope is wrong for a key a caller trusts: under a low-order key a signature made with no private key
+    verifies. Under the identity point the fixed signature (R = identity, S = 0) verifies for EVERY message; under
+    the other points of small order it verifies for about one message in the key's order, and a forger who varies
+    the message or R finds one after a few tries. Nobody holds a private key for such a key. The rule was first
+    written for the trust policy (``policy._validate_pinned_ed25519_pubkey``) and stayed there while every other
+    place that takes a trusted key went without it (deep gate Z195, findings L1-Z195-01..03). It lives here now
+    so that each of those places asks the same question in the same words. Since the fix of the small-order class
+    the primitive :func:`verify_ed25519` applies this rule itself, together with the order-L rule below, so a
+    caller that never asks this function gets the same refusals.
 
-    Returns ``"malformed"`` (not 32 bytes), ``"non-canonical"`` (y >= p) or ``"low-order"`` (y of the
-    8-torsion subgroup, either sign), else None. The forgery above is the reason for ``"low-order"``;
-    a non-canonical spelling is refused for its encoding, and only two of the nineteen (y = p and
-    y = p + 1) also spell points of small order (``TRUST_ANCHOR_REFUSAL``).
+    Returns ``"malformed"`` (not 32 bytes), ``"non-canonical"`` (y >= p), ``"low-order"`` (y of the
+    8-torsion subgroup, either sign), ``"mixed-order"`` (a point that is not of order L and not of small
+    order: a point of order L plus a torsion component) or None. The forgery above is the reason for
+    ``"low-order"``; a non-canonical spelling is refused for its encoding, and only two of the nineteen
+    (y = p and y = p + 1) also spell points of small order; ``"mixed-order"`` is refused for the quorum
+    reason below (``TRUST_ANCHOR_REFUSAL``).
 
     WHAT THE CHECK BUYS BEYOND THE FORGERY. With y < p and the torsion y-values excluded, a key has
     exactly one encoding: the only points whose x-sign bit can be set without meaning anything are
@@ -264,24 +335,49 @@ def ed25519_trust_anchor_weakness(public_key) -> "str | None":
     byte strings that pass here are two different points, and a quorum or threshold that counts
     distinct key BYTES counts distinct points.
 
-    WHAT IT DOES NOT CHECK, on purpose. A mixed-order key (a prime-order point plus a torsion
-    component) is not refused. Signing under it still needs the discrete log of the prime-order part,
-    so it gives no forgery without a secret. Its owner can sign under all eight variants A + T of one
-    key A (T of the 8-torsion subgroup, A itself included) by grinding each signature's nonce until
-    [k]T is the identity. Each try succeeds with probability 1/ord(T), so the number of tries is
-    geometric: on average ord(T) (2, 4 or 8), with no upper bound, since a signature under an order-8
-    variant still needs more than n tries with probability (7/8)**n. The test on the k parity pins that
-    mechanism for order 2. A 2-of-2 witness quorum met by two points of ONE secret is kept as a test
-    (``DistinctPointsAreNotDistinctParties``). That is one party holding several keys, which any party
-    can do by generating a second key; no signature reveals it, so a count of distinct keys is never a
-    count of distinct parties."""
+    THE MIXED-ORDER ANSWER (the choice of 2026-12-18, SPEC 4b). A mixed-order key (a prime-order point A plus a
+    torsion component T) gives no forgery without a secret: signing under it still needs the discrete log of
+    A. But its owner can sign under all eight variants A + T of one key (T of the 8-torsion subgroup, A itself
+    included) by grinding each signature's nonce until [k]T is the identity, each try succeeding with
+    probability 1/ord(T), so one party fills up to eight seats of a quorum that counts distinct key bytes.
+    :func:`verify_ed25519` refuses every key that is not of order L
+    (draft-gruszka-audit-decision-receipts-14, Section 3.2 step 3: "multiplying it by L MUST give the identity
+    point"), so such a key verifies nothing; this rule refuses it already where a caller PINS it (a policy, a
+    trust pack, a producer that would write it), with the reason the table carries, instead of one step later
+    as a signature that never verifies. It costs one scalar multiplication (about 2 ms) the first time a key
+    is seen and nothing while its answer stays in the cache (least recently used, 1024 keys, shared with the
+    signature check): a key that was evicted pays again, and a key that does not decode is decoded again on every
+    call (about 0.2 ms), because its answer is "not of order L" and carries no point.
+
+    WHAT IT STILL DOES NOT ANSWER, on purpose. A key that is no point of the curve at all (y below p with no
+    square root) is not named here: it verifies nothing, because the profile requires a key that decodes to a point
+    of order L (rule 4 of :func:`_ed25519_profile_refusal`, asked by :func:`_ed25519_profile_verdict`), and it cannot
+    take part in a quorum. That does not rest on the library: measured, ``Ed25519PublicKey.from_public_bytes`` builds a
+    key object from the bytes of y = 2, which is no point, so the refusal is the profile's own and
+    ``tests/test_ed25519_small_order_profile.py`` holds it with a library that answers yes to everything. A count of distinct keys is never a count of distinct parties: one party can generate a
+    second prime-order key, and no signature reveals it."""
     # Read by what the key stores (round 12, `canonical._bytes_von`): `len()` and `bytes()` of a
     # `bytes` subclass run its own `__len__` and `__bytes__`, and the verify below would then read
     # another key than the one this rule judged.
     public_key = _bytes_von(public_key)
     if public_key is None or len(public_key) != 32:
         return "malformed"
-    y = int.from_bytes(public_key, "little") & _ED25519_Y_MASK   # strip the x sign bit
+    refusal = _ed25519_y_class(public_key)
+    if refusal is not None:
+        return refusal
+    # y < p and not a torsion y-value: the key is a point of order L or a point of mixed order. The cached
+    # answer of the signature check; a key that is no point at all is neither (it is not named here).
+    if not _ed25519_key_has_order_l(public_key) and _ed25519_decode_point(public_key) is not None:
+        return "mixed-order"
+    return None
+
+
+def _ed25519_y_class(enc: bytes) -> "str | None":
+    """The cheap part of the rule, on exact 32 bytes: ``"non-canonical"`` (y >= p), ``"low-order"`` (y of the
+    8-torsion subgroup, either x sign) or None. It judges the key of :func:`ed25519_trust_anchor_weakness` and,
+    for the ``"non-canonical"`` answer, the R of a signature (:func:`_ed25519_profile_refusal`) by the same
+    y-values, so the two cannot drift."""
+    y = int.from_bytes(enc, "little") & _ED25519_Y_MASK   # strip the x sign bit
     if y >= _ED25519_P:
         return "non-canonical"
     if y in _LOW_ORDER_ED25519_Y:
@@ -289,29 +385,106 @@ def ed25519_trust_anchor_weakness(public_key) -> "str | None":
     return None
 
 
+def _ed25519_profile_refusal(public_key: bytes, signature: bytes) -> "str | None":
+    """Why ``signature`` cannot verify under ``public_key`` by the profile of
+    draft-gruszka-audit-decision-receipts-14, Section 3.2 step 3, or None, on exact bytes of 32 and 64 bytes.
+    THE ONE KEY-AND-R CHECK, in two steps that only :func:`verify_ed25519` takes: this function (rules 1 to 3, a few
+    integer operations) and :func:`_ed25519_key_has_order_l` (rule 4, cached per key while it stays among the last 1024). :func:`verify_ed25519_pinned`
+    reaches both through that call, and no path of this package checks an Ed25519 signature by another route.
+
+    The rules, cheap ones first:
+
+    1. S, read as a little-endian integer, is below L (RFC 8032 Section 5.1.7); a signature with S >= L
+       MUST NOT verify. The library enforces it too; it is stated here so the profile does not rest on it.
+    2. The key is a canonical encoding (y < p) that is not of small order, the identity point included
+       (:func:`_ed25519_y_class`), so the forgery R = identity, S = 0 under the key 01 00 .. 00 fails.
+    3. R is a canonical encoding (y < p): RFC 8032 Section 5.1.7 decodes R by Section 5.1.3 and calls a signature whose
+       decoding fails invalid. R of small order is NOT refused as such. Under a key of order L the equation below can
+       hold only for R = [S]B - [k]A, a point of order L or the neutral element; an R of small order other than the
+       neutral element never satisfies it, and R = neutral element needs the nonce 0, a signature that Section 3.2
+       step 3 of the draft accepts (it excludes the neutral element for the KEY only). Refusing it would split
+       verifiers on a hostile but valid input. The Signed Evaluation Receipts draft refuses it in its own profile
+       (Section 4.4, rule 2: ``signed_eval_receipt._profile``), and that profile keeps doing so.
+    4. The key has order L (:func:`_ed25519_key_has_order_l`, not part of this function): it decodes (RFC 8032
+       Section 5.1.3), is not the neutral element, and L times it is the neutral element. A point of small order
+       and a point of mixed order (order L plus a torsion component) both fail. :func:`verify_ed25519` asks it
+       AFTER the library has accepted the signature, so a signature that does not verify costs what it did
+       before; the answer is cached (the last 1024 keys). It is part of the same profile, and its result is the result of
+       the call.
+
+    THE EQUATION IS COFACTORLESS, as Section 3.2 step 3 says ("in its form without the cofactor 8"): the
+    library recomputes R' = [S]B - [k]A and compares the encoding of R' with the received bytes of R. With A
+    and R of order L the cofactorless and the cofactored equation of RFC 8032 Section 5.1.7 accept exactly the
+    same signatures, so a verifier of either kind reaches the same verdict; the library's byte comparison also
+    refuses an R that is not the canonical encoding of the point it names."""
+    if int.from_bytes(signature[32:], "little") >= _ED25519_L:
+        return "S is not below L"
+    weakness = _ed25519_y_class(public_key)
+    if weakness is not None:
+        return f"the key is {weakness}"
+    if _ed25519_y_class(signature[:32]) == "non-canonical":
+        return "R is non-canonical"
+    return None
+
+
+def _ed25519_profile_verdict(public_key: bytes, signature: bytes, equation_holds) -> bool:
+    """THE ONE DECISION of the Ed25519 profile, on exact bytes of 32 and 64 bytes: True iff the profile of
+    draft-gruszka-audit-decision-receipts-14, Section 3.2 step 3 accepts ``signature`` under ``public_key``.
+    ``equation_holds`` is a function without arguments that returns True iff a library checks the COFACTORLESS
+    equation of RFC 8032 Section 5.1.7 for this key, signature and message (the closure in
+    :func:`verify_ed25519`, the only place of this package that names the library's key class); this function
+    never reads the message.
+
+    The order is the whole decision, and it lives here once: (1) the cheap refusals
+    (:func:`_ed25519_profile_refusal`, no signature arithmetic); (2) the library's equation; (3) the order-L
+    rule of the key (:func:`_ed25519_key_has_order_l`, cached), asked last so that a signature that does not
+    verify costs what it did before. :func:`verify_ed25519` calls it, and so does every standalone verifier of
+    this repository that must not import this package: each carries a vendored copy of this function and of
+    what it calls, byte-pinned to this file by ``tests/test_vendored_ed25519_profile.py``."""
+    if _ed25519_profile_refusal(public_key, signature) is not None:
+        return False   # no signature arithmetic for a signature the profile refuses
+    if not equation_holds():
+        return False
+    return _ed25519_key_has_order_l(public_key)
+
+
 @_ein_stand
 def verify_ed25519_pinned(public_key: bytes, signature: bytes, message: bytes) -> bool:
     """:func:`verify_ed25519` for a key the CALLER trusts: False when the key is malformed, non-canonical
-    or low-order (:func:`ed25519_trust_anchor_weakness`), before any signature arithmetic. Same
-    never-raise contract. Every verify path whose key is a trust anchor supplied from outside the
+    or low-order (the cheap part of :func:`ed25519_trust_anchor_weakness`), before any signature arithmetic.
+    Same never-raise contract. Every verify path whose key is a trust anchor supplied from outside the
     signed object goes through here, and since 6.6.1 the in-band key of a bundle does too (SPEC §4b):
-    without a pin, a forgery under a key of small order read as signed by the stated key."""
+    without a pin, a forgery under a key of small order read as signed by the stated key. The primitive
+    applies the same refusals and the order-L rule itself, so the two functions answer alike; a key of MIXED
+    order is refused by that rule after the equation (the call here asks the cheap part only, so a signature
+    that does not verify costs what it did before), and :func:`ed25519_trust_anchor_weakness` names it where a
+    caller pins a key. This name stays because the callers, the gate tests and the Rust mirror name it."""
     # ONE READING (round 12): the key this rule judges is the key the signature is checked under. At
     # cd5d39f4 both read the caller's object, and a `bytes` subclass whose own `__bytes__` answered a
     # sound key to the rule and the identity point to the check passed the rule with a low-order key.
     public_key = _bytes_von(public_key)
-    if public_key is None or ed25519_trust_anchor_weakness(public_key) is not None:
+    if public_key is None or len(public_key) != 32 or _ed25519_y_class(public_key) is not None:
         return False
     return verify_ed25519(public_key, signature, message)
 
 
 @_ein_stand
 def verify_ed25519(public_key: bytes, signature: bytes, message: bytes) -> bool:
-    """Return True iff ``signature`` is a valid Ed25519 signature over ``message``.
+    """Return True iff ``signature`` is a valid Ed25519 signature over ``message`` under the profile of
+    draft-gruszka-audit-decision-receipts-14, Section 3.2 step 3 (SPEC section 4a).
 
     ``public_key`` must be the 32 byte raw Ed25519 public key and ``signature``
     the 64 byte raw signature. Any malformed input returns False rather than
     raising, so callers get a boolean per check.
+
+    The profile, stated once in :func:`_ed25519_profile_refusal`: S below L; a canonical key that is not of
+    small order and is a point of order L (so the identity point, every point of small order and every
+    mixed-order key verify nothing); a canonical R; and the COFACTORLESS group equation of RFC 8032
+    Section 5.1.7, checked by the library. Until the fix of the small-order class this
+    function accepted what the library accepts (SPEC section 4a: small- and mixed-order components and one
+    non-canonical key encoding), and under the identity point the signature R = identity, S = 0 verified for
+    every message. The envelope of the backing library is unchanged and stays pinned by
+    ``tests/test_ed25519_semantics.py``; this function no longer exposes it.
     """
     # Each input is read once, by what it stores (round 12, `canonical._bytes_von`): a `bytes` or
     # `bytearray` as plain `bytes`, anything else malformed. `bytes(x)` and `len(x)` of a subclass run
@@ -325,13 +498,17 @@ def verify_ed25519(public_key: bytes, signature: bytes, message: bytes) -> bool:
         # except did NOT catch, defeating the never-raise contract one arg past where CB-01 stopped (key/sig).
     if len(public_key) != 32 or len(signature) != 64:
         return False
-    try:
-        # CB-01 (RE-GATE never-raise): a bytearray key or signature verifies as the bytes it holds; the
-        # plain copy above is exact `bytes`, which Ed25519PublicKey.from_public_bytes / .verify require.
-        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+
+    def equation_holds() -> bool:
+        try:
+            # CB-01 (RE-GATE never-raise): a bytearray key or signature verifies as the bytes it holds; the
+            # plain copy above is exact `bytes`, which Ed25519PublicKey.from_public_bytes / .verify require.
+            Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+        except (InvalidSignature, ValueError, TypeError):
+            return False   # TypeError belt-and-suspenders: any residual raw crypto-lib type crash -> False
         return True
-    except (InvalidSignature, ValueError, TypeError):
-        return False   # TypeError belt-and-suspenders: any residual raw crypto-lib type crash → False
+
+    return _ed25519_profile_verdict(public_key, signature, equation_holds)
 
 
 @_ein_stand

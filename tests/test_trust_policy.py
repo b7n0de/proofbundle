@@ -150,8 +150,10 @@ class TestEvaluatePolicyUnits(unittest.TestCase):
         bundle = self._bundle(path)
         os.unlink(path)
         policy = load_policy(_base_policy(
-            allowed_issuers=[{"issuer": "Other", "public_key_b64": base64.b64encode(b"\x01" * 32).decode()}],
+            allowed_issuers=[{"issuer": "Other", "public_key_b64": base64.b64encode(generate_signer().public_key().public_bytes_raw()).decode()}],
             signature={"require_expected_signer": True}))
+        # Another signer is a key of order L. It was thirty-two bytes of 0x01, a point of MIXED order, which the loader refuses since the
+        # pin rule names that class (choice of 2026-12-18); the test wants a well-formed pin that is not the bundle's signer.
         res = evaluate_policy(bundle, self._verify(bundle), policy)
         self.assertFalse(res["policy_ok"])
         self.assertTrue(any(not c["ok"] and "signer" in c["name"] for c in res["checks"]))

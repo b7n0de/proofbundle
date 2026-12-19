@@ -539,7 +539,7 @@ def _verify_bundle(bundle: Union[dict, str], *, expected_aud=None, expected_nonc
     # of every refused key; a key of another length stays the "invalid signature" it was.
     schwaeche = ed25519_trust_anchor_weakness(pub)
     sig_ok = verify_ed25519_pinned(pub, raw_sig, payload)
-    if schwaeche in ("low-order", "non-canonical"):
+    if schwaeche not in (None, "malformed"):   # every named class; a key of another length stays "invalid signature"
         detail = f"public key refused ({schwaeche}): {TRUST_ANCHOR_REFUSAL[schwaeche]}"
     else:
         detail = "payload signed by stated key" if sig_ok else "invalid signature"

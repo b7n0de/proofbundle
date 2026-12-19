@@ -381,7 +381,7 @@ def test_a_gh_read_form_is_only_marked_for_the_gh_profile(command, label):
 
 # --- the declaration ---------------------------------------------------------------------------------
 
-KEY = base64.b64encode(bytes(range(32))).decode()
+KEY = "NFegLuyTcVaLQBGxrA/JVl3Q5gYp1fGIQEZJLXvCuOI="
 SUBJ = {"algorithm": "proofbundle-tree-sha256/v1", "digest": "ab" * 32}
 GOOD_BUNDLE = {"kind": "bundle", "path": ".proofbundle/b.json", "policy": ".proofbundle/p.json", "subject": SUBJ}
 GOOD_DECISION = {"kind": "decision", "path": ".proofbundle/d.json", "public_key": KEY, "subject": SUBJ}

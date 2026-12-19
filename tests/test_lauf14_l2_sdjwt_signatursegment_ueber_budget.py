@@ -39,7 +39,7 @@ def _compact_mit_uebergrossem_signatursegment() -> str:
 
 
 def test_verify_sd_jwt_liefert_ein_verdikt_statt_zu_crashen():
-    r = sdjwt.verify_sd_jwt(_compact_mit_uebergrossem_signatursegment(), issuer_pubkey=b"\x00" * 32)
+    r = sdjwt.verify_sd_jwt(_compact_mit_uebergrossem_signatursegment(), issuer_pubkey=bytes.fromhex("e19e4b51121db4b67fd4fa62d3538326" "dc149f8d20c6b69ede9d3737f11c453e"))
     assert r["sig_checked"] is True
     assert r["sig_ok"] is False
     assert "input_bytes" in r["detail"]
@@ -48,7 +48,7 @@ def test_verify_sd_jwt_liefert_ein_verdikt_statt_zu_crashen():
 def test_verify_sdjwt_vc_liefert_ein_verdikt_statt_zu_crashen():
     r = sdjwt_vc.verify_sdjwt_vc(_compact_mit_uebergrossem_signatursegment(),
                                  {"vctAllowlist": ["urn:x"], "requireKeyBinding": False},
-                                 issuer_pubkey=b"\x00" * 32)
+                                 issuer_pubkey=bytes.fromhex("d8885e44bee5c7befb311a6dbca47060" "35023c1442d15b9978694c2d3300240d"))
     assert r["ok"] is False
     assert r["issuer"] is not None and r["issuer"]["sig_ok"] is False
 
@@ -63,6 +63,6 @@ def test_sdjwt_vc_dekodiert_mit_demselben_gedeckelten_dekoder_wie_sdjwt():
 def test_positivkontrolle_eine_bloss_ungueltige_signatur_bleibt_ein_gewoehnliches_verdikt():
     header = _b64u({"alg": "EdDSA"})
     payload = _b64u({"sub": "x"})
-    r = sdjwt.verify_sd_jwt(f"{header}.{payload}.AAAA", issuer_pubkey=b"\x00" * 32)
+    r = sdjwt.verify_sd_jwt(f"{header}.{payload}.AAAA", issuer_pubkey=bytes.fromhex("08efcba5d1b0926917b19ab6fb05abea" "63555069e419e567b94ffa80b7e0c603"))
     assert r["sig_checked"] is True and r["sig_ok"] is False
     assert r["detail"] == "0 disclosure(s)"

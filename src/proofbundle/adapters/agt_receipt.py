@@ -500,14 +500,14 @@ def _schluesselbytes(eintrag) -> "bytes | None":
 
 
 def _schwaeche(eintrag) -> "str | None":
-    """Why an entry cannot stand as a trusted Ed25519 key (`low-order`, `non-canonical`), or None.
+    """Why an entry cannot stand as a trusted Ed25519 key (`low-order`, `non-canonical`, `mixed-order`), or None.
     An entry that names no 32-byte key is None here: it names no key, verifies nothing and matches
     nothing, and the signature check or the list comparison says so on its own."""
     roh = _schluesselbytes(eintrag)
     if roh is None:
         return None
     grund = ed25519_trust_anchor_weakness(roh)
-    return grund if grund in ("low-order", "non-canonical") else None
+    return grund if grund not in (None, "malformed") else None
 
 
 def _abgewiesen(feld: str, grund: str) -> str:

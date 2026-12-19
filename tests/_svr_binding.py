@@ -26,7 +26,7 @@ def svr_result_for(claim: dict, checks=(("ed25519-signature", True), ("merkle-in
     from proofbundle.decision import _rfc8785_bytes
     from proofbundle.errors import Check, VerificationResult
     result = VerificationResult([Check(name, ok) for name, ok in checks])
-    result.verified_signer_pub = b"\x00" * 32
+    result.verified_signer_pub = bytes.fromhex("36926cb98953eeeadcd383063455b308" "7ec3eafb4210ea09dfccf0d6846e1559")
     result.verified_payload_digest = hashlib.sha256(_rfc8785_bytes(claim)).hexdigest()
     result.stamp_origin()
     return result

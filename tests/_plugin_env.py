@@ -49,7 +49,10 @@ NOT_PLUGIN = frozenset({
 #: Files outside that selection that name the plugin since the plugin line came into main's tree: main's
 #: strict decoding guard scans plugins/, and the docs defaults test classifies the plugin's README. They are plugin
 #: tests and run without their caller's names.
-ALSO_PLUGIN = frozenset({"test_strict_decoding_guard", "test_integration_docs_name_only_defaults_the_code_has"})
+ALSO_PLUGIN = frozenset({"test_strict_decoding_guard", "test_integration_docs_name_only_defaults_the_code_has",
+                         # the Ed25519 small-order class (7.0.1): both drive the pilot's signer service, whose own check is one of the
+                         # six standalone verifiers that carry a vendored copy of the decision
+                         "test_standalone_verifiers_use_the_one_check", "test_vendored_ed25519_profile"})
 #: The beginnings of a name that make a module a plugin test by its name alone.
 PLUGIN_PREFIXES = ("test_plugin_", "test_claude_code_plugin", "test_codex_plugin")
 #: Texts that name the plugin. A module the selection catches by a word of its name ("gate", "plugin", test_codex) and

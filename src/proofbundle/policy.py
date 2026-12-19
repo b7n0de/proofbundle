@@ -73,15 +73,18 @@ class PolicyError(ProofBundleError):
 
 def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
     """Fail-closed check for a PINNED trusted Ed25519 public key. Must decode to 32 bytes, be a CANONICAL
-    encoding (y < p), and NOT be a low-order point. The core verifier deliberately accepts small-order,
-    mixed-order and non-canonical keys (SPEC §4a, "Taming the Many EdDSAs"); pinning a small-order one
-    as a trusted identity lets a signature made with no private key verify for many (for the identity
-    encodings, ALL) messages — forgery of a trusted identity without a secret. A non-canonical one is
-    refused because a trusted key has exactly one encoding (only y = p and y = p + 1 also spell points
-    of small order), and a mixed-order one is not refused: signing under it needs its owner's secret
-    (see ``ed25519_trust_anchor_weakness``). Rejects the whole low-order class by the y-value
-    (sign-independent) plus the non-canonical (y >= p) class, so no encoding variant slips past. Raises
-    PolicyError.
+    encoding (y < p), NOT be a low-order point and NOT be a point of mixed order. The library behind the
+    verifier accepts small-order, mixed-order and non-canonical keys (SPEC §4a, "Taming the Many EdDSAs");
+    pinning a small-order one as a trusted identity would let a signature made with no private key verify for
+    many (for the identity encodings, ALL) messages — forgery of a trusted identity without a secret. A
+    non-canonical one is refused because a trusted key has exactly one encoding (only y = p and y = p + 1
+    also spell points of small order). A mixed-order one (a point of order L plus a torsion component) gives
+    no forgery, but its owner can sign under eight variants of the one key and so fill several seats of a
+    quorum (``ed25519_trust_anchor_weakness``); it is refused HERE since the choice of 2026-12-18 (SPEC §4b),
+    and ``signature.verify_ed25519`` refuses it at the signature check as well (SPEC §4a: a key must have
+    order L), so a key that got in some other way verifies nothing. Rejects the whole low-order class by the
+    y-value (sign-independent) plus the non-canonical (y >= p) class, so no encoding variant slips past.
+    Raises PolicyError.
 
     The rule itself is :func:`proofbundle.signature.ed25519_trust_anchor_weakness`, shared with every
     other place that takes a trusted key; this function only turns its answer into a PolicyError."""
@@ -96,6 +99,10 @@ def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
         raise PolicyError(
             f"{ctx} public_key_b64 is a non-canonical Ed25519 encoding (y >= p) — rejected: "
             f"{TRUST_ANCHOR_REFUSAL[weakness]}")
+    if weakness == "mixed-order":
+        raise PolicyError(
+            f"{ctx} public_key_b64 is a mixed-order Ed25519 point — rejected: "
+            f"{TRUST_ANCHOR_REFUSAL[weakness]}, so it cannot be a trusted identity")
     if weakness is not None:
         raise PolicyError(
             f"{ctx} public_key_b64 is a low-order Ed25519 point — rejected: "

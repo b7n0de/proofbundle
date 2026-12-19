@@ -1043,7 +1043,7 @@ class TestAStrVerdictIsReadOnlyAsAPlainStr(unittest.TestCase):
         self.assertEqual(_summary(checkpoint_authenticity="FAIL")["checkpointAuthenticity"], "FAIL")
 
 
-_KEY = base64.b64encode(b"\x07" * 32).decode()
+_KEY = "01aiAceamv63VPQ0M/VDYFG8yPbLy9uWhX7utEsHxAc="
 
 
 class TestTheRelationsEvaluatorReadsALineageResultOnlyAsPlainValues(unittest.TestCase):

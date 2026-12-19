@@ -30,6 +30,14 @@ from proofbundle.adapters.agt_receipt import (
     verify_agt_receipt_chain,
 )
 
+# A real key that is not the authorizer: a key of order L. It was thirty-two bytes of 0xaa, a point of MIXED order, which the pin rule
+# names since the choice of 2026-12-18 (so the entry was refused as a weak key, exit 2, where the test wants a relying-party miss, exit 3).
+# The key is FIXED, not generated, so that no run can draw the receipt's own key: the public key of the seed SHA-256 of the label
+# "proofbundle ed25519 small-order tests: a real key of order L that is not the authorizer of the AGT vectors, v1", computed once, a point of order L
+# and none of the keys of tests/vektoren/agt_receipts. No private key is in this file; the value is written in two halves.
+OTHER_REAL_KEY_HEX = ("c492d9fb90e724718e8bbf98743474b1"
+                      "105174ef5dfb0e5ae1913fd4c47aa443")
+
 VEKTOREN = Path(__file__).resolve().parent / "vektoren" / "agt_receipts"
 
 
@@ -90,7 +98,7 @@ class DieAutorisierungWirdNichtVerschenkt(unittest.TestCase):
         self.assertIn("NOT evaluated", vertraut[0].detail)
 
     def test_fang_fremder_schluessel_nicht_auf_der_liste(self):
-        e = verify_agt_receipt(lade("03_extern_autorisiert"), trusted_authorizer_keys=["aa" * 32])
+        e = verify_agt_receipt(lade("03_extern_autorisiert"), trusted_authorizer_keys=[OTHER_REAL_KEY_HEX])
         self.assertIs(e.ok, False)
         self.assertEqual(exit_code(e), 3)
 
@@ -350,5 +358,5 @@ class StrukturIstExitEinsUndNichtExitDrei(unittest.TestCase):
     def test_gegenrichtung_die_vertrauensliste_bleibt_exit_drei(self):
         """The ONE relying-party matter keeps exit 3, or the distinction would be gone."""
         r = lade("03_extern_autorisiert")
-        e = verify_agt_receipt(r, trusted_authorizer_keys=["aa" * 32])
+        e = verify_agt_receipt(r, trusted_authorizer_keys=[OTHER_REAL_KEY_HEX])
         self.assertEqual(exit_code(e), 3, "an untrusted authorizer IS a relying-party requirement")

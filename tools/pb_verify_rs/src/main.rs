@@ -547,17 +547,17 @@ fn b64_dsse(s: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("base64 decode failed: {e}"))
 }
 
-/// Mirror of Python `signature.ed25519_trust_anchor_weakness`: why a 32-byte key cannot stand as a
-/// TRUSTED Ed25519 identity, or `None` when it can. The same rule in the same order, on the bytes, so
-/// both verifiers refuse the same keys: "non-canonical" when y >= p, "low-order" when y is one of the
-/// five y-values of the 8-torsion subgroup (either sign). Under a low-order key a signature made with no
-/// private key verifies (the fixed R = identity, S = 0 for every message under the identity point, after
-/// a few tries under the other points of small order), and nobody holds a private key (deep gate Z195,
-/// L1-Z195-01..03). A non-canonical spelling is refused for its encoding: of the nineteen, only y = p
-/// and y = p + 1 also spell points of small order (`grund_der_schwaeche`). A key that passes has exactly
-/// one encoding, so counting distinct key bytes counts distinct points. Since 6.6.1 the in-band key of a
-/// bundle comes here too (SPEC section 4b, `verify_bundle`).
-fn schwaeche_eines_vertrauensankers(schluessel: &[u8; 32]) -> Option<&'static str> {
+/// The cheap part of the weak-key rule, on the bytes and with no point arithmetic: "non-canonical" when
+/// y >= p, "low-order" when y is one of the five y-values of the 8-torsion subgroup (either sign). Under
+/// a low-order key a signature made with no private key verifies (the fixed R = identity, S = 0 for every
+/// message under the identity point, after a few tries under the other points of small order), and nobody
+/// holds a private key (deep gate Z195, L1-Z195-01..03). A non-canonical spelling is refused for its
+/// encoding: of the nineteen, only y = p and y = p + 1 also spell points of small order
+/// (`grund_der_schwaeche`). A key that passes has exactly one encoding, so counting distinct key bytes
+/// counts distinct points. This is Python `signature._ed25519_y_class`, the part `verify_ed25519_pinned`
+/// asks before the equation: `ed25519_signatur_gilt` asks it for the key and for R, and a pin asks
+/// `schwaeche_eines_vertrauensankers`, which adds the mixed-order answer.
+fn schwaeche_der_kodierung(schluessel: &[u8; 32]) -> Option<&'static str> {
     // The x-sign bit is not part of y.
     let mut y = *schluessel;
     y[31] &= 0x7f;
@@ -594,6 +594,34 @@ fn schwaeche_eines_vertrauensankers(schluessel: &[u8; 32]) -> Option<&'static st
     None
 }
 
+/// The key decodes as a point of the curve and that point is not in the prime-order subgroup: with the
+/// cheap rule passed (so not the neutral element and not of small order) it is a point of order L plus a
+/// point of small order. A key that does not decode at all is not "mixed" (it verifies nothing and cannot
+/// sit in a quorum), as in Python, where `_ed25519_decode_point` answers None for it. This is the one
+/// place outside the signature check that builds a dalek key to ask the question; it verifies nothing.
+fn punkt_ist_gemischt(schluessel: &[u8; 32]) -> bool {
+    VerifyingKey::from_bytes(schluessel).is_ok_and(|vk| !vk.to_edwards().is_torsion_free())
+}
+
+/// Mirror of Python `signature.ed25519_trust_anchor_weakness`: why a 32-byte key cannot stand as a
+/// TRUSTED Ed25519 identity, or `None` when it can. The same rule in the same order, on the bytes, so
+/// both verifiers refuse the same keys: the cheap part (`schwaeche_der_kodierung`: "non-canonical",
+/// "low-order") and then "mixed-order": a point of order L plus a point of small order. Signing under
+/// such a key still needs the secret of its prime-order part, so it is no forgery; but its owner can
+/// sign under each of the eight spellings A + T of one key by grinding the nonce, so one party fills
+/// several seats of a quorum that counts distinct key bytes (SPEC section 4b). Every site that takes a
+/// PIN asks this function; the signature check `ed25519_signatur_gilt` refuses the same keys itself,
+/// after the equation. Since 6.6.1 the in-band key of a bundle comes here too (`verify_bundle`).
+fn schwaeche_eines_vertrauensankers(schluessel: &[u8; 32]) -> Option<&'static str> {
+    if let Some(schwaeche) = schwaeche_der_kodierung(schluessel) {
+        return Some(schwaeche);
+    }
+    if punkt_ist_gemischt(schluessel) {
+        return Some("mixed-order");
+    }
+    None
+}
+
 /// Mirror of Python `signature.TRUST_ANCHOR_REFUSAL`: why each answer of
 /// `schwaeche_eines_vertrauensankers` refuses a key, word for word, so a refusal reads the same on
 /// both sides and names the forgery only where it holds (gate run 2, iteration 2, R2I2A-01).
@@ -604,8 +632,54 @@ fn grund_der_schwaeche(schwaeche: &str) -> &'static str {
             "a trusted key has exactly one encoding (y < p), and y = p and y = p + 1 also spell \
              points of small order"
         }
+        "mixed-order" => {
+            "a trusted key is a point of order L: a point of order L plus a point of small order lets \
+             its holder sign under each of eight spellings of one key, so one party fills several seats"
+        }
         _ => "a trusted Ed25519 key is exactly 32 bytes",
     }
+}
+
+/// The order L of the prime-order subgroup (RFC 8032 section 5.1), little-endian.
+const ED25519_L_LE: [u8; 32] = [
+    0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+];
+
+/// S of a 64-byte signature, read little-endian, is below L (RFC 8032 section 5.1.7).
+fn s_unter_l(sig: &[u8; 64]) -> bool {
+    for i in (0..32).rev() {
+        let (s, l) = (sig[32 + i], ED25519_L_LE[i]);
+        if s != l {
+            return s < l;
+        }
+    }
+    false
+}
+
+/// THE ONE Ed25519 CHECK of this binary, the mirror of Python `signature.verify_ed25519` (profile of
+/// draft-gruszka-audit-decision-receipts-14, section 3.2 step 3): S below L; the key is a canonical
+/// encoding that is not of small order (the cheap rule `schwaeche_der_kodierung`) and a point of order
+/// L, so a mixed-order key verifies nothing (asked AFTER the equation, so a signature that does not verify
+/// costs what it did before; the pin rule `schwaeche_eines_vertrauensankers` names the same keys earlier
+/// where a pin is loaded); R is a canonical encoding (the "non-canonical" answer of the cheap rule; R of
+/// small order is not refused as such, as in the draft); and the COFACTORLESS equation,
+/// which dalek's `verify` checks (it compares the encoding of [S]B - [k]A with the received R). Every
+/// site below asks this function and none calls `verify` itself, so the copies of "weak-key rule,
+/// from_bytes, verify" cannot drift apart.
+fn ed25519_signatur_gilt(vk: &VerifyingKey, msg: &[u8], sig: &[u8; 64]) -> bool {
+    if !s_unter_l(sig) {
+        return false;
+    }
+    let r: [u8; 32] = sig[..32].try_into().expect("32 bytes");
+    if schwaeche_der_kodierung(&r) == Some("non-canonical") {
+        return false;
+    }
+    if schwaeche_der_kodierung(vk.as_bytes()).is_some() {
+        return false;
+    }
+    // After the two refusals the key is not the neutral element, so "torsion free" means order L.
+    vk.verify(msg, &Signature::from_bytes(sig)).is_ok() && vk.to_edwards().is_torsion_free()
 }
 
 // S106: Python's wording for the two empty-container cases, so a reason reads the same on both sides.
@@ -905,8 +979,7 @@ fn signatur_passt(vk: &VerifyingKey, msg: &[u8], sigs: &[serde_json::Value]) -> 
         let Ok(sig_arr): Result<[u8; 64], _> = sig_bytes.as_slice().try_into() else {
             continue;
         };
-        let sig = Signature::from_bytes(&sig_arr);
-        if vk.verify(msg, &sig).is_ok() {
+        if ed25519_signatur_gilt(vk, msg, &sig_arr) {
             return true;
         }
     }
@@ -1227,10 +1300,7 @@ fn verify_sdjwt_issuer(
     let Ok(sig_arr): Result<[u8; 64], _> = sig_bytes.as_slice().try_into() else {
         return Ok(false);
     };
-    if vk
-        .verify(signing_input.as_bytes(), &Signature::from_bytes(&sig_arr))
-        .is_err()
-    {
+    if !ed25519_signatur_gilt(&vk, signing_input.as_bytes(), &sig_arr) {
         return Ok(false);
     }
     // Holder binding: an issuer-bound `cnf` requires proof-of-possession (a valid KB-JWT). This slice
@@ -1446,7 +1516,7 @@ fn verify_bundle(
             schwaeche_eines_vertrauensankers(&pk_arr).is_none()
                 && VerifyingKey::from_bytes(&pk_arr)
                     // ed25519 over the RAW payload bytes (bundle.py: verify_ed25519_pinned(pub, raw_sig, payload)).
-                    .map(|vk| vk.verify(&payload, &Signature::from_bytes(&sa)).is_ok())
+                    .map(|vk| ed25519_signatur_gilt(&vk, &payload, &sa))
                     .unwrap_or(false)
         }
         _ => false,
@@ -2007,7 +2077,7 @@ fn verify_trust_pack_threshold(
         let Ok(sig_arr): Result<[u8; 64], _> = sig_bytes.as_slice().try_into() else {
             continue;
         };
-        if vk.verify(&msg, &Signature::from_bytes(&sig_arr)).is_ok() {
+        if ed25519_signatur_gilt(&vk, &msg, &sig_arr) {
             valid_root.insert(pk_arr);
         }
     }
@@ -3821,6 +3891,11 @@ fn gepinnter_schluessel_pruefen(b64: &str, ctx: &str) -> Result<(), String> {
     match schwaeche_eines_vertrauensankers(&arr) {
         Some(s @ "non-canonical") => Err(format!(
             "{ctx} public_key_b64 is a non-canonical Ed25519 encoding (y >= p) \u{2014} rejected: {}",
+            grund_der_schwaeche(s)
+        )),
+        Some(s @ "mixed-order") => Err(format!(
+            "{ctx} public_key_b64 is a mixed-order Ed25519 point \u{2014} rejected: {}, so it cannot be \
+             a trusted identity",
             grund_der_schwaeche(s)
         )),
         Some(s) => Err(format!(
@@ -6780,6 +6855,219 @@ mod tests {
         for msg in [&b"x"[..], &b"another message"[..], &b""[..]] {
             assert!(vk.verify(msg, &Signature::from_bytes(&universal())).is_ok());
         }
+    }
+
+    /// Generated vectors (a fixed test seed, no real key; oracle: an independent RFC 8032 implementation).
+    /// A mixed-order key A + T (T of order 8) with a signature its holder made by grinding the nonce until
+    /// [k]T is the neutral element: the cofactorless equation holds and dalek's `verify` accepts it, so only
+    /// the order-L rule refuses it. SPEC section 4a/4b and draft -14 section 3.2 step 3.
+    const MIXED_PUB: &str = "42cd98cd328e51846ca6e9f04f8299eeaa5f8e81b54bbff69d5f22e6fb3138e6";
+    const MIXED_SIG: &str = "ecdf578d74e10e388a629b393d64c542888e7ebf8440c77026495bd6559732081ccebbaf4c913c7451c0b8fdf5903b587d9cfcbe231a6f43f7d8bc8f36ff2b02";
+    const HONEST_PUB: &str = "b9ffa330b47fec13af452af04972a1ea5cf9249b251b905a5e3b6795f7add3ee";
+    const HONEST_SIG: &str = "31687bfa5995e39464a1bd5ffe7f09bd3394057632fe10f1832e7cda20e6ecb4c091b0326849d3e4405556fefca83508e8ee0977dc496ab815de7a79b26ae108";
+    const HONEST_SIG_S_PLUS_L: &str = "31687bfa5995e39464a1bd5ffe7f09bd3394057632fe10f1832e7cda20e6ecb4ad65a68f82ace53c17f24da1dba2141de8ee0977dc496ab815de7a79b26ae118";
+    const ORD2_PUB: &str = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f";
+    const ORD2_SIG: &str = "801f40eaaee1ef8723279a28b2cf4037b889dad222604678748b53ed0db0db920d00000000000000000000000000000000000000000000000000000000000000";
+    const VECTOR_MSG: &str = "72757374207465737420766563746f72206d657373616765";
+    /// R = the neutral element with the nonce 0 under the honest key: the cofactorless equation holds, and the draft
+    /// (section 3.2 step 3) excludes the neutral element for the KEY only, so the check accepts it.
+    const IDENTITY_R_SIG: &str = "010000000000000000000000000000000000000000000000000000000000000066ac0acee64caf45db51ec71ad42968c85d63817602928e39827b5318afa1f0b";
+
+    fn h32(h: &str) -> [u8; 32] {
+        hex::decode(h).expect("hex").try_into().expect("32")
+    }
+
+    fn h64(h: &str) -> [u8; 64] {
+        hex::decode(h).expect("hex").try_into().expect("64")
+    }
+
+    #[test]
+    fn the_one_check_accepts_a_normal_signature_and_refuses_the_small_order_class() {
+        let msg = hex::decode(VECTOR_MSG).expect("hex");
+        let honest = VerifyingKey::from_bytes(&h32(HONEST_PUB)).expect("honest key");
+        assert!(ed25519_signatur_gilt(&honest, &msg, &h64(HONEST_SIG)));
+        // S >= L: the same signature with S + L is refused although it is the same group element.
+        assert!(!s_unter_l(&h64(HONEST_SIG_S_PLUS_L)));
+        assert!(!ed25519_signatur_gilt(
+            &honest,
+            &msg,
+            &h64(HONEST_SIG_S_PLUS_L)
+        ));
+        // The identity key with R = identity, S = 0 verifies for every message in dalek and not here.
+        let identity = VerifyingKey::from_bytes(&identitaet()).expect("the identity decodes");
+        for m in [&b"x"[..], &b"another message"[..], &b""[..]] {
+            assert!(identity
+                .verify(m, &Signature::from_bytes(&universal()))
+                .is_ok());
+            assert!(!ed25519_signatur_gilt(&identity, m, &universal()));
+        }
+        // A ground forgery under the point of order 2 (made with no private key, k a multiple of 2).
+        let two = VerifyingKey::from_bytes(&h32(ORD2_PUB)).expect("order 2 decodes");
+        assert!(two
+            .verify(&msg, &Signature::from_bytes(&h64(ORD2_SIG)))
+            .is_ok());
+        assert!(!ed25519_signatur_gilt(&two, &msg, &h64(ORD2_SIG)));
+        // Every weak encoding of the corpus is refused as a key, whatever the signature.
+        for (key, _) in weak_corpus() {
+            if let Ok(vk) = VerifyingKey::from_bytes(&key) {
+                assert!(
+                    !ed25519_signatur_gilt(&vk, &msg, &universal()),
+                    "{}",
+                    hex::encode(key)
+                );
+                assert!(
+                    !ed25519_signatur_gilt(&vk, &msg, &h64(ORD2_SIG)),
+                    "{}",
+                    hex::encode(key)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_one_check_does_not_refuse_an_r_of_small_order_as_such() {
+        let msg = hex::decode(VECTOR_MSG).expect("hex");
+        let honest = VerifyingKey::from_bytes(&h32(HONEST_PUB)).expect("honest key");
+        assert!(honest
+            .verify(&msg, &Signature::from_bytes(&h64(IDENTITY_R_SIG)))
+            .is_ok());
+        assert!(ed25519_signatur_gilt(&honest, &msg, &h64(IDENTITY_R_SIG)));
+        // a non-canonical R (y = p + 2, no small-order spelling) is refused whatever the equation says
+        let mut sig = h64(IDENTITY_R_SIG);
+        sig[..32].copy_from_slice(
+            &[0xef]
+                .iter()
+                .chain([0xff; 30].iter())
+                .chain([0x7f].iter())
+                .copied()
+                .collect::<Vec<u8>>(),
+        );
+        assert!(!ed25519_signatur_gilt(&honest, &msg, &sig));
+    }
+
+    #[test]
+    fn the_one_check_refuses_a_mixed_order_key_that_dalek_accepts() {
+        let msg = hex::decode(VECTOR_MSG).expect("hex");
+        let mixed = VerifyingKey::from_bytes(&h32(MIXED_PUB)).expect("a mixed-order key decodes");
+        // The cheap rule names nothing here; the rule a pin meets names it (the choice of 2026-12-18).
+        assert_eq!(schwaeche_der_kodierung(&h32(MIXED_PUB)), None);
+        assert_eq!(
+            schwaeche_eines_vertrauensankers(&h32(MIXED_PUB)),
+            Some("mixed-order")
+        );
+        assert!(!mixed.to_edwards().is_torsion_free());
+        // Precondition: the forgery-free holder signature is live against dalek, so the refusal is the rule's.
+        assert!(mixed
+            .verify(&msg, &Signature::from_bytes(&h64(MIXED_SIG)))
+            .is_ok());
+        assert!(!ed25519_signatur_gilt(&mixed, &msg, &h64(MIXED_SIG)));
+    }
+
+    /// The eight points of the 8-torsion subgroup, as dalek reads them (it decodes a point of small order).
+    /// Index 0 is the neutral element; the others are the seven T of the mixed-order keys A + T.
+    fn torsion_encodings() -> Vec<[u8; 32]> {
+        let mut vier_b = [0u8; 32];
+        vier_b[31] = 0x80;
+        vec![
+            identitaet(),
+            h32(ORD2_PUB),
+            [0u8; 32],
+            vier_b,
+            h32("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"),
+            h32("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85"),
+            h32("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+            h32("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa"),
+        ]
+    }
+
+    /// A + T as 32 bytes, with no arithmetic of this crate: dalek adds the two decoded points.
+    fn plus_torsion(a: &[u8; 32], t: &[u8; 32]) -> [u8; 32] {
+        let a = VerifyingKey::from_bytes(a).expect("a point").to_edwards();
+        let t = VerifyingKey::from_bytes(t).expect("a point").to_edwards();
+        (a + t).compress().to_bytes()
+    }
+
+    #[test]
+    fn a_mixed_order_pin_is_named_by_the_rule_with_python_class_and_text() {
+        // The seven mixed-order variants A + T (T not the neutral element) of two honest keys. The cheap rule
+        // names none of them (a key of this class has y < p and no torsion y-value), the rule a pin meets does.
+        let gut: [u8; 32] = base64::engine::general_purpose::STANDARD
+            .decode(gueltiger_pubkey_b64())
+            .expect("b64")
+            .try_into()
+            .expect("32");
+        let honest = [h32(HONEST_PUB), gut];
+        let ts = torsion_encodings();
+        for a in honest {
+            for (i, t) in ts.iter().enumerate() {
+                let k = plus_torsion(&a, t);
+                if i == 0 {
+                    // Negative control: A + neutral element is A itself.
+                    assert_eq!(k, a);
+                    continue;
+                }
+                assert_eq!(schwaeche_der_kodierung(&k), None, "{}", hex::encode(k));
+                assert_eq!(
+                    schwaeche_eines_vertrauensankers(&k),
+                    Some("mixed-order"),
+                    "{}",
+                    hex::encode(k)
+                );
+                assert!(VerifyingKey::from_bytes(&k).is_ok(), "{}", hex::encode(k));
+            }
+        }
+        // Negative controls: an honest key of order L passes, and a key that does not decode stays None.
+        assert_eq!(schwaeche_eines_vertrauensankers(&h32(HONEST_PUB)), None);
+        let kein_punkt = (2u8..=255)
+            .map(|b| {
+                let mut k = [0u8; 32];
+                k[0] = b;
+                k
+            })
+            .find(|k| VerifyingKey::from_bytes(k).is_err() && schwaeche_der_kodierung(k).is_none())
+            .expect("a y below p that is no point");
+        assert_eq!(schwaeche_eines_vertrauensankers(&kein_punkt), None);
+        // The text is the Python text, word for word.
+        assert_eq!(
+            grund_der_schwaeche("mixed-order"),
+            "a trusted key is a point of order L: a point of order L plus a point of small order lets its \
+             holder sign under each of eight spellings of one key, so one party fills several seats"
+        );
+    }
+
+    #[test]
+    fn a_mixed_order_pin_is_refused_by_the_sites_that_take_a_pin() {
+        let std = base64::engine::general_purpose::STANDARD;
+        let mixed = h32(MIXED_PUB);
+        // the pinned relation-signer key (policy), in Python's words
+        let e = gepinnter_schluessel_pruefen(&std.encode(mixed), "relation_signer.supersedes")
+            .expect_err("a mixed-order key was pinned");
+        assert!(
+            e.contains("is a mixed-order Ed25519 point")
+                && e.contains(grund_der_schwaeche("mixed-order")),
+            "{e}"
+        );
+        // negative control: the honest key of the same policy is pinned
+        assert!(gepinnter_schluessel_pruefen(&std.encode(h32(HONEST_PUB)), "ctx").is_ok());
+        // the key of an attached DSSE target
+        assert!(ed25519_schluessel(&mixed).is_none());
+        assert!(ed25519_schluessel(&h32(HONEST_PUB)).is_some());
+        // a trust pack that holds one in any role is refused before a signature is counted
+        let statement = serde_json::json!({"_type": INTOTO_STATEMENT_TYPE,
+            "subject": [{"digest": {"sha256": "0".repeat(64)}}], "predicate": {
+            "keys": {"l1": {"publicKey": std.encode(mixed)}, "l2": {"publicKey": std.encode(h32(HONEST_PUB))}},
+            "roles": {"root": {"keyIds": ["l1", "l2"], "threshold": 1}}}});
+        let body = serde_json::to_vec(&statement).expect("json");
+        let env = serde_json::json!({"payloadType": "application/vnd.in-toto+json",
+            "payload": std.encode(body),
+            "signatures": [{"keyid": "l2", "sig": std.encode([0u8; 64])}]});
+        let e = verify_trust_pack_threshold(&env).expect_err("a mixed-order key stood in a pack");
+        assert!(
+            e.contains("keys['l1']")
+                && e.contains("mixed-order")
+                && e.contains(grund_der_schwaeche("mixed-order")),
+            "{e}"
+        );
     }
 
     #[test]

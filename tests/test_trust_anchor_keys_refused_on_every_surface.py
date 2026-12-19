@@ -10,8 +10,8 @@ findings of one class and reproduced a third:
 * L1-Z195-01 (0 of 3, refuted for SCOPE, not for mechanism): a trust pack met its root threshold and
   a rotation vouch with the same forgery.
 
-The mechanism is one fact. The core verifier keeps the SPEC section 4a profile, which accepts
-small-order components, so under a low-order key a signature made with no private key verifies: the
+The mechanism is one fact. The backing library (the SPEC section 4a envelope; the core verifier answered
+what it answered until the fix of the small-order class) accepts small-order components, so under a low-order key a signature made with no private key verifies: the
 fixed signature R = identity, S = 0 for EVERY message under the identity point, and for about one
 message in the key's order under the other points of small order (gate run 2, lens B, R2B-01: an
 earlier version of this sentence said every message for every low-order key, which holds only for the
@@ -29,11 +29,12 @@ the sweep models (a call, an import alias, a
 `getattr` string, the `cryptography` key class) turns this file red; `_sweep_source` names the
 spellings it cannot see. The same sweep runs over the Rust verifier's key constructions.
 
-WHAT THE RULE LEAVES OPEN, also pinned: one secret still meets a 2-of-2 quorum under two distinct
-points, as SPEC section 4b says.
+WHAT THE RULE LEAVES OPEN, also pinned: a mixed-order key is named by no weak-key rule, and one secret no longer
+meets a 2-of-2 quorum under two distinct points, because the signature check refuses it (SPEC sections 4a and 4b).
 
-WHAT IS NOT CHANGED, on purpose. `verify_ed25519` keeps the SPEC section 4a profile: a bundle's own
-key is in-band, its trust comes from a policy pin, and switching that profile is a versioned change.
+WHAT CHANGED SINCE (fix of the small-order class). `verify_ed25519` no longer keeps the bare library envelope: it applies
+the profile of SPEC section 4a (a key of order L, a canonical R, S below L), so the preconditions of this
+file ask the backing library through `tests/_ed25519_library.py`, where they used to ask the primitive.
 """
 from __future__ import annotations
 
@@ -46,6 +47,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
@@ -57,9 +59,13 @@ from proofbundle import checkpoint as cp  # noqa: E402
 from proofbundle import dsse  # noqa: E402
 from proofbundle.emit import generate_signer  # noqa: E402
 from proofbundle.errors import BundleFormatError  # noqa: E402
+try:
+    from _ed25519_library import library_accepts  # tests/_ed25519_library.py
+except ModuleNotFoundError:  # `python -m unittest tests.<module>` and the driver processes put the root on sys.path
+    from tests._ed25519_library import library_accepts  # noqa: E402
 from proofbundle.signature import (  # noqa: E402
+    TRUST_ANCHOR_REFUSAL,
     ed25519_trust_anchor_weakness,
-    verify_ed25519,
     verify_ed25519_pinned,
 )
 
@@ -109,7 +115,7 @@ def _forged(key: bytes, base: bytes):
         msg = base + bytes([i])
         for r in TORSION_R:
             sig = r + b"\x00" * 32
-            if verify_ed25519(key, sig, msg):
+            if library_accepts(key, sig, msg):
                 return msg, sig
     return None
 
@@ -159,7 +165,7 @@ def _forged_envelope(key: bytes):
         msg = dsse.pae(_DSSE_TYPE, body)
         for r in TORSION_R:
             sig = r + b"\x00" * 32
-            if verify_ed25519(key, sig, msg):
+            if library_accepts(key, sig, msg):
                 return {"payload": _b64(body), "payloadType": _DSSE_TYPE, "signatures": [{"sig": _b64(sig)}]}
     return None
 
@@ -170,7 +176,7 @@ class TheRule(unittest.TestCase):
         """Without this, every refusal below could come from a forgery that never worked."""
         for key in (I1, I2, I3):
             for msg in (b"x", b"another message", b""):
-                self.assertIs(verify_ed25519(key, UNIV, msg), True, key.hex())
+                self.assertIs(library_accepts(key, UNIV, msg), True, key.hex())
 
     def test_every_weak_point_admits_a_forgery_without_a_secret_and_the_rule_refuses_it(self):
         """The loops over WEAK below use UNIV, which is a live forgery only under the identity point. This
@@ -186,7 +192,7 @@ class TheRule(unittest.TestCase):
                     continue
                 self.assertIsNotNone(f, "no forgery found; the entry would measure nothing")
                 msg, sig = f
-                self.assertIs(verify_ed25519(key, sig, msg), True)
+                self.assertIs(library_accepts(key, sig, msg), True)
                 self.assertIs(verify_ed25519_pinned(key, sig, msg), False)
 
     def test_weak_holds_every_encoding_of_a_point_of_small_order(self):
@@ -324,7 +330,12 @@ class TheRule(unittest.TestCase):
         self.assertNotIn("no private key", TRUST_ANCHOR_REFUSAL["non-canonical"])
         self.assertIn("one encoding", TRUST_ANCHOR_REFUSAL["non-canonical"])
         self.assertIn("y = p and y = p + 1", TRUST_ANCHOR_REFUSAL["non-canonical"])
-        self.assertEqual(set(TRUST_ANCHOR_REFUSAL), {"low-order", "non-canonical", "malformed"})
+        # The mixed-order reason names the quorum hazard and the rule (order L), not a forgery: signing under a
+        # mixed-order key still needs the secret of its prime-order part (SPEC 4b).
+        self.assertNotIn("no private key", TRUST_ANCHOR_REFUSAL["mixed-order"])
+        self.assertIn("order L", TRUST_ANCHOR_REFUSAL["mixed-order"])
+        self.assertIn("eight", TRUST_ANCHOR_REFUSAL["mixed-order"])
+        self.assertEqual(set(TRUST_ANCHOR_REFUSAL), {"low-order", "non-canonical", "malformed", "mixed-order"})
 
     def test_the_rust_mirror_carries_the_same_texts_without_the_binary(self):
         """Word for word from the source, so a drift is caught where cargo is absent too (R2I3B-01),
@@ -337,6 +348,7 @@ class TheRule(unittest.TestCase):
         literals = [re.sub(r"\\\n\s*", "", m) for m in re.findall(r'"((?:[^"\\]|\\.|\\\n)*)"', body)]
         self.assertEqual(literals, ["low-order", TRUST_ANCHOR_REFUSAL["low-order"],
                                     "non-canonical", TRUST_ANCHOR_REFUSAL["non-canonical"],
+                                    "mixed-order", TRUST_ANCHOR_REFUSAL["mixed-order"],
                                     TRUST_ANCHOR_REFUSAL["malformed"]], literals)
         self.assertIn("_ =>", body, "the default arm moved; this reading of the source needs looking at")
 
@@ -467,42 +479,82 @@ class _SameSecretSecondPoint:
             seed_r, big_r = _throwaway()
             k = int.from_bytes(hashlib.sha512(big_r + self._pub + msg).digest(), "little") % _L
             sig = big_r + ((_clamped(seed_r) + k * self._a) % _L).to_bytes(32, "little")
-            if verify_ed25519(self._pub, sig, msg):
+            if library_accepts(self._pub, sig, msg):
                 self.tries.append(i)
                 return sig
         raise AssertionError("128 nonces without an even k")
 
 
 class DistinctPointsAreNotDistinctParties(unittest.TestCase):
-    """SPEC section 4b: the rule refuses no mixed-order key, and one secret meets a 2-of-2 quorum under
-    two distinct points. Gate iteration 2, lens C (C2-01): the claim stood in the docstring and SPEC
-    with no test behind it. If the rule ever refuses mixed-order keys, this turns red, and 4b changes
-    with it."""
+    """SPEC section 4b: one secret must not meet a 2-of-2 witness quorum under two distinct points. The second point is
+    A + T2 and its holder signature is live against the backing library. Two rules stop it, and each is held here: the
+    trust-anchor rule names the point ``"mixed-order"`` and every place that PINS a key refuses it (the choice of
+    2026-12-18; before it the weak-key rule named no mixed-order key and the quorum was stopped one step later, by the
+    signature check alone), and the signature check refuses the signature even when the key got in some other way.
+    History: gate iteration 2, lens C, C2-01 (the claim stood in the docstring and SPEC with no test behind it), then
+    the fix of the small-order class (the signature check refuses a key that is not of order L), then this choice."""
 
-    def test_one_secret_meets_a_two_of_two_witness_quorum(self):
-        log = generate_signer()
-        note = cp.sign_checkpoint("example.com/log", 5, b"\x11" * 32, log, "log")
+    def _second_point(self):
         first = Ed25519PrivateKey.generate()
         second = _SameSecretSecondPoint(first.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()),
                                         _raw(first))
         self.assertNotEqual(_raw(first), second.public_bytes_raw())
-        self.assertIsNone(ed25519_trust_anchor_weakness(second.public_bytes_raw()))
+        return first, second
+
+    def test_a_mixed_order_variant_of_a_key_cannot_be_pinned_as_a_witness(self):
+        first, second = self._second_point()
+        self.assertEqual(ed25519_trust_anchor_weakness(second.public_bytes_raw()), "mixed-order")
+        self.assertIsNone(ed25519_trust_anchor_weakness(_raw(first)))   # negative control: the honest point passes
+        cp.cosign_vkey("wa", _raw(first))
+        with self.assertRaises(BundleFormatError) as refused:
+            cp.cosign_vkey("wb", second.public_bytes_raw())
+        self.assertIn("mixed-order", str(refused.exception))
+        self.assertIn(TRUST_ANCHOR_REFUSAL["mixed-order"], str(refused.exception))
+        # The parser every verifier reads a roster line with refuses the same key written by hand.
+        name, keymat = "wb", base64.b64encode(bytes([0x04]) + second.public_bytes_raw()).decode("ascii")
+        kid = f"{int.from_bytes(cp.cosign_key_id(name, second.public_bytes_raw()), 'big'):08x}"
+        with self.assertRaises(BundleFormatError):
+            cp.verify_witnessed_checkpoint(
+                cp.sign_checkpoint("example.com/log", 5, b"\x11" * 32, generate_signer(), "log"),
+                cp.vkey("log", _raw(generate_signer())), [f"{name}+{kid}+{keymat}"], threshold=1)
+
+    def test_one_secret_does_not_meet_a_two_of_two_witness_quorum_under_a_mixed_order_variant(self):
+        """The signature check on its own, with the roster check out of the way: the roster line is read by the
+        package's own parser, so the quorum itself is run by a stand-in for that parser that lets the key through."""
+        log = generate_signer()
+        note = cp.sign_checkpoint("example.com/log", 5, b"\x11" * 32, log, "log")
+        first, second = self._second_point()
         base = note
         note = cp.cosign_checkpoint(base, first, "wa", 1_700_000_000)
         note = cp.cosign_checkpoint(note, second, "wb", 1_700_000_001)
-        roster = [cp.cosign_vkey("wa", _raw(first)), cp.cosign_vkey("wb", second.public_bytes_raw())]
-        r = cp.verify_witnessed_checkpoint(note, cp.vkey("log", _raw(log)), roster, threshold=2)
-        self.assertIs(r["ok"], True, r)
-        self.assertIs(r["witnesses_ok"], True, r)
+        roster = [cp.cosign_vkey("wa", _raw(first)), self._written_by_hand("wb", second.public_bytes_raw())]
+        with mock.patch.object(cp, "_refuse_weak_ed25519_vkey", lambda *_a, **_k: None):
+            r = cp.verify_witnessed_checkpoint(note, cp.vkey("log", _raw(log)), roster, threshold=2)
+            one = cp.verify_witnessed_checkpoint(note, cp.vkey("log", _raw(log)), roster, threshold=1)
+        # The mixed-order variant signed, and the library alone accepts that signature (the test below pins the
+        # mechanism); the profile refuses it, so the quorum of two is NOT met, and the one of one is, by wa alone.
+        self.assertIs(r["log_ok"], True, r)
+        self.assertIs(r["witnesses_ok"], False, r)
+        self.assertIs(r["ok"], False, r)
         self.assertEqual(len(second.tries), 1)
+        self.assertIs(one["ok"], True, one)
+        self.assertEqual([w["ok"] for name, w in sorted(one["witnesses"].items())
+                          if name.startswith("wb")], [False], one)
         # Negative control (gate iteration 3, lens B, B3-01): the same roster, but the wb line is signed
         # by a stranger. A quorum that counted roster entries instead of verified ones still said ok.
         stranger = Ed25519PrivateKey.generate()
         bad = cp.cosign_checkpoint(cp.cosign_checkpoint(base, first, "wa", 1_700_000_000),
                                    stranger, "wb", 1_700_000_001)
-        r_bad = cp.verify_witnessed_checkpoint(bad, cp.vkey("log", _raw(log)), roster, threshold=2)
+        with mock.patch.object(cp, "_refuse_weak_ed25519_vkey", lambda *_a, **_k: None):
+            r_bad = cp.verify_witnessed_checkpoint(bad, cp.vkey("log", _raw(log)), roster, threshold=2)
         self.assertIs(r_bad["witnesses_ok"], False, r_bad)
         self.assertIs(r_bad["ok"], False, r_bad)
+
+    @staticmethod
+    def _written_by_hand(name: str, pub: bytes) -> str:
+        """A witness vkey line as `cosign_vkey` writes it, without its refusal."""
+        kid = f"{int.from_bytes(cp.cosign_key_id(name, pub), 'big'):08x}"
+        return f"{name}+{kid}+{base64.b64encode(bytes([0x04]) + pub).decode('ascii')}"
 
     def test_the_second_point_signs_only_when_k_is_even(self):
         """The mechanism, not just the outcome: under A + T2 a signature made with the secret of A
@@ -514,7 +566,7 @@ class DistinctPointsAreNotDistinctParties(unittest.TestCase):
             seed_r, big_r = _throwaway()
             k = int.from_bytes(hashlib.sha512(big_r + pub + msg).digest(), "little") % _L
             sig = big_r + ((_clamped(seed_r) + k * signer._a) % _L).to_bytes(32, "little")
-            self.assertIs(verify_ed25519(pub, sig, msg), k % 2 == 0, i)
+            self.assertIs(library_accepts(pub, sig, msg), k % 2 == 0, i)
             seen.add(k % 2)
         self.assertEqual(seen, {0, 1}, "64 messages must show both parities, or this measured one side")
 
@@ -537,7 +589,7 @@ class Dsse(unittest.TestCase):
                     self.assertIsNone(env)
                     continue
                 msg = dsse.pae(_DSSE_TYPE, base64.b64decode(env["payload"]))
-                self.assertIs(verify_ed25519(key, base64.b64decode(env["signatures"][0]["sig"]), msg), True)
+                self.assertIs(library_accepts(key, base64.b64decode(env["signatures"][0]["sig"]), msg), True)
                 self.assertIs(dsse.verify_envelope(env, key), False)
 
     def _forged_decision(self, tmp: Path):
@@ -1202,11 +1254,15 @@ class TheSweep(unittest.TestCase):
 
 # The Rust verifier builds an Ed25519 key in these functions. Each one asks the trust-anchor rule
 # (`schwaeche_eines_vertrauensankers`) in its own body; since 6.6.1 `verify_bundle` does too, for the
-# bundle's own key, as bundle.py (SPEC section 4b), and RUST_IN_BAND names nothing.
+# bundle's own key, as bundle.py (SPEC section 4b). RUST_IN_BAND names the one function that builds a key for another reason.
 RUST_MAIN = RUST_DIR / "src" / "main.rs"
 RUST_KEY_SITES_WITH_RULE = {"verify_dsse", "ed25519_schluessel", "verify_sdjwt_issuer",
                             "verify_trust_pack_threshold", "verify_bundle"}
-RUST_IN_BAND: dict = {}
+RUST_IN_BAND: dict = {
+    # The decoder of the pin rule itself: it builds a dalek key only to ask whether the point is torsion free (the
+    # "mixed-order" answer of `schwaeche_eines_vertrauensankers`), and verifies nothing.
+    "punkt_ist_gemischt": "the decoder of the pin rule",
+}
 # A local name for the key type: `type VK = VerifyingKey;` or `use ...::VerifyingKey as VK;`. Gate
 # iteration 3, lens C (C3-02) built a key through `VK::from_bytes` and the sweep saw nothing.
 _RUST_ALIAS = re.compile(r"\btype\s+(\w+)\s*=\s*(?:[\w:]*::)?VerifyingKey\s*;|\bVerifyingKey\s+as\s+(\w+)")

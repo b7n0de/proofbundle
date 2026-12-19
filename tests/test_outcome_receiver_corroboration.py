@@ -88,7 +88,7 @@ def _trust_pack(*, receiver_key_id="kid-recv", revoked=None, executor_pub=None, 
     # N45B: pass receiver_pub to put key MATERIAL for the receiver_key_id into `keys`, so a resolved signer
     # key can BIND to it (receiver_key_bound True). Without it the pack holds no receiver key (label only).
     import base64
-    keys = {"root-0": {"publicKey": "A" * 43 + "="}}
+    keys = {"root-0": {"publicKey": "2xGVTseXkWNJfpHXjcZdBxKiasNfphfpME28+qi0WHQ="}}
     if executor_pub is not None:
         keys["kid-exec"] = {"publicKey": base64.b64encode(executor_pub).decode("ascii")}
     if receiver_pub is not None:

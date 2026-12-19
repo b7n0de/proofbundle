@@ -65,6 +65,7 @@ import base64
 import binascii
 import calendar
 import fcntl
+import functools
 import hashlib
 import importlib.util
 import json
@@ -103,6 +104,115 @@ PAYLOAD_TYPE = b"application/vnd.in-toto+json"
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _DECISION_ID = re.compile(r"(a-[0-9a-f]{32})#([1-9][0-9]{0,5})\Z", re.ASCII)
 _INSTANT = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})Z\Z", re.ASCII)
+
+# BEGIN VENDORED ed25519 profile
+# vendored from src/proofbundle/signature.py, pinned by tests/test_vendored_ed25519_profile.py
+# CHOICE (owner choice 3 of 2026-12-18): the signer service runs as its own account from a plugin folder and
+# imports nothing of this repository (the standard library, and `cryptography` where it checks the key signer's
+# answer); the code that decides a call stays that small on purpose, so it does not import proofbundle. The decision
+# of the Ed25519 profile is the vendored copy of the definitions below; the executable code of each one is held equal
+# to src/proofbundle/signature.py by the test named above (docstrings and these comments are not pinned).
+
+_ED25519_P = (1 << 255) - 19          # the field prime 2**255 - 19
+_ED25519_SIGN_MASK = 1 << 255         # bit 255 is the x sign, not part of y
+_ED25519_Y_MASK = _ED25519_SIGN_MASK - 1
+
+
+def _low_order_ed25519_y() -> frozenset:
+    """The y-coordinates of the 8-torsion subgroup."""
+    ys = {0, 1, _ED25519_P - 1}
+    for h in ("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+              "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"):
+        ys.add(int.from_bytes(bytes.fromhex(h), "little") & _ED25519_Y_MASK)
+    return frozenset(ys)
+
+
+_LOW_ORDER_ED25519_Y = _low_order_ed25519_y()
+
+_ED25519_L = 2 ** 252 + 27742317777372353535851937790883648493
+_ED25519_D = -121665 * pow(121666, _ED25519_P - 2, _ED25519_P) % _ED25519_P
+_ED25519_SQRT_M1 = pow(2, (_ED25519_P - 1) // 4, _ED25519_P)
+
+
+def _ed25519_decode_point(enc: bytes) -> "tuple | None":
+    """RFC 8032 Section 5.1.3 decoding of a 32-byte point, or None."""
+    v = int.from_bytes(enc, "little")
+    y, sign = v & _ED25519_Y_MASK, v >> 255
+    if y >= _ED25519_P:
+        return None
+    u = (y * y - 1) * pow(_ED25519_D * y * y + 1, _ED25519_P - 2, _ED25519_P) % _ED25519_P
+    if u == 0:
+        return None if sign else (0, y)
+    x = pow(u, (_ED25519_P + 3) // 8, _ED25519_P)
+    if (x * x - u) % _ED25519_P:
+        x = x * _ED25519_SQRT_M1 % _ED25519_P
+    if (x * x - u) % _ED25519_P:
+        return None
+    return (_ED25519_P - x if (x & 1) != sign else x, y)
+
+
+def _ed25519_add(p: tuple, q: tuple) -> tuple:
+    """Addition in extended coordinates (RFC 8032 section 5.1.4)."""
+    a = (p[1] - p[0]) * (q[1] - q[0]) % _ED25519_P
+    b = (p[1] + p[0]) * (q[1] + q[0]) % _ED25519_P
+    c = 2 * p[3] * q[3] * _ED25519_D % _ED25519_P
+    d = 2 * p[2] * q[2] % _ED25519_P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % _ED25519_P, g * h % _ED25519_P, f * g % _ED25519_P, e * h % _ED25519_P)
+
+
+def _ed25519_has_order_l(point: tuple) -> bool:
+    """A decoded point is not the neutral element and L times it is."""
+    x, y = point
+    if x == 0 and y == 1:
+        return False
+    acc, base, n = (0, 1, 1, 0), (x, y, 1, x * y % _ED25519_P), _ED25519_L
+    while n:
+        if n & 1:
+            acc = _ed25519_add(acc, base)
+        base, n = _ed25519_add(base, base), n >> 1
+    return acc[0] % _ED25519_P == 0 and (acc[1] - acc[2]) % _ED25519_P == 0
+
+
+@functools.lru_cache(maxsize=1024)
+def _ed25519_key_has_order_l(key: bytes) -> bool:
+    """Whether the exact 32 bytes spell a canonical point of order L (cached)."""
+    point = _ed25519_decode_point(key)
+    return point is not None and _ed25519_has_order_l(point)
+
+
+def _ed25519_y_class(enc: bytes) -> "str | None":
+    """'non-canonical' (y >= p), 'low-order' (y of the 8-torsion subgroup) or None."""
+    y = int.from_bytes(enc, "little") & _ED25519_Y_MASK   # strip the x sign bit
+    if y >= _ED25519_P:
+        return "non-canonical"
+    if y in _LOW_ORDER_ED25519_Y:
+        return "low-order"
+    return None
+
+
+def _ed25519_profile_refusal(public_key: bytes, signature: bytes) -> "str | None":
+    """Why the profile refuses this key and signature before any arithmetic, or None."""
+    if int.from_bytes(signature[32:], "little") >= _ED25519_L:
+        return "S is not below L"
+    weakness = _ed25519_y_class(public_key)
+    if weakness is not None:
+        return f"the key is {weakness}"
+    if _ed25519_y_class(signature[:32]) == "non-canonical":
+        return "R is non-canonical"
+    return None
+
+
+def _ed25519_profile_verdict(public_key: bytes, signature: bytes, equation_holds) -> bool:
+    """THE ONE DECISION of the profile: refusals, then the library's equation, then order L."""
+    if _ed25519_profile_refusal(public_key, signature) is not None:
+        return False   # no signature arithmetic for a signature the profile refuses
+    if not equation_holds():
+        return False
+    return _ed25519_key_has_order_l(public_key)
+
+
+# END VENDORED ed25519 profile
 
 
 class Refused(Exception):
@@ -340,10 +450,23 @@ def signed_by_the_key_signer(config: dict, body: bytes, public: str, end: float)
     except (binascii.Error, ValueError) as exc:
         raise Refused("key_signer_answer") from exc
     try:
-        Ed25519PublicKey.from_public_bytes(bytes.fromhex(public)).verify(
-            signature, b"DSSEv1 %d %s %d %s" % (len(PAYLOAD_TYPE), PAYLOAD_TYPE, len(body), body))
-    except (ValueError, InvalidSignature) as exc:
-        raise Refused("key_differs") from exc   # signed with another key than the gate key pilot.json names
+        public_key = bytes.fromhex(public)
+    except ValueError as exc:
+        raise Refused("key_differs") from exc   # no key at all is no key the gate names
+    pae = b"DSSEv1 %d %s %d %s" % (len(PAYLOAD_TYPE), PAYLOAD_TYPE, len(body), body)
+
+    def equation_holds() -> bool:
+        try:
+            Ed25519PublicKey.from_public_bytes(public_key).verify(signature, pae)
+        except (ValueError, InvalidSignature, TypeError):
+            return False
+        return True
+
+    # The profile of SPEC section 4a: S below L, a canonical key of order L (a weak or a mixed-order key in pilot.json
+    # signs nothing here), a canonical R, and the library's cofactorless equation.
+    if len(public_key) != 32 or len(signature) != 64 or not _ed25519_profile_verdict(public_key, signature,
+                                                                                    equation_holds):
+        raise Refused("key_differs")   # signed with another key than the gate key pilot.json names
     return signature
 
 

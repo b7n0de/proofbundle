@@ -54,7 +54,7 @@ def _bundle(n: int, elementbreite: int = 32) -> dict:
         "schema": "proofbundle/v0.1",
         "payload_b64": base64.b64encode(b"nutzlast").decode(),
         "signature": {"alg": "ed25519",
-                      "public_key_b64": base64.b64encode(b"p" * 32).decode(),
+                      "public_key_b64": "G4IGULMDzHfeK+jFkxeC43rnFD0ShqppE8sG0FEzQ5g=",
                       "sig_b64": base64.b64encode(b"s" * 64).decode()},
         "merkle": {"hash_alg": "sha256-rfc6962", "leaf_index": 0, "tree_size": n,
                    "inclusion_proof_b64": [base64.b64encode(b"x" * elementbreite).decode()] * n,
