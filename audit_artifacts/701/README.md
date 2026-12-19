@@ -6,9 +6,9 @@ This page identifies the audit records for 7.0.1 and explains their limits. It d
 
 ## Records
 
-The [findings register](../findings_register_361.json) is maintained separately from this directory. Its canonical body is signed for version `7.0.0`. The signed findings-register check reads that register, rather than the counts displayed on this page.
+The [findings register](../findings_register_361.json) is maintained separately from this directory. Its canonical body is signed for version `7.0.1`. The signed findings-register check reads that register, rather than the counts displayed on this page.
 
-This preparation snapshot does not yet carry a findings register signed for `7.0.1`. The register is brought up to date for 7.0.1, its open P0 and P1 entries are counted under the maintainer's classifications, and its canonical body is signed for `7.0.1` before the release; until then this page states no counts.
+The signed register reports 56 register entries for version `7.0.1`, with 37 closed, 19 open and no open P0 or P1 entries under the maintainer's classifications. Against 7.0.0 it adds one entry, `ED25519-SMALL-ORDER-CLASS-ACCEPTED-01`, and removes or changes none.
 
 The pre-tag receipt is to be produced from a fresh checkout of the final release-preparation head with `scripts/pre_tag_receipt.py`, version `7.0.1` and `--out audit_artifacts/701/pre_tag_receipt_v7.0.1.json`. The configured audit command runs while the receipt context is produced. Its command and exit status are recorded before signing. The audit output the receipt names is a tracked file beside it, `audit_artifacts/701/pre_tag_audit_output_v7.0.1.txt`, and the release stops before the build when that file is missing or carries other bytes ([RELEASE.md](../../RELEASE.md)). This directory holds no other file named like a receipt.
 
@@ -24,7 +24,7 @@ The pre-tag receipt is to be produced from a fresh checkout of the final release
 | Reference measurement of the budget cost axis | Measured on the reference machine on 2026-12-19 using the code at d4107960a708; the release notes, rendered after the commit they describe, are to state its numbers. Its record is not in this tree at this snapshot. |
 | Short soak at the release candidate (C6.2) and Rust differential (C8.2), signed and bound to the candidate | Pending |
 | Full 24-hour soak (C6.3) | Informative; it runs beside the release from the release candidate and does not withhold readiness |
-| Findings register signed for 7.0.1 | Pending |
+| Findings register signed for 7.0.1 | Recorded; its canonical body is signed for version `7.0.1` |
 | Paths named twice at the final release head | The final-tree check must be recorded before the pre-tag receipt is produced; its completion is not established by this page. |
 
 ## Verification and limits
