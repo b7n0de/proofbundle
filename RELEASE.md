@@ -43,12 +43,6 @@ Every line is checkable by someone else. "I think so" is not an answer.
 
 The signed pre-tag receipt, its verification by `scripts/pre_tag_audit_gate.py --strict` and every other release requirement remain unchanged and mandatory. This exception does not change that script. References elsewhere on this page to a deep-gate verdict do not assert that this candidate has one.
 
-**Named exceptions for 7.0.1 only** (owner choice A on card OA-666ef3becb, 2026-12-18). 7.0.1 is a security release, prepared while its fix was not public. For that single candidate three lines of this page are answered as below. Every other requirement stays unchanged and mandatory, among them a valid deep-gate verdict on the digest of the candidate, the signed pre-tag receipt and its verification by `scripts/pre_tag_audit_gate.py --strict`. `docs/residual_risk/RESTRISIKO_701.md` names each exception.
-
-- (i) **Work that exists only locally.** The candidate and its fix exist only in a local branch until the owner's release GO and become visible with the pull request that lands them. Every other stash entry and local branch is checked as the line on local work asks.
-- (ii) **Mutation run.** `make mutation` does not run over the whole operator list for this release. The operators of the Ed25519 profile and every operator whose target the change of 7.0.1 touches run against the candidate, and each must be killed or be a documented equivalent survivor. The run over all operators is the first item of the next cycle.
-- (iii) **Order of the signing act.** The pre-tag receipt and the readiness evidence of the short soak and the Rust differential are measured on the candidate with unsigned bodies and signed in one act afterwards, as for 7.0.0.
-
 - [ ] **Every digest the signed pre-tag receipt names resolves at the commit that will be tagged**
       (since 6.6.1). The audit output is a tracked file whose raw bytes have the receipt's
       `audit_output_digest`: copy the file that `scripts/pre_tag_receipt.py --audit-output-file`
@@ -296,3 +290,11 @@ clone you verify: its code is compared with the commit only there, so a script s
 checkout against `--repo` is refused with exit 2.
 
 This is the same boundary the project states about its own gate: provenance-shaped, not provenance. It is written here so that "I verified the release" means what it actually means: the artifact's origin and bytes are verifiable by you today, while the signed pre-tag receipt rests on a key trusted by this repository and does not by itself establish an independent audit verdict. For the 7.0.0 candidate covered by the named exception, no deep-gate verdict is required under that exception.
+
+## Named exceptions for 7.0.1 only
+
+Owner choice A on card OA-666ef3becb (2026-12-18). 7.0.1 is a security release, prepared while its fix was not public. For that single candidate three lines of this page are answered as below. Every other requirement stays unchanged and mandatory, among them a valid deep-gate verdict on the digest of the candidate, the signed pre-tag receipt and its verification by `scripts/pre_tag_audit_gate.py --strict`. `docs/residual_risk/RESTRISIKO_701.md` names each exception.
+
+- (i) **Work that exists only locally.** The candidate and its fix exist only in a local branch until the owner's release GO and become visible with the pull request that lands them. Every other stash entry and local branch is checked as the line on local work asks.
+- (ii) **Mutation run.** `make mutation` does not run over the whole operator list for this release. The operators of the Ed25519 profile and every operator whose target the change of 7.0.1 touches run against the candidate, and each must be killed or be a documented equivalent survivor. The run over all operators is the first item of the next cycle.
+- (iii) **Order of the signing act.** The pre-tag receipt and the readiness evidence of the short soak and the Rust differential are measured on the candidate with unsigned bodies and signed in one act afterwards, as for 7.0.0.

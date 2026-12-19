@@ -2,11 +2,11 @@
 
 This file records the findings that stay open after the 7.0.1 release and the limits of the changes it carries. 7.0.1 is a security release that follows 7.0.0. It does not claim that the release is free of defects. Earlier findings and their recorded status remain documented in [the residual-risk record of 7.0.0](RESTRISIKO_700.md) and the records before it; this record does not measure them again.
 
-Where a finding names a source in the tree of this release, it names the file by its location; an entry of CHANGELOG.md is named by its title, the words in bold that open the entry, quoted in curly quotation marks.
+Where a finding names a source in the tree of this release, it names the file by its location; an entry of CHANGELOG.md is named by its title, the words in bold that open the entry, quoted in curly quotation marks. A source may lie outside this tree: the release plan of 7.0.0, the message of the tag v7.0.0 or the preparation of this release. Not every finding names a source.
 
 ## What this release closes
 
-The Ed25519 check of the package refuses a key that is not of order L and a signature with S at or above L, in the bare primitive, where a key is pinned, in the independent Rust verifier and in the six standalone verifiers of the repository (CHANGELOG.md, entry “`signature.verify_ed25519` refuses the small-order class”). Every release tag from 0.1.0 to 7.0.0 is affected, the three beta tags of 2.0.0 included. Only the latest released minor version of the current major line receives fixes (SECURITY.md), so no release of an older line gets this fix.
+The Ed25519 check of the package refuses a key that is not of order L and a signature with S at or above L, in the bare primitive, where a key is pinned, in the independent Rust verifier and in the six standalone verifiers of the repository (CHANGELOG.md, entry “`signature.verify_ed25519` refuses the small-order class”). Every release tag from 0.1.0 to 7.0.0 is affected, the three beta tags of 2.0.0 included. Only the latest released minor version of the current major line receives fixes (SECURITY.md), so no release of an older line gets this fix. Register entry `ED25519-SMALL-ORDER-CLASS-ACCEPTED-01` records the finding as closed by this release.
 
 ## Named exceptions of 7.0.1
 
@@ -35,12 +35,12 @@ A finding at P0 or P1 under the release standard (one that changes a verdict, an
 | MUTATION-CANONICAL-RUN-FIRST-IN-7.0.1-01 | P2 | Moved to the next cycle by the exception above. | plan of 7.0.0, carried |
 | SIGNING-SYNC-NOT-LOCKED-DURING-ACT-01 | P2 | Unchanged: the sync into the signing folder is not locked during the signing act. | plan of 7.0.0, carried |
 | SIGNING-REMOVAL-RACE-NEEDS-CONCURRENT-WRITER-01 | P2 | Unchanged: a concurrent writer with the owner's rights could swap the signature file between a comparison and its removal. | plan of 7.0.0, carried |
-| F1A-NUMBERS-NOT-IN-THE-7.0.0-NOTES-01 | P3 | The two numbers of the budget measurement of 7.0.0 were not in its notes; the notes of 7.0.1 carry the numbers of 7.0.1. | plan of 7.0.0, carried |
+| F1A-NUMBERS-NOT-IN-THE-7.0.0-NOTES-01 | P3 | The two numbers of the budget measurement of 7.0.0 were not in its notes; the notes of 7.0.1 are to carry the numbers of 7.0.1 once the reference measurement is recorded; at this snapshot it is not. | plan of 7.0.0, carried |
 | AUDIT-661-SOURCE-NOT-MEASURED-01 | P2 | Unchanged: whether the pre-tag audit of 6.6.1 tested the candidate's source is not measured. | plan of 7.0.0, carried |
 | SIGNING-PROBE-NOT-EVALUABLE-SKIPS-CLEANUP-CHECK-01 | P2 | Unchanged: the dry run of the signing path does not check the cleanup in its not-evaluable branch. | plan of 7.0.0, carried |
 | TRUTH-TEST-VACUITY-GUARD-DEPENDS-ON-TIMING-01 | P3 | Moved to the next cycle: the vacuity guard of one plugin test relies on the timing of an index write. | plan of 7.0.0, carried |
-| C82-COMPLETENESS-AGAINST-OWN-DECLARATION-01 | P2 | Moved to the next cycle: gate C8.2 measures the completeness of the Rust differential against the count the report itself declares. | RESTRISIKO_700.md, carried |
-| CLEANROOM-TESTS-READ-UNSHIPPED-CHANGELOG-01 | P2 | Moved to the next cycle: two tests of the hermetic cleanroom read CHANGELOG.md, which the sdist does not ship. | RESTRISIKO_700.md, carried |
+| C82-COMPLETENESS-AGAINST-OWN-DECLARATION-01 | P2 | Moved to the next cycle: gate C8.2 measures the completeness of the Rust differential against the count the report itself declares. | release plan of 7.0.0, carried |
+| CLEANROOM-TESTS-READ-UNSHIPPED-CHANGELOG-01 | P2 | Moved to the next cycle: two tests of the hermetic cleanroom read CHANGELOG.md, which the sdist does not ship. | release plan of 7.0.0 and the message of the tag v7.0.0, carried |
 | SOAK-24H-RUNS-BESIDE-THE-RELEASE-01 | P2 | The 24-hour soak C6.3 runs beside the release from the candidate and does not hold the tag; its result is recorded in the record of the next release. | the release standard |
 
 ## What this file does not say

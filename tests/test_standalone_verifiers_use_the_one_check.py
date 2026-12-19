@@ -111,8 +111,9 @@ class MixedHolder:
 
     def sign(self, message: bytes) -> bytes:
         for _ in range(256):
-            seed_r = os.urandom(32)
-            big_r = Ed25519PrivateKey.from_private_bytes(seed_r).public_key().public_bytes_raw()
+            nonce = Ed25519PrivateKey.generate()
+            seed_r = nonce.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+            big_r = nonce.public_key().public_bytes_raw()
             k = int.from_bytes(hashlib.sha512(big_r + self.public + message).digest(), "little") % L
             signature = big_r + ((clamped(seed_r) + k * self.a) % L).to_bytes(32, "little")
             if library_accepts(self.public, signature, message):
