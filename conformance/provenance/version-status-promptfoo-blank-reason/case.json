@@ -1,0 +1,16 @@
+{
+  "caseId": "provenance-version-status-promptfoo-blank-reason",
+  "kind": "provenance_version_status",
+  "input": "provenance.json",
+  "attribution": "proofbundle — reported-version status, synthetic example (2026-12-20)",
+  "expected": {
+    "issues": [
+      "promptfoo_version_status=not_reported without promptfoo_version_status_reason (reason is mandatory)"
+    ]
+  },
+  "specRefs": [
+    "EVAL_CLAIM.md",
+    "CONFORMANCE.md"
+  ],
+  "rationale": "Whitespace alone cannot explain a missing promptfoo version."
+}
