@@ -430,5 +430,15 @@ verifier is **Paket 4**, a
 separate, grant-eligible work package ("to our knowledge no such tool exists"), tracked as a roadmap issue,
 deliberately not built in this pass.
 
-**Chia 3.0 hard fork (~Nov 2026, 256-day plot phase-out)** affects farming; by our reading it does not
-invalidate historical blocks (marked INFERENCE), to be empirically confirmed before any mainnet showcase.
+**Protocol transitions.** Before relying on a Chia network upgrade, check the
+[activation record](https://docs.chia.net/chia-blockchain/consensus/forks/)
+for the intended network. Keep the store ID, generation, coin ID, proof,
+block reference and verification policy for each observation. Recheck
+historical evidence across the activation boundary against a validated
+chain view. A planned change to block signatures establishes neither
+post-quantum authorisation of a store update nor the time of a receipt.
+
+**Operational scope.** Verify the connected network independently before
+writing. The network label in an exported proof is not a network selector.
+Choose a fee for the actual spend and current inclusion policy. Disabling
+the confirmation wait still submits the update.
