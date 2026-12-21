@@ -1,0 +1,54 @@
+{
+ "case": "B3_distant_copy_index_1_to_5",
+ "attribution": "proofbundle — RFC 9942 receipt position, synthetic test vector (2026-12-21)",
+ "correction": "B",
+ "description": "leaves 1 and 5 carry the same bytes, leaf-index 1 changed to 5, same path",
+ "service_key": "../../keys/receipt_service_es384_public.pem",
+ "receipt_alg": "ES384 (-35)",
+ "vds": 1,
+ "tree_entries_hex": [
+  "656e7472792030",
+  "7468652074617267657420656e747279",
+  "656e7472792032",
+  "656e7472792033",
+  "656e7472792034",
+  "7468652074617267657420656e747279",
+  "656e7472792036",
+  "656e7472792037"
+ ],
+ "signed_root_hex": "083ccd87bf70f14d9f37db87bf93e8b4822f0b1b63987968f7bbaeb01ec6aea5",
+ "edit": {
+  "index": 5
+ },
+ "expected": {
+  "rfc9942_5_2_1_receipt_verifies": false,
+  "claimed_tree_size": 8,
+  "true_tree_size": 8,
+  "claimed_leaf_index": 5,
+  "true_leaf_index": 1,
+  "claimed_values_equal_true": false,
+  "with_signed_checkpoint_of_true_size": false,
+  "accepted_pairs_size_index": [
+   [
+    5,
+    1
+   ],
+   [
+    6,
+    1
+   ],
+   [
+    7,
+    1
+   ],
+   [
+    8,
+    1
+   ]
+  ],
+  "pb_cli_verify_exit": 1,
+  "pb_cli_verify_with_checkpoint_exit": 1,
+  "pb_cli_verify_proof_exit": 1,
+  "pb_scitt_ccf_status": "outside_profile"
+ }
+}
