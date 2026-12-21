@@ -1,0 +1,16 @@
+{
+  "caseId": "provenance-version-status-task-missing",
+  "kind": "provenance_version_status",
+  "input": "provenance.json",
+  "attribution": "proofbundle — reported-version status, synthetic example (2026-12-20)",
+  "expected": {
+    "issues": [
+      "task_version_status=reported but task_version is absent"
+    ]
+  },
+  "specRefs": [
+    "EVAL_CLAIM.md",
+    "CONFORMANCE.md"
+  ],
+  "rationale": "A reported task version needs its value even when there is no harness version."
+}
