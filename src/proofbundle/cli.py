@@ -3972,7 +3972,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "required rfc3161 anchor is unmet (exit 3)")
     verify.add_argument("--bitcoin-header", action="append", default=None, metavar="HEIGHT:MERKLEROOT_HEX",
                         help="WP-A1: a relying-party-supplied Bitcoin block header merkle root for a height "
-                             "(internal/node byte order, as bitcoind returns it), repeatable. The ONLY "
+                             "(internal byte order, reverse the bytes of the verbose getblockheader RPC "
+                             "merkleroot once), repeatable. The ONLY "
                              "trust source that CONFIRMS an OpenTimestamps anchor — the bundle's frozen "
                              "header is never trusted. Without it a required OTS anchor is unmet (exit 3)")
     verify.set_defaults(func=_cmd_verify)

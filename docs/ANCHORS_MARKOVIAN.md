@@ -66,8 +66,8 @@ UTF-8 JSON, base64'd into the anchor's `proof` field:
   the **relying party supplies** (WP-A1: `--bitcoin-header` / policy `anchors.bitcoin_block_headers`) from
   their own trusted (pruned) node — NOT the anchor's `frozen` header, which is producer-controlled evidence
   and is never trusted. proofbundle never fetches it. That value is the block's `hashMerkleRoot` in Bitcoin **internal (node) byte order**
-  (what `bitcoind` returns and what the OTS attestation commits to), *not* the reversed display order a
-  block explorer prints.
+  as serialised in the block header. Reverse the bytes of the verbose Bitcoin Core
+  `getblockheader` result's `merkleroot` field once before passing it to the verifier.
 - **Wallet name** is *self-consistent within the stamp* and not authenticated: `merkle_root` ties the named
   wallet to `data_hash` by a hash anyone can recompute, and no wallet signature is checked. In this v1 the OTS anchors `data_hash` directly, so a stronger future variant
   can anchor `merkle_root` itself, putting the wallet inside the Bitcoin-committed preimage.

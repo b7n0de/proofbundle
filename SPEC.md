@@ -881,9 +881,10 @@ lower bound from another source and one scale for both ends.
   attested height — **supplied by the RELYING PARTY** (WP-A1: CLI
   `--bitcoin-header`, policy `anchors.bitcoin_block_headers`), from their own
   trusted/pruned Bitcoin node, NOT the anchor's `frozen` header. The root is in
-  **internal (node) byte order** as returned by `bitcoind` — NOT the
-  byte-reversed order block explorers display; a reimplementer MUST use the
-  internal order. With no relying-party header the upgraded proof is
+  **internal byte order** as serialised in the block header. Implementations
+  MUST use that order. Reverse the bytes of the `merkleroot` hex value from
+  Bitcoin Core's verbose `getblockheader` RPC once to obtain it.
+  With no relying-party header the upgraded proof is
   `needs_rp_trust` (ok=False), never confirmed. A root copied from a block
   explorer is a third party's report, not the relying party's own view of the
   chain; the verifier cannot tell where a supplied root came from. `confirmed`
