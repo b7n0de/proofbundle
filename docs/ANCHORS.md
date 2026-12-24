@@ -159,10 +159,12 @@ certificate, your root included, with a critical extension other than basicConst
 certificatePolicies is refused, because the check does not process it (nameConstraints, policyConstraints and
 inhibitAnyPolicy are the known cases), and so is one with an extension the certificate library cannot parse, critical or
 not; neither certificate policies nor revocation are evaluated. SHA-1 as the
-signature hash of a certificate still verifies, for archived tokens, and MD5 does not. Of your roots, those that can
-be read, are valid at `gen_time` and whose key is not refused take part; a policy file, `--trusted-tsa-root` and a
-Sigstore trusted root that hold a certificate with a refused key, or one that cannot be read, are refused as a whole
-when they are loaded. The path has at most eight issuers, your root included, and the search asks at
+signature hash of a certificate still verifies, for archived tokens, and MD5 does not. Of your roots, those whose
+fields the certificate library can read, that are valid at `gen_time` and whose key is not refused take part; a policy
+file, `--trusted-tsa-root` and a Sigstore trusted root that hold a certificate with a refused key, or one the
+certificate library cannot read, are refused as a whole when they are loaded. A certificate only the timestamp library
+cannot read is loaded; a check that hands it to that library fails, also when another root in the same call is good. In
+the Sigstore adapter another TSA entry of the trusted root can still verify the timestamp. The path has at most eight issuers, your root included, and the search asks at
 most 64 candidate issuers. A second certificate with the signer's serial number, in the token or in the anchor, has to
 pass the same checks.
 

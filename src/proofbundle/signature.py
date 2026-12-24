@@ -282,9 +282,10 @@ class _panic_is_an_error:
 
 
 def _require_readable_certificate(cert: Any) -> None:
-    """ValueError unless every field a check reads later can be read. cryptography decodes the version, the names, the
-    dates and the extensions of a loaded certificate only when they are first asked for, so one that loads may still hold
-    a name nobody can read. For a certificate a relying party PINS: it is refused where it is pinned, with this reason."""
+    """ValueError when the installed `cryptography` cannot read the version, the names, the extensions or the period of
+    validity of a loaded certificate. It decodes them only when they are first asked for, so one that loads may still hold
+    a name it cannot read. For a certificate a relying party PINS: it is refused where it is pinned, with this reason. What
+    another library makes of the certificate is not asked here; `_panic_is_an_error` holds that."""
     for part, read in (("version", lambda: cert.version), ("subject", lambda: list(cert.subject)),
                        ("issuer", lambda: list(cert.issuer)), ("extensions", lambda: list(cert.extensions)),
                        ("period of validity", lambda: (cert.not_valid_before_utc, cert.not_valid_after_utc))):

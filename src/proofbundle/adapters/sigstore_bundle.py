@@ -1287,10 +1287,10 @@ def _verify_timestamp(token: bytes, signature: bytes, tsas: Sequence[_Authority]
             problems.append(f"{tsa.uri or 'a TSA'} is not valid at {_iso(gen)}")
             continue
         try:
-            builder = tsp.VerifierBuilder().tsa_certificate(tsa.chain[0]).add_root_certificate(tsa.chain[-1])
-            for inter in tsa.chain[1:-1]:
-                builder = builder.add_intermediate_certificate(inter)
             with _panic_is_an_error():
+                builder = tsp.VerifierBuilder().tsa_certificate(tsa.chain[0]).add_root_certificate(tsa.chain[-1])
+                for inter in tsa.chain[1:-1]:
+                    builder = builder.add_intermediate_certificate(inter)
                 builder.build().verify_message(response, signature)
             # Who signed is decided against this trusted root alone (see `_require_signer_path`).
             _require_signer_path(response, roots=[tsa.chain[-1]], untrusted=list(tsa.chain[1:-1]), only=tsa.chain[0])

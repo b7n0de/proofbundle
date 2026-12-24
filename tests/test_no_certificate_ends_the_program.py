@@ -85,7 +85,8 @@ class TestTheBoundary(unittest.TestCase):
 
     def test_every_call_that_reads_a_foreign_certificate_stands_inside_it(self):
         readers = {"load_der_x509_certificate", "load_pem_x509_certificate", "decode_timestamp_response",
-                   "verify_message", "verify_directly_issued_by", "tbs_precertificate_bytes"}
+                   "verify_message", "verify_directly_issued_by", "tbs_precertificate_bytes",
+                   "add_root_certificate", "add_intermediate_certificate", "tsa_certificate"}
         inside, outside = {}, []
 
         def walk(node, held, where):
@@ -114,6 +115,9 @@ class TestTheBoundary(unittest.TestCase):
             ("anchors_rfc3161.py", "_require_issued_by", "verify_directly_issued_by"): 1,
             ("anchors_rfc3161.py", "verify_rfc3161", "decode_timestamp_response"): 1,
             ("anchors_rfc3161.py", "verify_rfc3161", "verify_message"): 1,
+            ("anchors_rfc3161.py", "verify_rfc3161", "add_root_certificate"): 1,
+            ("anchors_rfc3161.py", "verify_rfc3161", "add_intermediate_certificate"): 1,
+            ("anchors_rfc3161.py", "verify_rfc3161", "tsa_certificate"): 1,
             ("cli.py", "_build_rp_trust", "load_pem_x509_certificate"): 1,
             ("cli.py", "_build_rp_trust", "load_der_x509_certificate"): 1,
             ("policy.py", "_pinned_certificate_refusal", "load_der_x509_certificate"): 1,
@@ -124,6 +128,9 @@ class TestTheBoundary(unittest.TestCase):
             (adapter, "_sct_problem", "tbs_precertificate_bytes"): 1,
             (adapter, "_verify_timestamp", "decode_timestamp_response"): 1,
             (adapter, "_verify_timestamp", "verify_message"): 1,
+            (adapter, "_verify_timestamp", "add_root_certificate"): 1,
+            (adapter, "_verify_timestamp", "add_intermediate_certificate"): 1,
+            (adapter, "_verify_timestamp", "tsa_certificate"): 1,
         }, "a reader of a foreign certificate came or went: give it a case in this file")
 
 
@@ -155,9 +162,11 @@ class TestTheAnchor(unittest.TestCase):
         for why, tag in UNREADABLE.items():
             with self.subTest(why):
                 self.fails(judge(honest(), [other(tag)]))
-        with self.subTest("one that nobody can read stands in the way of no other root"):
+        with self.subTest("one the certificate library cannot read stands in the way of no other root"):
             res = judge(honest(), [other(0x01), tsa.der(tsa.root())])
             self.assertEqual(res["status"], "PASS", res)
+        with self.subTest("one only the timestamp library cannot read fails the check, whatever stands beside it"):
+            self.assertIn("the library cannot read", self.fails(judge(honest(), [tsa.der(tsa.root()), other(0x1A)])))
 
     def test_the_archive_time_stamp(self):
         from types import SimpleNamespace
@@ -176,11 +185,21 @@ class TestTheAnchor(unittest.TestCase):
         self.assertEqual(judge(honest(), roots)["status"], "PASS")
         tok = honest()
         verifier = type(rfc3161_client.VerifierBuilder().add_root_certificate(tsa.root()).build())
-        for holder, name in ((rfc3161_client, "decode_timestamp_response"), (verifier, "verify_message"),
-                             (x509, "load_der_x509_certificate")):
-            with self.subTest(name), mock.patch.object(holder, name, side_effect=Panic("x")):
-                self.assertIn("the library cannot read", self.fails(judge(tok, roots)))
         from proofbundle import anchors_rfc3161
+        builder = rfc3161_client.VerifierBuilder
+        frozen = {"intermediateCertsDerB64": [tsa.b64(tsa.der(tsa.root("Other", "other")))],
+                  "tsaCertDerB64": tsa.b64(tsa.der(tsa.leaf()))}
+        trust = {"trusted_tsa_roots": [tsa.b64(roots[0])]}
+        self.assertIs(anchors_rfc3161.verify_rfc3161(tok, tsa.TARGET, frozen=frozen, rp_trust=trust)["ok"], True)
+        for holder, name in ((rfc3161_client, "decode_timestamp_response"), (verifier, "verify_message"),
+                             (x509, "load_der_x509_certificate"), (builder, "add_root_certificate"),
+                             (builder, "add_intermediate_certificate"), (builder, "tsa_certificate")):
+            with self.subTest(name), mock.patch.object(holder, name, side_effect=Panic("x")):
+                self.assertIn("the library cannot read", self.fails(judge(tok, roots, **frozen)))
+                # Called directly, without the boundary `verify_anchors` puts around every registered verifier.
+                res = anchors_rfc3161.verify_rfc3161(tok, tsa.TARGET, frozen=frozen, rp_trust=trust)
+                self.assertIs(res["ok"], False)
+                self.assertIn("the library cannot read", res["detail"])
         response = rfc3161_client.decode_timestamp_response(tok)
         with mock.patch.object(x509, "load_der_x509_certificate", side_effect=Panic("x")):
             with self.assertRaisesRegex(ValueError, "the library cannot read"):
@@ -296,6 +315,10 @@ class TestSigstoreAndScitt(unittest.TestCase):
             broken = x509.load_der_x509_certificate(other(tag))
             with self.subTest(why), self.assertRaisesRegex(sb._Fail, "verifies under no trusted TSA"):
                 verify(signer, sub, broken, tsa.root())
+        for name in ("add_root_certificate", "add_intermediate_certificate", "tsa_certificate"):
+            with self.subTest(name), mock.patch.object(rfc3161_client.VerifierBuilder, name, side_effect=Panic("x")):
+                with self.assertRaisesRegex(sb._Fail, "verifies under no trusted TSA"):
+                    verify(signer, sub, tsa.root())
         with mock.patch.object(rfc3161_client, "decode_timestamp_response", side_effect=Panic("x")):
             with self.assertRaisesRegex(sb._Fail, "does not parse"):
                 verify(signer, sub, tsa.root())

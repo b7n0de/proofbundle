@@ -204,7 +204,9 @@ encoding; an RSA key whose exponent is even, below 3 or above 256 bits, or retur
 unchanged, or whose modulus is below 3 or above 16384 bits; a DSA key whose p is above 4096 bits, whose q is
 no prime of 160, 224 or 256 bits, or whose g or y is trivial or outside the subgroup of order q;
 an EC key on a binary curve; a key of any other kind; and a key the installed `cryptography` cannot
-read. A pinned certificate that cannot be read itself is refused at load too, with that reason. The rule is no measure
+read. A pinned certificate the installed `cryptography` cannot load, or whose version, names, extensions or dates it
+cannot read, is refused at load too, with that reason; a certificate only the timestamp library cannot read
+fails the check that hands it to that library (section 7i). The rule is no measure
 of strength: a key whose
 secret is known or can be computed (a modulus somebody can factor, a short key) passes, and which
 certificate is pinned stays the decision of the relying party. `pb_verify_rs` knows
@@ -939,9 +941,12 @@ lower bound from another source and one scale for both ends.
   a root of the relying party, and a root that comes along ends none
   (docs/ANCHORS.md lists what a path is asked). The chain is validated at the
   token's own `gen_time`, not the current wall clock, so a token stays
-  re-verifiable after the TSA certificate has expired or rotated; a certificate
-  that was not valid at `gen_time` fails closed, and so does a token or a
-  certificate the installed library cannot read. With no relying-party root the
+  re-verifiable after the TSA certificate has expired or rotated. A certificate
+  the path needs has to be valid at `gen_time`. A token the timestamp library
+  cannot read fails, and so does a check that hands it a certificate it cannot
+  read. Of several relying-party roots, one that was not valid at `gen_time`,
+  whose key section 4b refuses or whose fields the certificate library cannot
+  read takes no part, and another one can still end the path. With no relying-party root the
   token is `needs_rp_trust` (ok=False). The TSA **policy OID** is not pinned by
   default; a relying party MAY pin it (`anchors.trusted_tsa_policy_oids`) or the
   producer MAY declare a stricter-only `frozen.policyOid`; a token whose

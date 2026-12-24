@@ -391,14 +391,17 @@ def verify_rfc3161(proof: bytes, canonical_root: bytes, *, frozen: dict, now: Op
         builder = tsp.VerifierBuilder()
         root_certs = _usable_roots([_load_der_cert(rb) for rb in roots], _token_time(response))
         for cert in root_certs:   # WP-A1: trust anchors are the RP roots, never the frozen ones
-            builder = builder.add_root_certificate(cert)
+            with _panic_is_an_error():
+                builder = builder.add_root_certificate(cert)
         intermediates = [_load_der_cert(ib) for ib in frozen.get("intermediateCertsDerB64", []) or []]
         for cert in intermediates:
-            builder = builder.add_intermediate_certificate(cert)
+            with _panic_is_an_error():
+                builder = builder.add_intermediate_certificate(cert)
         tsa_b64 = frozen.get("tsaCertDerB64")
         tsa_cert = _load_der_cert(tsa_b64) if tsa_b64 else None
         if tsa_cert is not None:
-            builder = builder.tsa_certificate(tsa_cert)
+            with _panic_is_an_error():
+                builder = builder.tsa_certificate(tsa_cert)
         # policy OID pin: the RP's first listed OID takes precedence; else the producer's stricter-only frozen pin
         policy_oid = rp_policy_oids[0] if rp_policy_oids else frozen.get("policyOid")
         if policy_oid:   # pin the TSA policy OID (fail-closed on mismatch / malformed OID)
