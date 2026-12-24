@@ -216,6 +216,10 @@ evaluation time is at or after `validity.expiresAt`, so the instant itself is al
 receipt is not OK) and the CLI exits `2` when no earlier check has decided the exit; an unreadable or JSON-`null` `expiresAt` is fail-closed the same
 way, never silently treated as "no expiry". The lifecycle of an attached `--policy` is a separate,
 relying-party concern, evaluated at that same one instant.
+`automation.safeForAutomation` speaks about the present instead: with an evaluation time, a policy, a receipt or an
+approval (its record and the received copies of it) that does not hold today makes it false, whatever `ok` says at that
+instant. The blocker for the approval case is `APPROVAL_NOT_CURRENT` (since 7.0.1): today lies before `decidedAt`, or at or
+after the earliest `validUntil` that was judged.
 `action_outcome_proven` is `false` (with a warning) when `actionOutcome.status = executed` without a
 signed/digest-bound `outcomeRef`.
 
