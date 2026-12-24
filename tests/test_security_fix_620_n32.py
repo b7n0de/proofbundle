@@ -69,7 +69,7 @@ class ExpectedVctRequiresAPinnedIssuerKey(unittest.TestCase):
         self.assertIsNot(policy_ok, True)
 
     def test_with_a_pin_and_a_foreign_key_the_vct_is_not_trusted(self):
-        foreign = "ed25519:" + base64.b64encode(b"\x09" * 32).decode("ascii")
+        foreign = "ed25519:" + base64.b64encode(b"\x58" + b"\x66" * 31).decode("ascii")   # the base point: it loads
         _policy_ok, vct_ok = self._vct_check({"issuer_key_pin": foreign})
         self.assertFalse(vct_ok, "a pin that is not the verifying key must fail closed")
 

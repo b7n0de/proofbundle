@@ -441,6 +441,10 @@ def verify_and_count(repo: Path | str = REPO, expected_version: str | None = Non
         return {"ok": False, "reason": f"register has anomalous findings (silent-drop guard, fail-closed): {anomalies}",
                 "open_ids": [], "population_size": population_size,
                 "evaluated_count": evaluated_count, "source_digest": source_digest}
+    if contradictions:
+        return {"ok": False, "reason": f"contradictory status for {contradictions} (ERROR, not silently resolved)",
+                "open_ids": contradictions, "population_size": population_size,
+                "evaluated_count": evaluated_count, "source_digest": source_digest}
     accounted = evaluated_count + len(legit_superseded)
     if accounted != population_size:
         return {"ok": False, "reason": (f"population {population_size} != accounted {accounted} — a finding was "
@@ -451,10 +455,6 @@ def verify_and_count(repo: Path | str = REPO, expected_version: str | None = Non
         return {"ok": False, "reason": "no effective findings after supersession (RT-10 evaluated_count==0 -> FAIL)",
                 "open_ids": [], "population_size": population_size, "evaluated_count": 0,
                 "source_digest": source_digest}
-    if contradictions:
-        return {"ok": False, "reason": f"contradictory status for {contradictions} (ERROR, not silently resolved)",
-                "open_ids": contradictions, "population_size": population_size,
-                "evaluated_count": evaluated_count, "source_digest": source_digest}
     # No-Fake normalization: a finding counts as CLOSED only when its status is exactly 'closed' (case/space
     # folded); any other value (open/OPEN/partial/garbage) is treated as OPEN. Severity is upper-folded so a
     # lower-case 'p0' cannot slip past the {P0,P1} gate.

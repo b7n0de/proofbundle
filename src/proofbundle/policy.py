@@ -18,6 +18,7 @@ Design invariants:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import re
@@ -33,7 +34,7 @@ from .errors import BundleFormatError, ProofBundleError
 from .evalclaim import ASSURANCE_LEVELS, check_freshness, decode_eval_claim
 from .kbjwt import split_key_binding, verify_key_binding
 from .signature import TRUST_ANCHOR_REFUSAL, ed25519_trust_anchor_weakness
-from ._wire_b64 import decode_b64
+from ._wire_b64 import decode_b64, decode_b64_c2sp
 from .merkle import _inclusion_context_digest
 
 __all__ = ["POLICY_SCHEMA", "POLICY_PURPOSES", "PolicyError", "load_policy", "evaluate_policy",
@@ -435,6 +436,12 @@ def _validate_checkpoint_entry(entry, idx: int) -> None:
             and entry["checkpointSigner"].count("+") >= 2):
         raise PolicyError(f"{where}.checkpointSigner must be a C2SP vkey "
                           "(name+hexKeyID+base64KeyMaterial)")
+    try:
+        keymat = decode_b64_c2sp(entry["checkpointSigner"].split("+", 2)[2])
+    except ValueError:
+        keymat = b""   # no key to judge; the vkey is refused where it is used, as before
+    if len(keymat) == 33 and keymat[0] == 1:   # the C2SP type byte of an Ed25519 log key
+        _validate_pinned_ed25519_pubkey(base64.b64encode(keymat[1:]).decode("ascii"), f"{where}.checkpointSigner")
     sig = entry["signature"]
     if not isinstance(sig, str) or not sig:
         raise PolicyError(f"{where}.signature must be a non-empty base64 string")
@@ -640,6 +647,8 @@ def _felder_pruefen(policy: dict, *, schema_gate: bool) -> None:
                 raise PolicyError(
                     "sd_jwt.issuer_key_pin must carry a non-empty base64 public key after its algorithm "
                     f"prefix ({exc})") from exc
+            if _pin.startswith("ed25519:"):
+                _validate_pinned_ed25519_pubkey(_pin[len("ed25519:"):], "sd_jwt.issuer_key_pin")
     if "status" in policy:
         st = _require_dict(policy["status"], "status")
         _require_bool(st, "reject_self_issued", "status")

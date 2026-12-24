@@ -548,6 +548,79 @@ def test_the_policy_loader_refuses_a_pinned_key_that_is_no_point():
                  "allowed_issuers": [{"public_key_b64": base64.b64encode(HONEST_PUB).decode()}]})   # negative control
 
 
+# Audit before 7.0.1, run 1, L2-I1-01: two fields of a trust policy took a key of every refused class at load.
+def refused_keys() -> dict:
+    return {"low-order": IDENTITY_PUB, "non-canonical": (P + 3).to_bytes(32, "little"), "mixed-order": MIXED[0][1],
+            "non-point": (2).to_bytes(32, "little")}
+
+
+def log_vkey(key: bytes, name: str = "example.com/log") -> str:
+    """A log vkey written by hand, with the key ID its name and key give: `checkpoint.vkey` refuses to write these."""
+    kid = hashlib.sha256(name.encode() + b"\n\x01" + key).digest()[:4]
+    return f"{name}+{kid.hex()}+" + base64.b64encode(b"\x01" + key).decode()
+
+
+def policy_with(field: str, key: bytes) -> dict:
+    checkpoint = {"origin": "example.com/log", "root": base64.b64encode(bytes(32)).decode(), "treeSize": 1,
+                  "hashAlg": "sha256-rfc6962", "checkpointSigner": log_vkey(key), "signature": base64.b64encode(bytes(68)).decode()}
+    section = {"sd_jwt.issuer_key_pin": {"sd_jwt": {"issuer_key_pin": "ed25519:" + base64.b64encode(key).decode()}},
+               "checkpointSigner": {"merkle": {"trusted_checkpoints": [checkpoint]}}}[field]
+    return {"schema": "proofbundle/trust-policy/v0.1", "policy_id": "x", **section}
+
+
+@pytest.mark.parametrize("field", ["sd_jwt.issuer_key_pin", "checkpointSigner"])
+@pytest.mark.parametrize("name", ["low-order", "non-canonical", "mixed-order", "non-point"])
+def test_the_policy_loader_judges_the_issuer_pin_and_the_checkpoint_signer_like_every_other_pin(field, name):
+    from proofbundle import checkpoint as cp
+    from proofbundle.errors import BundleFormatError
+    from proofbundle.policy import PolicyError, load_policy
+    key = refused_keys()[name]
+    assert ed25519_trust_anchor_weakness(key) == name, "precondition: the class of the key"
+    with pytest.raises(PolicyError) as refused:
+        load_policy(policy_with(field, key))
+    assert field in str(refused.value), str(refused.value)
+    assert TRUST_ANCHOR_REFUSAL[name] in str(refused.value), str(refused.value)
+    with pytest.raises(BundleFormatError) as parsed:                          # the vkey is refused for its key and nothing else
+        cp._parse_vkey(log_vkey(key))
+    assert name in str(parsed.value), str(parsed.value)
+    load_policy(policy_with(field, HONEST_PUB))                               # negative control: the ordinary key loads
+
+
+def test_the_loader_leaves_a_signer_that_names_no_ed25519_key_and_an_es256_pin_to_the_check_that_uses_them():
+    from proofbundle.policy import load_policy
+    for vkey in ("log+00000000+" + base64.b64encode(b"\x04" + IDENTITY_PUB).decode(), "log+00000000+%%", "log+00000000+AAAA"):
+        policy = policy_with("checkpointSigner", HONEST_PUB)
+        policy["merkle"]["trusted_checkpoints"][0]["checkpointSigner"] = vkey
+        load_policy(policy)
+    load_policy({**policy_with("sd_jwt.issuer_key_pin", HONEST_PUB),
+                 "sd_jwt": {"issuer_key_pin": "es256:" + base64.b64encode(b"\x04" + bytes(64)).decode()}})
+
+
+def test_a_cached_key_that_is_not_of_order_l_is_decoded_again_and_an_ordinary_key_is_not(monkeypatch):
+    """What the docstring of `ed25519_trust_anchor_weakness` and the CHANGELOG say a repeated call costs (L1-I1-01)."""
+    keys = {"ordinary": HONEST_PUB, "mixed-order": MIXED[0][1], "non-point": (2).to_bytes(32, "little")}
+    for key in keys.values():
+        ed25519_trust_anchor_weakness(key)
+    calls, real = [], signature._ed25519_decode_point
+    monkeypatch.setattr(signature, "_ed25519_decode_point", lambda enc: calls.append(enc) or real(enc))
+    counts = {}
+    for name, key in keys.items():
+        calls.clear()
+        for _ in range(5):
+            ed25519_trust_anchor_weakness(key)
+        counts[name] = len(calls)
+    assert counts == {"ordinary": 0, "mixed-order": 5, "non-point": 5}
+    doc = " ".join(signature.ed25519_trust_anchor_weakness.__doc__.split())
+    assert "a key of mixed order or one that does not decode is decoded again on every call" in doc
+
+
+@pytest.mark.skipif(not (Path(__file__).resolve().parents[1] / "CHANGELOG.md").exists(),
+                    reason="CHANGELOG.md is not shipped in the sdist")
+def test_the_changelog_states_what_a_repeated_call_costs():
+    changelog = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "a key of mixed order or one that is no point is decoded again each time" in changelog
+
+
 def test_a_checkpoint_vkey_is_neither_written_nor_read_a_trust_pack_is_refused_and_the_agt_adapter_names_a_key_that_is_no_point():
     from proofbundle import checkpoint as cp
     from proofbundle.adapters import agt_receipt

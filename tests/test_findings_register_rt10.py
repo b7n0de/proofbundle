@@ -172,6 +172,35 @@ class TestResolveCurrent(unittest.TestCase):
         _effective, contradictions, _anomalies, _superseded = self.fr._resolve_current(findings)
         self.assertIn("B", contradictions)
 
+    def test_a_contradiction_in_a_signed_register_is_reported_with_its_reason_and_its_id(self):
+        """The whole function, not the helper (audit before 7.0.1, L5-I1-01): the population count used to answer
+        first, so a register that holds one id closed and open failed as "silently excluded" and named no id."""
+        from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from datetime import datetime, timezone  # noqa: PLC0415
+        from proofbundle import canonical  # noqa: PLC0415
+        sk = Ed25519PrivateKey.generate()
+        pub = base64.b64encode(sk.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+
+        def answer(statuses):
+            body = {"schema": "proofbundle.findings_register.v1", "version": "7.0.1",
+                    "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "findings": [{"id": i, "severity": "P0", "status": s} for i, s in statuses]}
+            sig = base64.b64encode(sk.sign(canonical.canonicalize_statement(body))).decode()
+            with tempfile.TemporaryDirectory() as td:
+                (Path(td) / "audit_artifacts").mkdir()
+                (Path(td) / "audit_artifacts" / "findings_register_361.json").write_text(
+                    json.dumps(dict(body, signature={"alg": "ed25519", "public_key_b64": pub, "sig_b64": sig})))
+                return self.fr.verify_and_count(Path(td), expected_version="7.0.1", authorised_pubkeys={pub})
+
+        r = answer([("B", "closed"), ("B", "open"), ("C", "closed")])
+        self.assertFalse(r["ok"])
+        self.assertTrue(r["reason"].startswith("contradictory status"), r["reason"])
+        self.assertEqual(r["open_ids"], ["B"])
+        control = answer([("B", "closed"), ("C", "closed")])
+        self.assertTrue(control["ok"], control["reason"])
+
     def test_dangling_supersession_is_anomaly_not_dropped(self):
         # RT10-REG-01: a dangling superseded_by (target absent) must NOT silently drop the finding.
         findings = [

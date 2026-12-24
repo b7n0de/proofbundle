@@ -351,8 +351,8 @@ def ed25519_trust_anchor_weakness(public_key) -> "str | None":
     trust pack, a producer that would write it), with the reason the table carries, instead of one step later
     as a signature that never verifies. It costs one scalar multiplication (about 2 ms) the first time a key
     is seen and nothing while its answer stays in the cache (least recently used, 1024 keys, shared with the
-    signature check): a key that was evicted pays again, and a key that does not decode is decoded again on every
-    call (about 0.2 ms), because its answer is "not of order L" and carries no point.
+    signature check): a key that was evicted pays again, and a key of mixed order or one that does not decode is
+    decoded again on every call (about 0.2 ms), because its answer is "not of order L" and carries no point.
 
     THE NON-POINT ANSWER (since 7.0.1, review of the candidate, round 1, finding 1). A key that is no point of
     the curve at all (y below p with no square root) verifies nothing, because the profile requires a key that
