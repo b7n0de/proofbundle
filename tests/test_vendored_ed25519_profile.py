@@ -83,6 +83,10 @@ VENDORED_FILES = (
     "tools/scitt_ccf_datahash_vector/mint_indefinite.py",
     "tools/scitt_ccf_datahash_vector/nachrechnen.py",
 )
+# From an extracted source archive there is no copy to compare: MANIFEST.in ships none of the six files. Only that state
+# is skipped, a PKG-INFO, no `.git` and all six absent; a tree that has one of them, or a checkout, runs every test.
+if (REPO / "PKG-INFO").is_file() and not (REPO / ".git").exists() and not any((REPO / f).exists() for f in VENDORED_FILES):
+    pytest.skip("the source archive ships none of the six files with a vendored profile", allow_module_level=True)
 NAMES = ("_ED25519_P", "_ED25519_SIGN_MASK", "_ED25519_Y_MASK", "_low_order_ed25519_y", "_LOW_ORDER_ED25519_Y",
          "_ED25519_L", "_ED25519_D", "_ED25519_SQRT_M1", "_ed25519_decode_point", "_ed25519_add",
          "_ed25519_has_order_l", "_ed25519_key_has_order_l", "_ed25519_y_class", "_ed25519_profile_refusal",

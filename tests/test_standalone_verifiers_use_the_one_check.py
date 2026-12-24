@@ -54,6 +54,13 @@ REVOCATION = REPO / "examples" / "revocation_receipt"
 SIGNER_SERVICE = REPO / "plugins" / "proofbundle" / "pilot" / "signer_service.py"
 DATAHASH = REPO / "tools" / "scitt_ccf_datahash_vector"
 
+# From an extracted source archive there is nothing to check here: MANIFEST.in ships none of the six files. Only that
+# state is skipped, a PKG-INFO, no `.git` and all six absent; a tree that has one of them, or a checkout, runs every test.
+if (REPO / "PKG-INFO").is_file() and not (REPO / ".git").exists() and not any(f.exists() for f in (
+        PACKAGE / "verify.py", VCON / "check_example.py", REVOCATION / "verify_revocation.py", SIGNER_SERVICE,
+        DATAHASH / "nachrechnen.py", DATAHASH / "mint_indefinite.py")):
+    pytest.skip("the source archive ships none of the six standalone verifiers", allow_module_level=True)
+
 P = 2 ** 255 - 19
 L = 2 ** 252 + 27742317777372353535851937790883648493
 IDENTITY_KEY = b"\x01" + bytes(31)               # the identity point, y = 1
