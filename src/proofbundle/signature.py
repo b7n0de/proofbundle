@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
-from typing import Any
+from typing import Any, Literal
 
 from cryptography.exceptions import InternalError, InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes
@@ -280,7 +280,7 @@ class _panic_is_an_error:
     def __enter__(self) -> None:
         return None
 
-    def __exit__(self, kind: Any, exc: "BaseException | None", trace: Any) -> bool:
+    def __exit__(self, kind: Any, exc: "BaseException | None", trace: Any) -> Literal[False]:
         if _library_gave_up(exc):
             raise ValueError("a certificate or token the library cannot read") from None
         return False
