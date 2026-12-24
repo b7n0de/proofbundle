@@ -30,6 +30,7 @@ from typing import Any
 from .canonical import (_ein_stand, _folge_von, _ganzzahl_von, _plain_for_jcs, _pruefkopie, _zeichen_von)
 from .errors import ProofBundleError
 from ._membership import is_member, stored_str_items
+from .signature import TRUST_ANCHOR_REFUSAL, ed25519_trust_anchor_weakness
 from ._wire_b64 import decode_b64, decode_b64_c2sp
 
 _STATUS_NAMES = (
@@ -247,6 +248,16 @@ def _dieselbe_alte_seite(ergebnis: Any, beweis: ConsistencyProof) -> bool:
     return all(type(a) is type(b) and a == b for a, b in zip(felder, erwartet))
 
 
+def _log_key_weakness(vkey: Any) -> "str | None":
+    """The answer of the trust-anchor rule for the Ed25519 key (type byte 0x01) of a C2SP log vkey, or None."""
+    parts = vkey.split("+", 2) if type(vkey) is str else []
+    try:
+        material = decode_b64_c2sp(parts[2]) if len(parts) == 3 else b""
+    except (ValueError, TypeError):
+        return None
+    return ed25519_trust_anchor_weakness(material[1:]) if material[:1] == b"\x01" else None
+
+
 @_ein_stand
 def validate_public_transparency_policy(policy: Any) -> list[str]:
     """Fail-closed validation of a public-transparency policy object (empty = valid)."""
@@ -274,6 +285,14 @@ def validate_public_transparency_policy(policy: Any) -> list[str]:
     for lk in ("trustedLogOrigins", "trustedLogKeys"):
         if lk in policy and not (isinstance(policy[lk], list) and all(isinstance(x, str) for x in policy[lk])):
             errors.append(f"{lk} must be a list of strings")
+    # A pinned log key gets the rule of a pinned key where it is pinned (SPEC 4b). A vkey that does not parse, or whose
+    # type byte names no Ed25519 key, has no such key to judge and is refused where it is used.
+    if isinstance(policy.get("trustedLogKeys"), list):
+        for i, vk in enumerate(policy["trustedLogKeys"]):
+            weakness = _log_key_weakness(vk)
+            if weakness is not None:
+                errors.append(f"trustedLogKeys[{i}] is refused as a trusted key ({weakness}): "
+                              f"{TRUST_ANCHOR_REFUSAL[weakness]}")
     # A KEY ALLOWLIST THAT NO CHECK READS (deep gate run 7 at 1a3cd672, L3-620v7-T18-PUBLIC-TRANSPARENCY-TRUSTEDLOGKEYS-
     # DROPPED-01, P2): `trustedLogKeys` is read only by the checkpoint signature check, which runs only under
     # `requireSignedCheckpoint`. With a witness quorum as the anchor, a checkpoint of a log the allowlist does not name

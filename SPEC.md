@@ -197,7 +197,18 @@ on the library, which builds a key object from such bytes (measured for y = 2); 
 holds it with a library that answers yes to everything. Since 7.0.1 the rule names such
 a key as well (`non-point`), so a pin of it is refused where it is pinned, as a
 mixed-order key is; before, the trust-policy loader took such a pin and it then verified
-nothing. A refused vkey is a malformed input; any other refused key simply
+nothing. A certificate a relying party pins (a TSA root, the certificate chains of a Sigstore
+trusted root) is a pinned key: since 7.0.1 it is refused at load when its key has a form under
+which a signature needs no secret at all, or a form this package does not judge. The list is
+closed: an Ed25519 key this section refuses; an Ed448 key of small order or with a non-canonical
+encoding; an RSA key whose exponent is even, below 3 or above 256 bits, or returns the message 2
+unchanged, or whose modulus is below 3 or above 16384 bits; a DSA key whose p is above 4096 bits, whose q is
+no prime of 160, 224 or 256 bits, or whose g or y is trivial or outside the subgroup of order q;
+an EC key on a binary curve; a key of any other kind; and a key the installed `cryptography` cannot
+read. It is no measure of strength: a key whose
+secret is known or can be computed (a modulus somebody can factor, a short key) passes, and which
+certificate is pinned stays the decision of the relying party. `pb_verify_rs` reads the shape of
+`anchors.trusted_tsa_roots`, verifies no timestamp and applies no rule to a certificate. A refused vkey is a malformed input; any other refused key simply
 verifies nothing, and for the bundle's own key the `ed25519-signature` check
 fails with the reason. Until 6.6.0 the bundle's own key kept the bare library envelope,
 because trust in it comes from a pin that already carries this rule. Without a
@@ -923,7 +934,10 @@ lower bound from another source and one scale for both ends.
 - **`rfc3161-tsa`** — an RFC 3161 timestamp token, verified **offline** against
   a TSA **root certificate the RELYING PARTY supplies** (WP-A1: CLI
   `--trusted-tsa-root`, policy `anchors.trusted_tsa_roots`), NOT the anchor's
-  own `frozen` root (which the producer controls). The chain is validated at the
+  own `frozen` root (which the producer controls). Every certificate of the
+  signer's serial number that comes with the token or the anchor needs a path to
+  a root of the relying party, and a root that comes along ends none
+  (docs/ANCHORS.md lists what a path is asked). The chain is validated at the
   token's own `gen_time`, not the current wall clock, so a token stays
   re-verifiable after the TSA certificate has expired or rotated; a certificate
   that was not valid at `gen_time` fails closed. With no relying-party root the

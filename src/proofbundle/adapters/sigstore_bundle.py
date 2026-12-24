@@ -61,7 +61,8 @@ from ..budget import DEFAULT_BUDGET, render_safe
 from ..canonical import _bytes_von, _ein_stand, _zeichen_von
 from ..dsse import pae
 from ..errors import ProofBundleError, VerificationResult
-from ..signature import verify_ed25519_pinned
+from ..signature import (TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, ed25519_trust_anchor_weakness,
+                         verify_ed25519_pinned)
 
 __all__ = [
     "NOT_CHECKED",
@@ -710,6 +711,10 @@ def _read_logs(entries: Any, path: str, skipped: List[str]) -> Tuple[_Log, ...]:
             raise _Unreadable(f"{p}.publicKey.rawBytes: {exc}") from None
         if key.kind != kind:
             raise _Unreadable(f"{p}.publicKey is a {key.kind} key, but keyDetails says {details}")
+        # A log key is a pinned key (SPEC 4b): one the trust-anchor rule refuses verified nothing, and no verdict said why.
+        weakness = ed25519_trust_anchor_weakness(key.material) if kind == "ed25519" else None
+        if weakness is not None:
+            raise _Unreadable(f"{p}.publicKey is refused as a trusted key ({weakness}): {TRUST_ANCHOR_REFUSAL[weakness]}")
         # A Rekor v1 log and a CT log are identified by SHA-256 over the DER SubjectPublicKeyInfo of their
         # key (contract SV-19); a Rekor v2 (Ed25519) log carries its checkpoint key ID there instead.
         if kind != "ed25519" and not hmac.compare_digest(log_id, hashlib.sha256(raw).digest()):
@@ -759,6 +764,11 @@ def _read_authorities(entries: Any, path: str) -> Tuple[_Authority, ...]:
                 list(cert.extensions)
         except _x509_lesefehler() as exc:
             raise _Unreadable(f"{p}.certChain holds a certificate that does not parse: {exc}") from None
+        # A pinned certificate is a pinned key: one a signature needs no secret for is refused at the load, like a key.
+        for j, cert in enumerate(chain):
+            refusal = _certificate_key_refusal(cert)
+            if refusal is not None:
+                raise _Unreadable(f"{p}.certChain.certificates[{j}] is refused as a trusted certificate: {refusal}")
         start, end = _valid_for(obj["validFor"], p + ".validFor")
         out.append(_Authority(uri=uri, chain=chain, start=start, end=end))
     return tuple(out)
@@ -1275,6 +1285,7 @@ def _verify_timestamp(token: bytes, signature: bytes, tsas: Sequence[_Authority]
     except ImportError:
         raise _Fail("unsupported", "the bundle carries an RFC 3161 timestamp and verifying it needs "
                                    "rfc3161-client (proofbundle[anchors]); it was not verified") from None
+    from ..anchors_rfc3161 import _require_signer_path  # noqa: PLC0415
     problems = []
     try:
         response = tsp.decode_timestamp_response(token)
@@ -1290,6 +1301,8 @@ def _verify_timestamp(token: bytes, signature: bytes, tsas: Sequence[_Authority]
             for inter in tsa.chain[1:-1]:
                 builder = builder.add_intermediate_certificate(inter)
             builder.build().verify_message(response, signature)
+            # Who signed is decided against this trusted root alone (see `_require_signer_path`).
+            _require_signer_path(response, roots=[tsa.chain[-1]], untrusted=list(tsa.chain[1:-1]), only=tsa.chain[0])
             return gen
         except Exception as exc:  # noqa: BLE001
             problems.append(f"{tsa.uri or 'a TSA'}: {exc}")

@@ -29,7 +29,7 @@ signature made with no private key verifies: for every message under the identit
 tries under the other points of small order, and no one holds a private key for it. A non-canonical
 spelling (y ≥ p) is refused because a trusted key has exactly one encoding; two of the nineteen, y = p
 and y = p + 1, also spell points of small order. So every Ed25519
-anchor in the table except the bundle issuer key refuses it before any signature is checked, and so do trust-pack
+anchor in the table, the bundle issuer key included since 6.6.1, refuses it before any signature is checked, and so do trust-pack
 keys, renewal time-authority keys, the classical leg of a hybrid signature and an AGT authorizer key: a
 vkey carrying it is malformed, and any other surface simply verifies nothing under it. A key that passes
 has one encoding, which is what makes "deduped by key material" for witnesses and trust-pack roots a

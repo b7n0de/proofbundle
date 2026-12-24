@@ -217,6 +217,67 @@ class TestResolveCurrent(unittest.TestCase):
         self.assertNotIn("X", superseded)
         self.assertTrue(any("X" in a for a in anomalies))
 
+    def _answer(self, findings, **extra):
+        """The whole function over a register signed by an authorised key of this test."""
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: PLC0415
+        from datetime import datetime, timezone  # noqa: PLC0415
+        from proofbundle import canonical  # noqa: PLC0415
+        sk = Ed25519PrivateKey.generate()
+        pub = base64.b64encode(sk.public_key().public_bytes_raw()).decode()
+        body = {"schema": "proofbundle.findings_register.v1", "version": "7.0.1", "findings": findings,
+                "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **extra}
+        sig = base64.b64encode(sk.sign(canonical.canonicalize_statement(body))).decode()
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "audit_artifacts").mkdir()
+            (Path(td) / "audit_artifacts" / "findings_register_361.json").write_text(
+                json.dumps(dict(body, signature={"alg": "ed25519", "public_key_b64": pub, "sig_b64": sig})))
+            return self.fr.verify_and_count(Path(td), expected_version="7.0.1", authorised_pubkeys={pub})
+
+    def test_an_id_that_only_looks_like_another_hides_no_open_p0(self):
+        """An open P0 `X` superseded by an entry whose id reads `X` as well. ``_norm`` strips Cc and Cf; the characters
+        below are of other categories (Mn, Lo, Zs inside, Ll of another script), and each made a second id of one word."""
+        def pair(other):
+            return [{"id": "X", "severity": "P0", "status": "open", "superseded_by": other},
+                    {"id": other, "severity": "P0", "status": "closed"}]
+        self.assertTrue(self._answer(pair("X-2"))["ok"], "control: an honest supersession")
+        for ch in ("\ufe0f", "\u180b", "\u034f", "\u17b4", "\u115f", "\u3164", "\U000e0100", "\u0301", "\u00ad", "\u200b"):
+            with self.subTest(f"U+{ord(ch):04X}"):
+                self.assertIs(self._answer(pair("X" + ch))["ok"], False)
+        with self.subTest("a letter of another script"):
+            self.assertIs(self._answer(pair("\u0425"))["ok"], False)
+
+    def test_an_id_is_judged_as_it_is_written_and_two_lookalikes_are_refused(self):
+        """The id is read before NFKC folds it, and two ids that differ only in letter case or in what the confusables
+        table of Unicode lists for visible ASCII are no two names a reviewer can tell apart."""
+        def pair(one, other):
+            return [{"id": one, "severity": "P0", "status": "open", "superseded_by": other},
+                    {"id": other, "severity": "P0", "status": "closed"}]
+        self.assertTrue(self._answer(pair("FIND-10", "FIND-20"))["ok"], "control: an honest supersession")
+        for one, other in (("FIND-10", "FIND-1\u00ba"), ("FIND-10", "FIND-1O"), ("FIND-10", "FIND-l0"), ("A-l", "A-I"),
+                           ("find-10", "FIND-10"), ("FORM-10", "FORM-|0"), ("form-10", "forrn-10"), ("A'-1", "A`-1"),
+                           ("A''-1", 'A"-1')):
+            with self.subTest(one=one, other=ascii(other)):
+                self.assertIs(self._answer(pair(one, other))["ok"], False)
+        with self.subTest("an id that only its folded form makes ASCII"):
+            alone = [{"id": "\uff26\uff29\uff2e\uff24-10", "severity": "P3", "status": "closed"}]
+            self.assertIs(self._answer(alone)["ok"], False)
+        with self.subTest("a link that only its folded form makes an id of the register"):
+            linked = pair("FIND-10", "FIND-20")
+            linked[0]["superseded_by"] = "FIND-\uff12\uff10"
+            self.assertIs(self._answer(linked)["ok"], False)
+
+    def test_a_member_the_format_does_not_define_is_refused(self):
+        closed = {"id": "Y", "severity": "P3", "status": "closed"}
+        hidden = {"id": "X", "severity": "P0", "status": "open"}
+        self.assertTrue(self._answer([dict(closed, note="n", title="t")])["ok"], "control: the defined members")
+        for name, findings, extra in (
+                ("a second findings", [closed], {"findings\u200b": [hidden]}),
+                ("another list", [closed], {"open_findings": [hidden]}),
+                ("a second severity", [dict(closed, **{"severity\u200b": "P0", "status\u200b": "open"})], {}),
+                ("another spelling", [dict(closed, Severity="P0")], {})):
+            with self.subTest(name):
+                self.assertIs(self._answer(findings, **extra)["ok"], False)
+
     def test_non_string_id_is_anomaly(self):
         _e, _c, anomalies, _s = self.fr._resolve_current([{"id": 123, "severity": "P0", "status": "open"}])
         self.assertTrue(anomalies)

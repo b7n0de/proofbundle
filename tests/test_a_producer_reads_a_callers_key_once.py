@@ -664,7 +664,8 @@ class TheReaders(unittest.TestCase):
 
 #: The helpers that apply the trust-anchor rule, by name.
 _RULE_NAMES = {"ed25519_trust_anchor_weakness", "_validate_pinned_ed25519_pubkey", "_refuse_weak_ed25519_vkey",
-               "_issuer_key_weakness", "_pinned_key_refusal", "_pinned_key_forgeable", "_schwaeche"}
+               "_issuer_key_weakness", "_pinned_key_refusal", "_pinned_key_forgeable", "_schwaeche",
+               "_certificate_key_refusal", "_pinned_certificate_refusal", "_log_key_weakness"}
 
 #: Every call of one of them, by file and function, with how many there are and what it judges. A
 #: PRODUCER writes, hashes or signs over what it judged and is a case of this file; every other call
@@ -689,6 +690,12 @@ _RULE_SITES = {
     ("src/proofbundle/adapters/trace_record.py", "_parse_public_jwk"): (1, "verifier: the bytes it decoded "
                                                                          "itself from a JWK member, judged "
                                                                          "and then used; never written"),
+    ("src/proofbundle/adapters/sigstore_bundle.py", "_read_authorities"): (
+        1, "verifier: the key of a certificate the library parsed from bytes it decoded itself; never written"),
+    ("src/proofbundle/adapters/sigstore_bundle.py", "_read_logs"): (
+        1, "verifier: the key bytes it decoded itself from the trusted root; judged, then used as decoded"),
+    ("src/proofbundle/anchors_rfc3161.py", "_require_sound_certificate"): (
+        1, "verifier: the key of a certificate the library parsed; never written"),
     ("src/proofbundle/bundle.py", "_verify_bundle"): (1, "verifier: the bundle's own key, plain bytes that _b64d "
                                                          "decoded from the bundle itself; names why it is refused, "
                                                          "verify_ed25519_pinned judges it again and decides; "
@@ -700,6 +707,9 @@ _RULE_SITES = {
     ("src/proofbundle/checkpoint.py", "_parse_witness_vkey"): (1, "verifier: the same"),
     ("src/proofbundle/cli.py", "_refuse_weak_issuer_pins"): (1, "a pin from argv, plain text; compared, "
                                                               "never written"),
+    ("src/proofbundle/cli.py", "_build_rp_trust"): (1, "a certificate from a file argv names, judged as the library "
+                                                       "parsed it; the certificate written into the trust input is "
+                                                       "that same object"),
     ("src/proofbundle/evalclaim.py", "_issuer_key_weakness"): (1, "the issuer parser, reads plain_text"),
     ("src/proofbundle/intoto.py", "_refuse_to_vouch_for_a_key_nobody_holds"): (
         1, "PRODUCER that writes no key, TheExportsJudgeTheIssuerTheClaimHolds"),
@@ -707,11 +717,12 @@ _RULE_SITES = {
                                                                          "through wire_value"),
     ("src/proofbundle/policy.py", "_pinned_key_refusal"): (1, "the helper"),
     ("src/proofbundle/policy.py", "_pinned_key_forgeable"): (1, "the helper"),
+    ("src/proofbundle/policy.py", "_pinned_certificate_refusal"): (1, "the helper for a pinned certificate"),
     # The loader's field rule moved out of load_policy into one function that load_policy and the three
-    # evaluators call (deep gate at 7409b123): the three calls of load_policy are these three.
-    ("src/proofbundle/policy.py", "_felder_pruefen"): (3, "the loader's field rule on a policy copy "
+    # evaluators call (deep gate at 7409b123): the calls of load_policy are these.
+    ("src/proofbundle/policy.py", "_felder_pruefen"): (4, "the loader's field rule on a policy copy "
                                                           "(allowed_issuers, trusted_decision_makers, "
-                                                          "sd_jwt.issuer_key_pin); refuses, keeps nothing of the key"),
+                                                          "sd_jwt.issuer_key_pin, anchors.trusted_tsa_roots); refuses, keeps nothing of the key"),
     ("src/proofbundle/policy.py", "_validate_checkpoint_entry"): (1, "the loader's rule for the Ed25519 key of a "
                                                                      "checkpointSigner; refuses, keeps nothing"),
     ("src/proofbundle/policy.py", "_relations_felder_pruefen"): (1, "the same rule for the pinned "
@@ -720,6 +731,11 @@ _RULE_SITES = {
                                                          "writes nothing"),
     ("src/proofbundle/policy.py", "evaluate_decision_policy"): (1, "verifier: the same"),
     ("src/proofbundle/policy_profiles.py", "instantiate_template"): (1, "PRODUCER, ProducersOfKeyText"),
+    ("src/proofbundle/public_transparency.py", "_log_key_weakness"): (1, "the helper; decodes the vkey text itself"),
+    ("src/proofbundle/public_transparency.py", "validate_public_transparency_policy"): (
+        1, "the validator of a policy copy (trustedLogKeys); refuses, keeps nothing of the key"),
+    ("src/proofbundle/renewal.py", "StampPolicy.from_dict"): (1, "verifier: the bytes it decoded from the hex text of "
+                                                                 "the policy, judged and then kept as decoded"),
     ("src/proofbundle/scitt_statement_id.py", "match_statement"): (1, "verifier: where the signature is "
                                                                      "checked, names why a key is refused, on "
                                                                      "the plain bytes `_ein_stand` read at the "
@@ -729,6 +745,7 @@ _RULE_SITES = {
                                                                  "each read once by plain_bytes and used as "
                                                                  "read; compared and verified, never written"),
     ("src/proofbundle/sdjwt_issue.py", "issue_sd_jwt"): (1, "PRODUCER, ProducersOfRawKeys"),
+    ("src/proofbundle/signature.py", "_certificate_key_refusal"): (1, "the helper for the key of a certificate"),
     ("src/proofbundle/trust_pack.py", "validate_trust_pack_predicate"): (
         1, "the validator; its producers read the predicate once first, ProducersOfKeyText"),
 }

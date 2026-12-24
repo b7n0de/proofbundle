@@ -16,6 +16,7 @@ before calling into the library, never re-implementing ECDSA itself).
 from __future__ import annotations
 
 import functools
+import hashlib
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
@@ -171,9 +172,10 @@ def _ed25519_has_order_l(point: tuple) -> bool:
 
 @functools.lru_cache(maxsize=1024)
 def _ed25519_key_has_order_l(key: bytes) -> bool:
-    """Whether the exact 32 bytes ``key`` spell a canonical point of order L. Pure in its argument, so a
-    verifier that sees the same key again does not pay the scalar multiplication again while the answer is in the
-    cache (about 2 ms the first time; a key that 1024 other keys have pushed out pays again); the
+    """Whether the exact 32 bytes ``key`` spell a canonical point of order L. Pure in its argument, so a caller
+    that asks for the same key again does not pay the scalar multiplication here again while the answer is in the
+    cache (about 2 ms the first time; a key that 1024 other keys have pushed out pays again). The statement keys of
+    ``receipt_cose`` and the profile of ``signed_eval_receipt`` run a multiplication of their own on every call. The
     argument must be an exact ``bytes`` (the callers read it once with ``canonical._bytes_von``)."""
     point = _ed25519_decode_point(key)
     return point is not None and _ed25519_has_order_l(point)
@@ -199,6 +201,93 @@ TRUST_ANCHOR_REFUSAL = {
     "non-point": ("a trusted key is a point of order L, and these 32 bytes decode to no point of the curve "
                   "(RFC 8032 section 5.1.3), so no signature verifies under them"),
 }
+
+
+#: Bounds of the certificate key rule below. OpenSSL verifies under no RSA modulus above 16384 bits, so nothing honest is
+#: lost, and a certificate that travels with a token cannot make the arithmetic long.
+_RSA_MAX_BITS = 16384
+_RSA_MAX_EXPONENT_BITS = 256
+_DSA_MAX_BITS = 4096
+_DSA_SUBGROUP_BITS = (160, 224, 256)
+_ED448_P = 2 ** 448 - 2 ** 224 - 1
+
+
+def _is_probable_prime(n: int) -> bool:
+    """Miller-Rabin with 40 bases taken from a digest of ``n``: the same answer on every run, and no fixed list of
+    bases that a composite could be built for."""
+    if n < 4 or n % 2 == 0:
+        return n in (2, 3)
+    d, r = n - 1, 0
+    while d % 2 == 0:
+        d, r = d // 2, r + 1
+    size = (n.bit_length() + 7) // 8
+    for i in range(40):
+        seed = hashlib.sha512(bytes([i]) + n.to_bytes(size, "big")).digest()
+        x = pow(2 + int.from_bytes(seed, "big") % (n - 3), d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(r - 1):
+            x = x * x % n
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def _certificate_key_refusal(cert: Any) -> "str | None":
+    """Why the key of an X.509 certificate cannot carry trust, or None when this rule knows no reason.
+
+    A pinned certificate is a pinned key, so it gets the question a pinned key gets: is there a signature under it that
+    needs no secret at all? THE LIST IS CLOSED and names forms, not strength. Refused are an Ed25519 key
+    :func:`ed25519_trust_anchor_weakness` names; an Ed448 key of small order or with a non-canonical encoding (under
+    y = 0 one constant signature verified every message, cryptography 42.0.8 and 49.0.0); an RSA key whose exponent is
+    even, below 3 or above 256 bits, or returns the message 2 unchanged, or whose modulus is below 3 or above 16384
+    bits; a DSA key whose p is above 4096 bits, whose q is no probable prime of 160, 224 or 256 bits or whose g or y is
+    trivial or outside the subgroup of order q; an EC key on a binary curve, where points of small order exist
+    (cryptography 42 loads one); a key of any other kind; and a key the installed cryptography cannot read. A key whose secret is known or can be computed, a modulus somebody can
+    factor for example, is NOT recognised here: which certificate is pinned stays the decision of the relying party.
+
+    The kind is decided by the class of the key, not by ``public_key_algorithm_oid``, which cryptography has only since
+    43, and the package allows 42. ``cert`` is a loaded ``cryptography`` certificate. THE RULE ANSWERS FOR EVERY ONE and
+    raises nothing: a caller that had to catch its exception could take a key nobody judged for a key without a reason."""
+    from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa  # noqa: PLC0415
+    try:
+        key = cert.public_key()
+    except Exception as exc:  # noqa: BLE001 - whatever the library raises: a key it cannot read is a key nobody judged
+        return f"key the installed cryptography cannot read ({type(exc).__name__}: {exc})"
+    if isinstance(key, ed25519.Ed25519PublicKey):
+        weakness = ed25519_trust_anchor_weakness(key.public_bytes_raw())
+        return None if weakness is None else f"{weakness} Ed25519 key, {TRUST_ANCHOR_REFUSAL[weakness]}"
+    if isinstance(key, ed448.Ed448PublicKey):
+        raw = key.public_bytes_raw()
+        y = int.from_bytes(raw[:56], "little")
+        if y >= _ED448_P or raw[56] & 0x7F:
+            return "non-canonical Ed448 key, a trusted key has exactly one encoding"
+        if y in (0, 1, _ED448_P - 1):
+            return "low-order Ed448 key, a signature made with no private key verifies under a point of small order"
+        return None
+    if isinstance(key, rsa.RSAPublicKey):
+        n, e = key.public_numbers().n, key.public_numbers().e
+        if n.bit_length() > _RSA_MAX_BITS or e.bit_length() > _RSA_MAX_EXPONENT_BITS:
+            return f"RSA key with a modulus above {_RSA_MAX_BITS} bits or an exponent above {_RSA_MAX_EXPONENT_BITS} bits"
+        if n < 3:
+            return f"RSA key with the modulus {n}"
+        if e < 3 or e % 2 == 0 or pow(2, e, n) == 2:
+            return f"RSA key with public exponent {e}, which is even or leaves a message unchanged as exponent 1 does"
+        return None
+    if isinstance(key, dsa.DSAPublicKey):
+        y, params = key.public_numbers().y, key.public_numbers().parameter_numbers
+        p, q, g = params.p, params.q, params.g
+        if p.bit_length() > _DSA_MAX_BITS or q.bit_length() not in _DSA_SUBGROUP_BITS or not _is_probable_prime(q):
+            return "DSA key whose p is above 4096 bits or whose q is no prime of 160, 224 or 256 bits"
+        if not (1 < g < p and 1 < y < p and pow(g, q, p) == 1 and pow(y, q, p) == 1):
+            return "DSA key outside the subgroup of order q or trivial in it, a signature under it needs no private key"
+        return None
+    if isinstance(key, ec.EllipticCurvePublicKey):
+        binary = key.curve.name.startswith("sect")
+        return f"EC key on the binary curve {key.curve.name}, which has points of small order" if binary else None
+    return f"key of a kind this rule does not know ({type(key).__name__})"
 
 
 @_ein_stand

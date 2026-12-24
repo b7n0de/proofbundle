@@ -33,7 +33,7 @@ from .canonical import (KEIN_ZEITPUNKT, _ein_stand, _plain_for_jcs, _pruefkopie,
 from .errors import BundleFormatError, ProofBundleError
 from .evalclaim import ASSURANCE_LEVELS, check_freshness, decode_eval_claim
 from .kbjwt import split_key_binding, verify_key_binding
-from .signature import TRUST_ANCHOR_REFUSAL, ed25519_trust_anchor_weakness
+from .signature import TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, ed25519_trust_anchor_weakness
 from ._wire_b64 import decode_b64, decode_b64_c2sp
 from .merkle import _inclusion_context_digest
 
@@ -113,6 +113,18 @@ def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
         raise PolicyError(
             f"{ctx} public_key_b64 is a low-order Ed25519 point — rejected: "
             f"{TRUST_ANCHOR_REFUSAL[weakness]}, so it cannot be a trusted identity")
+
+
+def _pinned_certificate_refusal(b64: str) -> "str | None":
+    """Why a pinned certificate's key must never grant trust, or None. A string that is no readable certificate has no
+    key to judge and is refused where it is used, as before. Only the reading of the certificate stands in the ``try``:
+    the rule answers for every certificate, one whose key cannot be read included."""
+    from cryptography import x509  # noqa: PLC0415
+    try:
+        cert = x509.load_der_x509_certificate(decode_b64(b64))
+    except Exception:  # noqa: BLE001 - every refusal of the certificate reader means there is no key to judge
+        return None
+    return _certificate_key_refusal(cert)
 
 
 def _pinned_key_refusal(b64: str, ctx: str = "pinned key") -> "str | None":
@@ -678,6 +690,10 @@ def _felder_pruefen(policy: dict, *, schema_gate: bool) -> None:
             roots = anc["trusted_tsa_roots"]
             if not isinstance(roots, list) or not all(isinstance(r, str) and r for r in roots):
                 raise PolicyError("anchors.trusted_tsa_roots must be a list of base64 DER certificate strings")
+            for i, r in enumerate(roots):
+                refusal = _pinned_certificate_refusal(r)
+                if refusal is not None:
+                    raise PolicyError(f"anchors.trusted_tsa_roots[{i}] is refused as a trusted certificate: {refusal}")
         if "trusted_tsa_policy_oids" in anc:
             oids = anc["trusted_tsa_policy_oids"]
             if not isinstance(oids, list) or not all(isinstance(o, str) and o for o in oids):

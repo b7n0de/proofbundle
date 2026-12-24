@@ -144,8 +144,25 @@ An RFC 3161 timestamp token from a Time-Stamping Authority. Verification is **of
 (`--trusted-tsa-root` / policy `anchors.trusted_tsa_roots`), NOT the anchor's own `frozen` root. The
 producer still freezes the chain as EVIDENCE (a TSA can rotate its certificate — FreeTSA rotated in March
 2026 — and the frozen intermediates/tsa-cert are path-building material validated up to the RP root), but
-the trust anchor is the relying party's root. Suggested TSAs: the Sigstore TSA
+the trust anchor is the relying party's root. Since 7.0.1 proofbundle builds the path from the
+signer's certificate to that root itself, after the library's check: a root that travels in the token or in
+`frozen` ends no path, and every certificate of the signer's serial number that comes with the token or in
+`frozen` needs a path of its own. Suggested TSAs: the Sigstore TSA
 (`https://timestamp.sigstore.dev/api/v1/timestamp`) and FreeTSA as a second, independent anchor.
+
+**What a path is asked (since 7.0.1).** Each step is a signature that verifies under the key of a CA certificate
+valid at the token's `gen_time`. That certificate may sign certificates, allows the length of the path (a self-issued
+certificate, the form a CA changes its key with, is not counted) and, if it limits its purposes, names time stamping
+or any purpose; its subject is encoded exactly as the issuer in the certificate below it (RFC 5280, Section 4.1.2.4);
+its key is not one SPEC section 4b refuses. This is a subset of RFC 5280, on purpose and fail-closed: a CA
+certificate, your root included, with a critical extension other than basicConstraints, keyUsage, extendedKeyUsage and
+certificatePolicies is refused, because the check does not process it (nameConstraints, policyConstraints and
+inhibitAnyPolicy are the known cases), and neither certificate policies nor revocation are evaluated. SHA-1 as the
+signature hash of a certificate still verifies, for archived tokens, and MD5 does not. Of your roots, those that are
+valid at `gen_time` and whose key is not refused take part; a policy file, `--trusted-tsa-root` and a Sigstore trusted
+root that hold a certificate with a refused key are refused as a whole when they are loaded. The path has at most eight issuers, your root included, and the search asks at
+most 64 candidate issuers. A second certificate with the signer's serial number, in the token or in the anchor, has to
+pass the same checks.
 
 **Verification time (cert expiration).** The chain is validated at the token's own `gen_time`, not at
 the current wall clock — a token therefore stays re-verifiable after the TSA certificate has expired or

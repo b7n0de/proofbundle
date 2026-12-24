@@ -671,6 +671,59 @@ class Renewal(unittest.TestCase):
         self.assertIn("renewal:last_anchor", [c.name for c in r.checks if not c.ok])
 
 
+class PinsRefusedAtTheLoad(unittest.TestCase):
+    """Three loaders that took a refused key and named it nowhere (deep gate of 7.0.1, run 4): the stamp policy, the log
+    keys of a public-transparency policy and the Ed25519 log keys of a Sigstore trusted root."""
+
+    #: One key per class of the rule, next to the encodings above.
+    PINS = WEAK + [(b"\x02" + bytes(31), "non-point"),
+                   (bytes.fromhex("1f4f580e73ac208f06760190e9edc6f5916775dabd9c1cdca393175c2d6d1083"), "mixed-order")]
+
+    def test_a_stamp_policy(self):
+        from proofbundle.renewal import RenewalError, StampPolicy
+
+        def load(key: bytes):
+            return StampPolicy.from_dict({"keys": [{"key_id": "tsa", "public_keys": {"ed25519": key.hex()},
+                                                    "not_before": 0, "not_after": 100}],
+                                          "hash_horizons": {"sha256": 1000}, "verification_time": 50,
+                                          "data_hash_alg": "sha256"})
+        load(_raw(generate_signer()))
+        for key, reason in self.PINS + [(bytes(31), "malformed")]:
+            with self.subTest(key=key.hex(), reason=reason), self.assertRaisesRegex(RenewalError, rf"\({reason}\)"):
+                load(key)
+
+    def test_the_log_keys_of_a_public_transparency_policy(self):
+        from proofbundle.public_transparency import (
+            PublicTransparencyError, evaluate_public_transparency, validate_public_transparency_policy)
+
+        def errors(vkey: str):
+            return validate_public_transparency_policy({"requireSignedCheckpoint": True, "trustedLogKeys": [vkey]})
+        self.assertEqual(errors(_foreign_vkey("log.example/a", _raw(generate_signer()))), [])
+        for key, reason in self.PINS + [(b"", "malformed"), (bytes(31), "malformed"), (bytes(33), "malformed")]:
+            with self.subTest(key=key.hex(), reason=reason):
+                vkey = _foreign_vkey("log.example/a", key) if len(key) == 32 else \
+                    f"log.example/a+00000000+{_b64(bytes([0x01]) + key)}"
+                self.assertRegex(" ".join(errors(vkey)), rf"trustedLogKeys\[0\] is refused as a trusted key \({reason}\)")
+                with self.assertRaisesRegex(PublicTransparencyError, reason):   # as for every invalid policy
+                    evaluate_public_transparency("x", {"requireSignedCheckpoint": True, "trustedLogKeys": [vkey]},
+                                                 log_vkey=vkey)
+
+    def test_the_log_keys_of_a_sigstore_trusted_root(self):
+        from proofbundle.adapters import sigstore_bundle as sb
+        root = json.loads((REPO / "tests/fixtures/checkpoint/trusted_root.json").read_text(encoding="utf-8"))
+        log = next(e for e in root["tlogs"] if e["publicKey"]["keyDetails"] == "PKIX_ED25519")
+
+        def load(key: bytes):
+            entry = json.loads(json.dumps(log))
+            entry["publicKey"]["rawBytes"] = _b64(bytes.fromhex("302a300506032b6570032100") + key)
+            return sb._read_logs([entry], "tlogs", [])
+        self.assertEqual(len(load(_raw(generate_signer()))), 1)
+        for key, reason in self.PINS:
+            with self.subTest(key=key.hex(), reason=reason), self.assertRaisesRegex(
+                    sb._Unreadable, rf"tlogs\[0\]\.publicKey is refused as a trusted key \({reason}\)"):
+                load(key)
+
+
 class Hybrid(unittest.TestCase):
 
     def test_a_weak_classical_leg_does_not_leave_the_hybrid_on_ml_dsa_alone(self):
@@ -1148,7 +1201,8 @@ def _signature_py_stray(text: str) -> list:
     of it were invisible; the lens planted exactly that and the universal forgery went through. The
     module is swept now, and the bare primitive and the key class may appear only inside the
     definitions of `verify_ed25519` and `verify_ed25519_pinned`, in `__all__` and in the import of the
-    key class."""
+    key class. One more line is allowed: `_certificate_key_refusal` asks whether the key of a pinned certificate is of
+    that class, in an `if` whose whole condition is that one `isinstance`, so the line verifies nothing."""
     tree = ast.parse(text)
     allowed: set = set()
     for node in tree.body:
@@ -1159,6 +1213,10 @@ def _signature_py_stray(text: str) -> list:
             isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets)
         if own_def or key_import or dunder_all:
             allowed |= set(range(node.lineno, node.end_lineno + 1))
+        if isinstance(node, ast.FunctionDef) and node.name == "_certificate_key_refusal":
+            allowed |= {asked.lineno for asked in ast.walk(node) if isinstance(asked, ast.If)
+                        and ast.unparse(asked.test) == f"isinstance(key, ed25519.{_KEY_CLASS})"
+                        and asked.body[0].lineno > asked.lineno}
     return [f for f in _sweep_source("signature.py", text) if f[1] not in allowed]
 
 
@@ -1233,6 +1291,11 @@ class TheSweep(unittest.TestCase):
         planted_class = real + ("\n\ndef _raw_check(k, s, m):\n"
                                 "    Ed25519PublicKey.from_public_bytes(k).verify(s, m)\n")
         self.assertNotEqual(_signature_py_stray(planted_class), [])
+        asked = f"    if isinstance(key, ed25519.{_KEY_CLASS}):\n"   # the one line outside, and nothing beside it
+        self.assertEqual(real.count(asked), 1)
+        for more in (asked.replace("):", f") and ed25519.{_KEY_CLASS}.from_public_bytes(raw):"),
+                     asked + f"        ed25519.{_KEY_CLASS}.from_public_bytes(raw).verify(s, m)\n"):
+            self.assertEqual(len(_signature_py_stray(real.replace(asked, more))), 1 if more.startswith(asked) else 2)
 
     def test_the_named_limits_are_the_real_ones(self):
         """C2-03: what the docstring says the sweep cannot see is unseen, and what it no longer lists

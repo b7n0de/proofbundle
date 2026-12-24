@@ -726,6 +726,9 @@ _ECDSA_ALLOWED = frozenset({("signature.py", "ECDSA"), ("signature.py", "SECP256
                             # a path that SIGNS on P-384 is still found by its key maker and its call.
                             ("signature.py", "SECP384R1"),
                             ("anchors_rootcommit.py", "SECP256k1"),
+                            # The path of an RFC 3161 timestamp names ECDSA only in `key.verify(...)`, for a certificate
+                            # signed with SHA-1, which the library verifies no more. It names no curve and signs nothing.
+                            ("anchors_rfc3161.py", "ECDSA"),
                             ("scitt_ccf.py", "ECDSA"), ("scitt_ccf.py", "SECP256R1"),
                             ("scitt_ccf.py", "SECP384R1"),
                             # The Sigstore bundle reader (adapters.sigstore_bundle) names ECDSA only in

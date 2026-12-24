@@ -76,6 +76,28 @@ def _norm(s: str) -> str:
     return "".join(ch for ch in nfkc if unicodedata.category(ch) not in ("Cc", "Cf")).strip()
 
 
+#: The members the format defines. A name the reader does not know is refused, never passed over: an open P0 under a
+#: second ``findings`` or ``severity`` whose name ends in an invisible character was counted by nobody.
+_REGISTER_MEMBERS = frozenset({"schema", "version", "generated_at", "findings", "signature"})
+_FINDING_MEMBERS = frozenset({"id", "severity", "status", "note", "title", "superseded_by"})
+
+
+def _plain_id(s: str) -> bool:
+    """Whether an id is visible ASCII throughout. An allowlist: ``_norm`` removes the categories Cc and Cf, and an id
+    with a variation selector, a combining mark or a filler letter (Mn, Lo) still looked like another one."""
+    return all("!" <= ch <= "~" for ch in s)
+
+
+#: The rows of confusables.txt (Unicode Technical Standard #39) that map visible ASCII to visible ASCII, after `lower`.
+_CONFUSABLE_ASCII = str.maketrans({"0": "o", "1": "l", "i": "l", "|": "l", "m": "rn", "`": "'", '"': "''"})
+
+
+def _printed_alike(s: str) -> str:
+    """The id with what prints alike folded into one: letter case and the ASCII rows of the Unicode confusables table
+    (0 and O; 1, l, I and |; m and rn; ` and '; " and '')."""
+    return s.lower().translate(_CONFUSABLE_ASCII)
+
+
 def _canonical_bytes(body: dict) -> bytes:
     from proofbundle import canonical  # noqa: PLC0415
     return canonical.canonicalize_statement(body)
@@ -188,6 +210,10 @@ def _resolve_current(findings: list) -> tuple[dict, list, list, set]:
             contradictions.append(n)
         else:
             anomalies.append(f"{n}:normalised-id-collision={sorted(set(rohe))!r}")
+    alike: dict[str, set[str]] = {}
+    for n in ids_present:
+        alike.setdefault(_printed_alike(n), set()).add(n)
+    anomalies.extend(f"ids-that-print-alike={sorted(group)!a}" for group in alike.values() if len(group) > 1)
     for idx, f in enumerate(findings):
         if not isinstance(f, dict):
             anomalies.append(f"index{idx}:non-dict-entry")
@@ -202,6 +228,13 @@ def _resolve_current(findings: list) -> tuple[dict, list, list, set]:
         fid = _nid[idx]
         if not fid:
             anomalies.append(f"index{idx}:id-normalises-to-empty={fid_raw!r}")
+            continue
+        if not _plain_id(fid_raw):
+            anomalies.append(f"index{idx}:id-not-visible-ascii={fid_raw!a}")
+            continue
+        unknown = sorted(ascii(k) for k in f if k not in _FINDING_MEMBERS)
+        if unknown:
+            anomalies.append(f"{fid}:unknown-member={', '.join(unknown)}")
             continue
         # RT10-REG severity/status TYPE-confusion fail-open (6-lens gate): a non-string severity (e.g. the
         # LIST ["P0"]) or status would slip past the {P0,P1}/"closed" comparisons below and HIDE an open P0
@@ -222,7 +255,7 @@ def _resolve_current(findings: list) -> tuple[dict, list, list, set]:
             # AUF DERSELBEN ACHSE vergleichen wie die Kennung: sonst ist "X" != "X<U+200B>" und ein
             # Selbstverweis liest sich als Verweis auf einen anderen, vorhandenen Eintrag.
             sby = _norm(sby_raw)
-            if not sby or sby == fid or sby not in ids_present:
+            if not sby or not _plain_id(sby_raw) or sby == fid or sby not in ids_present:
                 anomalies.append(f"{fid}:dangling-or-self-supersede={sby_raw!r}")  # do NOT drop, fail-closed
             else:
                 legit_superseded.add(fid)
@@ -427,6 +460,10 @@ def verify_and_count(repo: Path | str = REPO, expected_version: str | None = Non
     if frische_err is not None:
         return {"ok": False, "reason": frische_err, "open_ids": [], **triple,
                 "register_version": register.get("version"), "source_digest": source_digest}
+    unknown = sorted(ascii(k) for k in register if k not in _REGISTER_MEMBERS)
+    if unknown:
+        return {"ok": False, "reason": f"register has members the format does not define: {', '.join(unknown)} (fail-closed)",
+                "open_ids": [], **triple, "source_digest": source_digest}
     findings = register.get("findings")
     if not isinstance(findings, list) or not findings:
         return {"ok": False, "reason": "register lists no findings (RT-10 evaluated_count==0 -> FAIL)",
