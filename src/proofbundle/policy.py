@@ -33,7 +33,8 @@ from .canonical import (KEIN_ZEITPUNKT, _ein_stand, _plain_for_jcs, _pruefkopie,
 from .errors import BundleFormatError, ProofBundleError
 from .evalclaim import ASSURANCE_LEVELS, check_freshness, decode_eval_claim
 from .kbjwt import split_key_binding, verify_key_binding
-from .signature import TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, ed25519_trust_anchor_weakness
+from .signature import (TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, _panic_is_an_error,
+                        _require_readable_certificate, ed25519_trust_anchor_weakness)
 from ._wire_b64 import decode_b64, decode_b64_c2sp
 from .merkle import _inclusion_context_digest
 
@@ -116,14 +117,21 @@ def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
 
 
 def _pinned_certificate_refusal(b64: str) -> "str | None":
-    """Why a pinned certificate's key must never grant trust, or None. A string that is no readable certificate has no
-    key to judge and is refused where it is used, as before. Only the reading of the certificate stands in the ``try``:
-    the rule answers for every certificate, one whose key cannot be read included."""
+    """Why a pinned certificate can never grant trust, or None. One that cannot be read is refused here with that
+    reason, as the command refuses ``--trusted-tsa-root``: until 7.0.1 the loader took it without a word, and the
+    anchor it was pinned for failed later. Only the reading stands in the ``try``: the rule for the key answers for every
+    certificate, one whose key cannot be read included."""
     from cryptography import x509  # noqa: PLC0415
     try:
-        cert = x509.load_der_x509_certificate(decode_b64(b64))
-    except Exception:  # noqa: BLE001 - every refusal of the certificate reader means there is no key to judge
-        return None
+        raw = decode_b64(b64)
+        with _panic_is_an_error():
+            cert = x509.load_der_x509_certificate(raw)
+    except Exception as exc:  # noqa: BLE001 - whatever the decoder or the certificate reader raises
+        return f"it is no base64 DER X.509 certificate ({type(exc).__name__})"
+    try:
+        _require_readable_certificate(cert)
+    except ValueError as exc:
+        return str(exc)
     return _certificate_key_refusal(cert)
 
 

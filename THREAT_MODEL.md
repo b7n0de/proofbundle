@@ -166,7 +166,7 @@ signer is unaffected. The residual: for adversarially CRAFTED signatures, an ind
 different profile (Dalek non-strict, Dalek-strict, ZIP-215) can disagree with proofbundle about validity —
 so "N verifiers agreed" is only meaningful on hostile inputs when all N pin the same profile. A profile
 switch is a versioned, breaking change, never silent; the one from the bare library envelope to this
-profile is recorded in CHANGELOG.md under Unreleased.
+profile is recorded in CHANGELOG.md under 7.0.1.
 
 ## Beacon audit mode (v1.9) — residual grinding
 

@@ -1116,8 +1116,11 @@ def _statement_key_selector(st: CoseSign1) -> tuple:
     else:
         raise ScittFormatError("malformed", "x5chain is neither a byte string nor an array (RFC 9360)")
     from cryptography import x509  # noqa: PLC0415
+
+    from .signature import _panic_is_an_error  # noqa: PLC0415
     try:
-        cert = x509.load_der_x509_certificate(leaf)
+        with _panic_is_an_error():
+            cert = x509.load_der_x509_certificate(leaf)
     except Exception as exc:  # noqa: BLE001 - unreadable evidence is malformed, never a crash
         raise ScittFormatError("malformed", "the x5chain end-entity certificate is not DER X.509 "
                                             f"({type(exc).__name__})") from None

@@ -204,10 +204,11 @@ encoding; an RSA key whose exponent is even, below 3 or above 256 bits, or retur
 unchanged, or whose modulus is below 3 or above 16384 bits; a DSA key whose p is above 4096 bits, whose q is
 no prime of 160, 224 or 256 bits, or whose g or y is trivial or outside the subgroup of order q;
 an EC key on a binary curve; a key of any other kind; and a key the installed `cryptography` cannot
-read. It is no measure of strength: a key whose
+read. A pinned certificate that cannot be read itself is refused at load too, with that reason. The rule is no measure
+of strength: a key whose
 secret is known or can be computed (a modulus somebody can factor, a short key) passes, and which
-certificate is pinned stays the decision of the relying party. `pb_verify_rs` reads the shape of
-`anchors.trusted_tsa_roots`, verifies no timestamp and applies no rule to a certificate. A refused vkey is a malformed input; any other refused key simply
+certificate is pinned stays the decision of the relying party. `pb_verify_rs` knows
+`anchors.trusted_tsa_roots` by its name only: it does not check its shape, verifies no timestamp and applies no rule to a certificate. A refused vkey is a malformed input; any other refused key simply
 verifies nothing, and for the bundle's own key the `ed25519-signature` check
 fails with the reason. Until 6.6.0 the bundle's own key kept the bare library envelope,
 because trust in it comes from a pin that already carries this rule. Without a
@@ -939,7 +940,8 @@ lower bound from another source and one scale for both ends.
   (docs/ANCHORS.md lists what a path is asked). The chain is validated at the
   token's own `gen_time`, not the current wall clock, so a token stays
   re-verifiable after the TSA certificate has expired or rotated; a certificate
-  that was not valid at `gen_time` fails closed. With no relying-party root the
+  that was not valid at `gen_time` fails closed, and so does a token or a
+  certificate the installed library cannot read. With no relying-party root the
   token is `needs_rp_trust` (ok=False). The TSA **policy OID** is not pinned by
   default; a relying party MAY pin it (`anchors.trusted_tsa_policy_oids`) or the
   producer MAY declare a stricter-only `frozen.policyOid`; a token whose

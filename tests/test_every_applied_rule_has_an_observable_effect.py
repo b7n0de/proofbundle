@@ -54,6 +54,9 @@ from proofbundle.cli import main  # noqa: E402
 from proofbundle.policy import ANGEWANDTE_REGELN  # noqa: E402
 
 _V2 = "proofbundle/trust-policy/v0.2"
+#: A certificate the loader can read, as the value of ``anchors.trusted_tsa_roots``: since 7.0.1 it refuses one it cannot.
+_TSA_WURZEL = json.loads((REPO / "tests/fixtures/anchors/freetsa_receipt_anchor.json").read_text(
+    encoding="utf-8"))["frozen"]["rootCertsDerB64"][0]
 _HAUPT = Ed25519PrivateKey.from_private_bytes(b"\x61" * 32)
 _FREMD = Ed25519PrivateKey.from_private_bytes(b"\x62" * 32)
 _VERGANGEN, _ZUKUNFT = "2020-01-01T00:00:00Z", "2099-01-01T00:00:00Z"
@@ -415,7 +418,7 @@ def _faelle(w: _Welt, pfad: str, regel: tuple) -> "list[_Fall]":
                 _Fall("b0", issuer, "preRegistration", erfuellt="preRegistration", welt_erfuellt="anker_ok")],
             ("anchors", "allow_pending"): [_Fall("anker_wartet", anforderung, True, richtung="PASS")],
             ("anchors", "trusted_tsa_roots"): [
-                _Fall("anker_trusted_tsa_roots", anforderung, ["QUJD"], richtung="PASS")],
+                _Fall("anker_trusted_tsa_roots", anforderung, [_TSA_WURZEL], richtung="PASS")],
             ("anchors", "bitcoin_block_headers"): [
                 _Fall("anker_bitcoin_block_headers", anforderung, {"850000": "ab" * 32}, richtung="PASS")],
             ("anchors", "trusted_tsa_policy_oids"): [
@@ -464,7 +467,7 @@ def _faelle(w: _Welt, pfad: str, regel: tuple) -> "list[_Fall]":
         }
         if pfad == "decision verify --anchors":
             # The trust inputs beside `--anchors`: an anchor of the test type that verifies only with that trust.
-            for schluessel, wert in (("trusted_tsa_roots", ["QUJD"]), ("bitcoin_block_headers", {"850000": "ab" * 32}),
+            for schluessel, wert in (("trusted_tsa_roots", [_TSA_WURZEL]), ("bitcoin_block_headers", {"850000": "ab" * 32}),
                                      ("trusted_tsa_policy_oids", ["1.2.3"])):
                 tabelle[("anchors", schluessel)] = [
                     _Fall("d", tdm, wert, richtung="PASS", beilage={"anker": f"vertraut_{schluessel}"})]

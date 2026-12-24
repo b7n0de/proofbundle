@@ -254,6 +254,47 @@ def _x509_lesefehler() -> "tuple[type[BaseException], ...]":
             x509.UnsupportedGeneralNameType)
 
 
+def _is_library_panic(exc: "BaseException | None") -> bool:
+    """True for the panic of an extension written in Rust. pyo3, which `cryptography` and the timestamp library are
+    built with, raises it as ``pyo3_runtime.PanicException``. That class derives from BaseException, every extension has
+    its own copy and none exports it, so it is known by its name, and no ``except Exception`` holds it."""
+    kind = type(exc)
+    return kind.__module__ == "pyo3_runtime" and kind.__name__ == "PanicException"
+
+
+class _panic_is_an_error:
+    """``with _panic_is_an_error():`` around a call that hands bytes of somebody else to such a library. A panic inside
+    leaves the block as a ValueError, so the handler that holds the library's ordinary errors holds this one too. Every
+    other exception, KeyboardInterrupt and SystemExit included, leaves the block unchanged.
+
+    WHY. A certificate `cryptography` loads and reads need not be one the timestamp library can read, and then that
+    library panicked and `proofbundle verify` ended with a traceback instead of a failed anchor (fifth audit run of
+    7.0.1). Reading the certificate first does not close that, the two readers differ in what they take. So the boundary
+    stands around EVERY such call, and tests/test_no_certificate_ends_the_program.py names each one."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, kind: Any, exc: "BaseException | None", trace: Any) -> bool:
+        if _is_library_panic(exc):
+            raise ValueError("a certificate or token the library cannot read") from None
+        return False
+
+
+def _require_readable_certificate(cert: Any) -> None:
+    """ValueError unless every field a check reads later can be read. cryptography decodes the version, the names, the
+    dates and the extensions of a loaded certificate only when they are first asked for, so one that loads may still hold
+    a name nobody can read. For a certificate a relying party PINS: it is refused where it is pinned, with this reason."""
+    for part, read in (("version", lambda: cert.version), ("subject", lambda: list(cert.subject)),
+                       ("issuer", lambda: list(cert.issuer)), ("extensions", lambda: list(cert.extensions)),
+                       ("period of validity", lambda: (cert.not_valid_before_utc, cert.not_valid_after_utc))):
+        try:
+            with _panic_is_an_error():
+                read()
+        except _x509_lesefehler() as exc:
+            raise ValueError(f"its {part} cannot be read ({type(exc).__name__})") from None
+
+
 def _certificate_key_refusal(cert: Any) -> "str | None":
     """Why the key of an X.509 certificate cannot carry trust, or None when this rule knows no reason.
 
@@ -273,7 +314,8 @@ def _certificate_key_refusal(cert: Any) -> "str | None":
     raises nothing: a caller that had to catch its exception could take a key nobody judged for a key without a reason."""
     from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa  # noqa: PLC0415
     try:
-        key = cert.public_key()
+        with _panic_is_an_error():
+            key = cert.public_key()
     except Exception as exc:  # noqa: BLE001 - whatever the library raises: a key it cannot read is a key nobody judged
         return f"key the installed cryptography cannot read ({type(exc).__name__}: {exc})"
     if isinstance(key, ed25519.Ed25519PublicKey):

@@ -633,7 +633,8 @@ class TestAPinnedCertificateIsAPinnedKey(unittest.TestCase):
         load_policy(self.policy(b64(der(root()))))
         with self.assertRaisesRegex(PolicyError, r"trusted_tsa_roots\[0\] is refused as a trusted certificate: low-order"):
             load_policy(self.policy(b64(der(self.weak_root()))))
-        load_policy(self.policy(b64(b"no certificate")))   # no key to judge: refused where it is used, as before
+        with self.assertRaisesRegex(PolicyError, r"trusted_tsa_roots\[0\] is refused as a trusted certificate: it is no "):
+            load_policy(self.policy(b64(b"no certificate")))   # taken without a word until 7.0.1
         for unread in (key_unread(root()), x509.load_der_x509_certificate(self.rebuilt(3, 0))):   # a key nobody judged
             with self.assertRaisesRegex(PolicyError, r"trusted_tsa_roots\[0\] is refused as a trusted certificate: "):
                 load_policy(self.policy(b64(der(unread))))

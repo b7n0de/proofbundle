@@ -22,7 +22,10 @@ from .canonical import _abbild_stand, _ein_stand
 
 def _load_der_cert(b64: str):
     from cryptography import x509  # noqa: PLC0415
-    return x509.load_der_x509_certificate(decode_b64(b64))
+    from .signature import _panic_is_an_error  # noqa: PLC0415
+    raw = decode_b64(b64)
+    with _panic_is_an_error():
+        return x509.load_der_x509_certificate(raw)
 
 
 #: Bounds of the path search below: issuers above the signer's own certificate, and candidates asked for one signer. A
@@ -39,12 +42,15 @@ def _token_time(response):
 
 
 def _usable_roots(roots: list, at) -> list:
-    """The roots of the relying party that are valid at ``at`` and whose key ``signature._certificate_key_refusal``
-    does not refuse. Only these reach the library and the path rule, so a root that can vouch for nothing neither ends a
-    path nor stands in the way of another root. ValueError with the first reason when none is left."""
+    """The roots of the relying party that can be read, are valid at ``at`` and whose key
+    ``signature._certificate_key_refusal`` does not refuse. Only these reach the library and the path rule, so a root
+    that can vouch for nothing neither ends a path nor stands in the way of another root. ValueError with the first
+    reason when none is left."""
+    from .signature import _require_readable_certificate  # noqa: PLC0415
     usable, reasons = [], []
     for cert in roots:
         try:
+            _require_readable_certificate(cert)
             _require_sound_certificate(cert, at)
             usable.append(cert)
         except ValueError as exc:
@@ -111,6 +117,8 @@ def _require_signer_path(response, *, roots: list, untrusted: list, only=None) -
     from cryptography import x509  # noqa: PLC0415
     from cryptography.hazmat.primitives.serialization import Encoding  # noqa: PLC0415
 
+    from .signature import _panic_is_an_error  # noqa: PLC0415
+
     def der(cert) -> bytes:
         return cert.public_bytes(Encoding.DER)
 
@@ -118,7 +126,8 @@ def _require_signer_path(response, *, roots: list, untrusted: list, only=None) -
     signed = response.signed_data
     anchors = {der(c): c for c in roots}
     pool = {der(c): c for c in list(untrusted) + ([only] if only is not None else [])}
-    carried = {bytes(raw): x509.load_der_x509_certificate(bytes(raw)) for raw in signed.certificates}
+    with _panic_is_an_error():
+        carried = {bytes(raw): x509.load_der_x509_certificate(bytes(raw)) for raw in signed.certificates}
     for raw, cert in carried.items():
         pool.setdefault(raw, cert)
     serials = {s.serial_number for s in signed.signer_infos}
@@ -209,6 +218,8 @@ def _require_issued_by(child, parent) -> None:
     from cryptography.hazmat.primitives import hashes  # noqa: PLC0415
     from cryptography.hazmat.primitives.asymmetric import dsa, ec, rsa  # noqa: PLC0415
     from cryptography.x509.oid import SignatureAlgorithmOID  # noqa: PLC0415
+
+    from .signature import _panic_is_an_error  # noqa: PLC0415
     key, scheme = parent.public_key(), child.signature_algorithm_oid
     if isinstance(child.signature_hash_algorithm, hashes.SHA1):
         signed = child.signature, child.tbs_certificate_bytes
@@ -218,7 +229,8 @@ def _require_issued_by(child, parent) -> None:
             return key.verify(*signed, ec.ECDSA(hashes.SHA1()))
         if isinstance(key, dsa.DSAPublicKey) and scheme == SignatureAlgorithmOID.DSA_WITH_SHA1:
             return key.verify(*signed, hashes.SHA1())
-    child.verify_directly_issued_by(parent)
+    with _panic_is_an_error():
+        child.verify_directly_issued_by(parent)
     return None
 
 
@@ -371,9 +383,11 @@ def verify_rfc3161(proof: bytes, canonical_root: bytes, *, frozen: dict, now: Op
         return {"ok": False, "status": "rp_trust_malformed",
                 "detail": "rp_trust.trusted_tsa_policy_oids must be a list of dotted-decimal strings; a pin of "
                           "another shape is refused, never read as no pin (fail-closed)"}
+    from .signature import _panic_is_an_error  # noqa: PLC0415
     try:
         from cryptography.x509 import ObjectIdentifier  # noqa: PLC0415
-        response = tsp.decode_timestamp_response(proof)
+        with _panic_is_an_error():
+            response = tsp.decode_timestamp_response(proof)
         builder = tsp.VerifierBuilder()
         root_certs = _usable_roots([_load_der_cert(rb) for rb in roots], _token_time(response))
         for cert in root_certs:   # WP-A1: trust anchors are the RP roots, never the frozen ones
@@ -389,7 +403,8 @@ def verify_rfc3161(proof: bytes, canonical_root: bytes, *, frozen: dict, now: Op
         policy_oid = rp_policy_oids[0] if rp_policy_oids else frozen.get("policyOid")
         if policy_oid:   # pin the TSA policy OID (fail-closed on mismatch / malformed OID)
             builder = builder.policy_id(ObjectIdentifier(policy_oid))
-        builder.build().verify_message(response, canonical_root)
+        with _panic_is_an_error():
+            builder.build().verify_message(response, canonical_root)
         # Who signed is decided against the RP roots alone.
         _require_signer_path(response, roots=root_certs,
                              untrusted=intermediates + ([tsa_cert] if tsa_cert is not None else []))

@@ -815,7 +815,8 @@ def _build_rp_trust(args: argparse.Namespace) -> dict | None:
     roots = getattr(args, "trusted_tsa_root", None) or []
     if roots:
         from cryptography import x509  # noqa: PLC0415
-        from .signature import _certificate_key_refusal  # noqa: PLC0415
+        from .signature import (  # noqa: PLC0415
+            _certificate_key_refusal, _panic_is_an_error, _require_readable_certificate)
         der_b64: list = []
         for path in roots:
             try:
@@ -827,8 +828,10 @@ def _build_rp_trust(args: argparse.Namespace) -> dict | None:
             except (OSError, ProofBundleError) as exc:
                 raise ValueError(f"--trusted-tsa-root {path!r}: cannot read ({exc})") from exc
             try:   # accept PEM or DER; normalize to base64 DER (what the verifier loads)
-                cert = x509.load_pem_x509_certificate(raw) if b"-----BEGIN" in raw \
-                    else x509.load_der_x509_certificate(raw)
+                with _panic_is_an_error():
+                    cert = x509.load_pem_x509_certificate(raw) if b"-----BEGIN" in raw \
+                        else x509.load_der_x509_certificate(raw)
+                _require_readable_certificate(cert)
                 refusal = _certificate_key_refusal(cert)
             except Exception as exc:
                 raise ValueError(f"--trusted-tsa-root {path!r}: not a valid certificate ({exc})") from exc
@@ -4673,6 +4676,14 @@ def main(argv=None) -> int:
         if os.environ.get("PROOFBUNDLE_DEBUG"):
             import traceback  # noqa: PLC0415
             traceback.print_exc()
+        return 2
+    except BaseException as exc:
+        # The panic of a library written in Rust derives from BaseException, so nothing above holds it. The readers of
+        # foreign certificates turn it into their own verdict; this is the floor under a call nobody thought of.
+        from .signature import _is_library_panic  # noqa: PLC0415
+        if not _is_library_panic(exc):
+            raise
+        _err("a library this command uses gave up on the input (treated as malformed input)")
         return 2
 
 

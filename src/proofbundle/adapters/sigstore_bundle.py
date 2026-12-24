@@ -61,7 +61,8 @@ from ..budget import DEFAULT_BUDGET, render_safe
 from ..canonical import _bytes_von, _ein_stand, _zeichen_von
 from ..dsse import pae
 from ..errors import ProofBundleError, VerificationResult
-from ..signature import (TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, _x509_lesefehler, ed25519_trust_anchor_weakness,
+from ..signature import (TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, _panic_is_an_error, _x509_lesefehler,
+                         ed25519_trust_anchor_weakness,
                          verify_ed25519_pinned)
 
 __all__ = [
@@ -500,12 +501,13 @@ def _read_leaf(der: bytes) -> _Leaf:
     # parses as ASN.1 and raised "year 0 is out of range" at the end of this function. The issuer name is
     # read here too (review of the class fix, round 1): undecoded, it surfaced only later, in the chain check.
     try:
-        cert = x509.load_der_x509_certificate(der)
-        exts = cert.extensions
-        version = cert.version
-        subject_attributes = len(cert.subject)
-        len(cert.issuer)
-        not_before, not_after = _not_before(cert), _not_after(cert)
+        with _panic_is_an_error():
+            cert = x509.load_der_x509_certificate(der)
+            exts = cert.extensions
+            version = cert.version
+            subject_attributes = len(cert.subject)
+            len(cert.issuer)
+            not_before, not_after = _not_before(cert), _not_after(cert)
     except _x509_lesefehler() as exc:
         raise _Fail("certificate", f"the leaf certificate is not a well-formed X.509 certificate: {exc}") from None
     if version is not x509.Version.v3:
@@ -738,14 +740,15 @@ def _read_authorities(entries: Any, path: str) -> Tuple[_Authority, ...]:
         # The version and the extensions are read here too (L6 Z8 at c3472f6f): `_chain_problem` reads them, and the
         # version raised at the load, outside the list this reader caught.
         try:
-            chain = tuple(x509.load_der_x509_certificate(d) for d in ders)
-            for cert in chain:
-                cert.version
-                cert.public_key()
-                len(cert.subject)
-                len(cert.issuer)
-                _not_before(cert), _not_after(cert)
-                list(cert.extensions)
+            with _panic_is_an_error():
+                chain = tuple(x509.load_der_x509_certificate(d) for d in ders)
+                for cert in chain:
+                    cert.version
+                    cert.public_key()
+                    len(cert.subject)
+                    len(cert.issuer)
+                    _not_before(cert), _not_after(cert)
+                    list(cert.extensions)
         except _x509_lesefehler() as exc:
             raise _Unreadable(f"{p}.certChain holds a certificate that does not parse: {exc}") from None
         # A pinned certificate is a pinned key: one whose key SPEC section 4b refuses is refused at the load, like a key.
@@ -1167,7 +1170,8 @@ def _chain_problem(leaf: Any, ca: _Authority, at: int) -> Optional[str]:
             return f"certificate {i} of the path is not valid at {_iso(at)}"
     for depth, (child, parent) in enumerate(zip(path, path[1:])):
         try:
-            child.verify_directly_issued_by(parent)
+            with _panic_is_an_error():
+                child.verify_directly_issued_by(parent)
         except (InvalidSignature,) + _x509_lesefehler() as exc:
             return f"certificate {depth} is not issued by certificate {depth + 1}: {exc}"
         from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID  # noqa: PLC0415
@@ -1214,7 +1218,8 @@ def _sct_problem(leaf: _Leaf, issuer: Any, ctlogs: Sequence[_Log]) -> Optional[s
     except x509.ExtensionNotFound:
         return "the leaf carries no embedded SCT"
     try:
-        tbs = leaf.cert.tbs_precertificate_bytes
+        with _panic_is_an_error():
+            tbs = leaf.cert.tbs_precertificate_bytes
     except ValueError as exc:
         return f"the precertificate TBS cannot be rebuilt: {exc}"
     issuer_key_hash = hashlib.sha256(_spki_der(issuer.public_key())).digest()
@@ -1272,7 +1277,8 @@ def _verify_timestamp(token: bytes, signature: bytes, tsas: Sequence[_Authority]
     from ..anchors_rfc3161 import _require_signer_path  # noqa: PLC0415
     problems = []
     try:
-        response = tsp.decode_timestamp_response(token)
+        with _panic_is_an_error():
+            response = tsp.decode_timestamp_response(token)
         gen = _dt_ns(response.tst_info.gen_time)
     except Exception as exc:  # noqa: BLE001 - a foreign parser's every refusal is a failed token
         raise _Fail("timestamp-authority", f"the RFC 3161 response does not parse: {exc}") from None
@@ -1284,7 +1290,8 @@ def _verify_timestamp(token: bytes, signature: bytes, tsas: Sequence[_Authority]
             builder = tsp.VerifierBuilder().tsa_certificate(tsa.chain[0]).add_root_certificate(tsa.chain[-1])
             for inter in tsa.chain[1:-1]:
                 builder = builder.add_intermediate_certificate(inter)
-            builder.build().verify_message(response, signature)
+            with _panic_is_an_error():
+                builder.build().verify_message(response, signature)
             # Who signed is decided against this trusted root alone (see `_require_signer_path`).
             _require_signer_path(response, roots=[tsa.chain[-1]], untrusted=list(tsa.chain[1:-1]), only=tsa.chain[0])
             return gen

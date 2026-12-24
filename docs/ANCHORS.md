@@ -157,10 +157,12 @@ or any purpose; its subject is encoded exactly as the issuer in the certificate 
 its key is not one SPEC section 4b refuses. This is a subset of RFC 5280, on purpose and fail-closed: a CA
 certificate, your root included, with a critical extension other than basicConstraints, keyUsage, extendedKeyUsage and
 certificatePolicies is refused, because the check does not process it (nameConstraints, policyConstraints and
-inhibitAnyPolicy are the known cases), and neither certificate policies nor revocation are evaluated. SHA-1 as the
-signature hash of a certificate still verifies, for archived tokens, and MD5 does not. Of your roots, those that are
-valid at `gen_time` and whose key is not refused take part; a policy file, `--trusted-tsa-root` and a Sigstore trusted
-root that hold a certificate with a refused key are refused as a whole when they are loaded. The path has at most eight issuers, your root included, and the search asks at
+inhibitAnyPolicy are the known cases), and so is one with an extension the certificate library cannot parse, critical or
+not; neither certificate policies nor revocation are evaluated. SHA-1 as the
+signature hash of a certificate still verifies, for archived tokens, and MD5 does not. Of your roots, those that can
+be read, are valid at `gen_time` and whose key is not refused take part; a policy file, `--trusted-tsa-root` and a
+Sigstore trusted root that hold a certificate with a refused key, or one that cannot be read, are refused as a whole
+when they are loaded. The path has at most eight issuers, your root included, and the search asks at
 most 64 candidate issuers. A second certificate with the signer's serial number, in the token or in the anchor, has to
 pass the same checks.
 
