@@ -293,7 +293,7 @@ proofbundle = "proofbundle.pytest_plugin"
 where = ["src"]
 
 [tool.setuptools.package-data]
-proofbundle = ["py.typed", "eee_eval_schema.json", "policies/*.json"]
+proofbundle = ["py.typed", "eee_eval_schema.json", "eee_eval_schema.LICENSE.txt", "policies/*.json"]
 
 [tool.ruff]
 line-length = 100

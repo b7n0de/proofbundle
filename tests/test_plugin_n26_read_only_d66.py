@@ -35,13 +35,13 @@ gate = n2c.gate
 pytestmark = n2c.pytestmark
 _clean_git_environment = n2c._clean_git_environment
 
-D = "/home/konrad/.claude-deltaxx/projects/-home-konrad-workrepo/2ebe4050-e3e2-46e4-b533-e7025f29980a"
+D = "/home/someone/.claude-work/projects/-home-someone-workrepo/2ebe4050-e3e2-46e4-b533-e7025f29980a"
 FIND = f"find {D} -name '*.jsonl'"
 GREP = 'xargs grep -l "proofbundle_gate.py" 2>/dev/null'
 LOOP = 'while read f; do echo "$f $(grep -c proofbundle_gate.py "$f")"; done'
-#: The command of account A, word for word.
+#: The command of account A, word for word but for the user name and the name of the configuration folder in its path.
 DELTA = f"{FIND} | {GREP} | {LOOP}"
-G = "/home/konrad/.claude/plugins/proofbundle/hooks/proofbundle_gate.py"
+G = "/home/someone/.claude/plugins/proofbundle/hooks/proofbundle_gate.py"
 
 READS = [
     DELTA,
@@ -58,9 +58,9 @@ READS = [
 
 #: The same command with a write, each still asked with D38 (denied under Codex), as at 3694e34e.
 WRITES = [
-    f"{DELTA} > /home/konrad/.claude-deltaxx/projects/zaehlung.txt",
-    f"{DELTA} >> /home/konrad/.claude-deltaxx/projects/zaehlung.txt",
-    f"{DELTA} | tee /home/konrad/.claude-deltaxx/projects/zaehlung.txt",
+    f"{DELTA} > /home/someone/.claude-work/projects/zaehlung.txt",
+    f"{DELTA} >> /home/someone/.claude-work/projects/zaehlung.txt",
+    f"{DELTA} | tee /home/someone/.claude-work/projects/zaehlung.txt",
     f"{FIND} -delete | {GREP} | {LOOP}",
     f"{FIND} -exec rm {{}} \\; | {GREP} | {LOOP}",
     f"{FIND} -fprint /tmp/liste.txt | {GREP} | {LOOP}",

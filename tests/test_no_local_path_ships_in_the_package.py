@@ -39,9 +39,17 @@ of the interpreter knows).
 """
 from __future__ import annotations
 
+import importlib.util
+import io
 import re
+import subprocess
+import sys
+import tarfile
+import tempfile
 import unittest
 from pathlib import Path
+
+import _private_build_tree
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "proofbundle"
 
@@ -143,6 +151,79 @@ class NoLocalPathShipsInThePackage(unittest.TestCase):
                 self.assertTrue(re.fullmatch(r"\w", c) and not re.fullmatch(r"\d", c))
                 self.assertEqual(len(local_paths(f"see /home/{c}x/y")), 1)
         self.assertEqual(local_paths("see /home/\u0663x/y"), [])
+
+
+
+#: The names after /home/ or /Users/ that stand for no one in the test data of this repository. The source archive ships
+#: tests/, and there such a path is the input of a test. Every other name is refused, whoever bears it.
+_PLACEHOLDERS = {"NAME", "X", "b", "me", "nobody", "someone", "x"}
+
+
+def archive_paths(archive: Path) -> tuple:
+    """(number of files read, every local path in a file of the tar archive under a name that is no placeholder). Each
+    file is read as UTF-8 with every other byte replaced, so a file that is no text is read too."""
+    read, found = 0, []
+    with tarfile.open(archive) as tar:
+        for member in tar.getmembers():
+            if not member.isfile():
+                continue
+            read += 1
+            text = tar.extractfile(member).read().decode("utf-8", errors="replace")
+            found += [f"{member.name}:{n}: {m}" for n, m in local_paths(text)
+                      if re.split(r"/", m)[2].rstrip(".") not in _PLACEHOLDERS]
+    return read, found
+
+
+class NoHomeDirectoryShipsInTheSourceArchive(unittest.TestCase):
+    """The source archive of 7.0.0 named a home directory of a development machine at five places of one test, because the guard
+    above reads src/proofbundle alone and MANIFEST.in grafts tests/."""
+
+    def test_the_built_source_archive_names_no_home_directory_and_carries_the_licence_of_the_schema(self):
+        if importlib.util.find_spec("build") is None:
+            self.skipTest("the `build` frontend is not installed here")
+        tree = _private_build_tree.private_build_tree()
+        with tempfile.TemporaryDirectory() as out:
+            run = subprocess.run([sys.executable, "-m", "build", "--sdist", "--outdir", out], cwd=str(tree),
+                                 capture_output=True, text=True, timeout=900)
+            self.assertEqual(run.returncode, 0, run.stderr[-800:])
+            archive = next(iter(Path(out).glob("*.tar.gz")))
+            read, found = archive_paths(archive)
+            with tarfile.open(archive) as tar:
+                names = {n.split("/", 1)[-1] for n in tar.getnames()}
+        self.assertGreater(read, 1000, "control: the archive holds the package and its tests")
+        self.assertEqual(found, [], "a home directory ships in the source archive")
+        for name in ("eee_eval_schema.json", "eee_eval_schema.LICENSE.txt"):
+            self.assertIn(f"src/proofbundle/{name}", names)
+
+    def test_an_archive_with_such_a_path_is_refused(self):
+        """One planted file per form, and a placeholder that stays allowed. The planted name is put together here, so
+        that this file, which ships in the archive too, names no home directory itself."""
+        name_of_someone = b"first" + b"name"
+        cases = (("tests/t.py", b'D = "/home/%s/.config/x"' % name_of_someone, 1),
+                 ("a.json", b'{"p": "\\/Users\\/%s"}' % name_of_someone, 1),
+                 ("data.bin", b"\xff\xfe /home/%s/x \x00" % name_of_someone, 1),
+                 ("tests/t.py", b'D = "/home/someone/x"', 0))
+        for name, content, expected in cases:
+            with self.subTest(name=name, content=content), tempfile.TemporaryDirectory() as out:
+                archive = Path(out) / "a.tar.gz"
+                with tarfile.open(archive, "w:gz") as tar:
+                    info = tarfile.TarInfo(f"p-1/{name}")
+                    info.size = len(content)
+                    tar.addfile(info, io.BytesIO(content))
+                read, found = archive_paths(archive)
+                self.assertEqual((read, len(found)), (1, expected), found)
+
+
+class TheLicenceOfTheSchemaShipsWithIt(unittest.TestCase):
+    def test_the_package_data_names_the_licence_text_beside_the_schema(self):
+        """The MIT licence asks that its notice goes with every copy. The wheel takes the files `package-data` names."""
+        project = (SRC.parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+        line = re.search(r"(?m)^proofbundle = \[(.*)\]$", project).group(1)
+        for name in ("eee_eval_schema.json", "eee_eval_schema.LICENSE.txt"):
+            self.assertIn(f'"{name}"', line)
+        text = (SRC / "eee_eval_schema.LICENSE.txt").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("MIT License\n\nCopyright (c) 2026 EvalEval\n"))
+        self.assertIn("MIT License, Copyright (c) 2026 EvalEval", (SRC / "eee_eval_schema.json").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
