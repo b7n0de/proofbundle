@@ -4678,10 +4678,11 @@ def main(argv=None) -> int:
             traceback.print_exc()
         return 2
     except BaseException as exc:
-        # The panic of a library written in Rust derives from BaseException, so nothing above holds it. The readers of
-        # foreign certificates turn it into their own verdict; this is the floor under a call nobody thought of.
-        from .signature import _is_library_panic  # noqa: PLC0415
-        if not _is_library_panic(exc):
+        # The panic of a library written in Rust derives from BaseException and cryptography's InternalError from
+        # Exception alone, so nothing above holds them. The readers of foreign certificates turn both into their own
+        # verdict; this is the floor under a call nobody thought of.
+        from .signature import _library_gave_up  # noqa: PLC0415
+        if not _library_gave_up(exc):
             raise
         _err("a library this command uses gave up on the input (treated as malformed input)")
         return 2

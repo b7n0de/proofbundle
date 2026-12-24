@@ -49,8 +49,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from cryptography.exceptions import UnsupportedAlgorithm
-
 from .. import merkle
 from .._membership import is_member
 from .._statement_payload import STATEMENT_TYPE, load_statement_strict, statement_subject_problem
@@ -583,11 +581,16 @@ def _read_leaf(der: bytes) -> _Leaf:
     if "github_workflow_trigger" in values and "build_trigger" in values \
             and values["github_workflow_trigger"] != values["build_trigger"]:
         raise _Fail("certificate", "the leaf names two different build triggers (1.3.6.1.4.1.57264.1.2 and .1.20)")
+    refused = "the leaf key is not one this module verifies with (ECDSA P-256, P-384, Ed25519): "
     try:
-        key = _read_key(_spki_der(cert.public_key()))
-    except (ValueError, UnsupportedAlgorithm) as exc:
-        raise _Fail("unsupported", f"the leaf key is not one this module verifies with (ECDSA P-256, P-384, "
-                                   f"Ed25519): {exc}") from None
+        with _panic_is_an_error():
+            spki = _spki_der(cert.public_key())
+    except _x509_lesefehler() as exc:
+        raise _Fail("unsupported", f"{refused}{exc}") from None
+    try:
+        key = _read_key(spki)
+    except ValueError as exc:
+        raise _Fail("unsupported", f"{refused}{exc}") from None
     nb, na = _dt_ns(not_before), _dt_ns(not_after)
     if nb > na:
         raise _Fail("certificate", "the leaf's validity period is empty")
@@ -1220,9 +1223,13 @@ def _sct_problem(leaf: _Leaf, issuer: Any, ctlogs: Sequence[_Log]) -> Optional[s
     try:
         with _panic_is_an_error():
             tbs = leaf.cert.tbs_precertificate_bytes
-    except ValueError as exc:
+    except _x509_lesefehler() as exc:
         return f"the precertificate TBS cannot be rebuilt: {exc}"
-    issuer_key_hash = hashlib.sha256(_spki_der(issuer.public_key())).digest()
+    try:
+        with _panic_is_an_error():
+            issuer_key_hash = hashlib.sha256(_spki_der(issuer.public_key())).digest()
+    except _x509_lesefehler() as exc:
+        return f"the key of the leaf's issuer cannot be read: {exc}"
     tried = []
     for sct in scts:
         log = _find_log(ctlogs, sct.log_id)
@@ -1246,7 +1253,7 @@ def _sct_problem(leaf: _Leaf, issuer: Any, ctlogs: Sequence[_Log]) -> Optional[s
         try:
             declared_hash = sct.signature_hash_algorithm.name
             declared_algorithm = sct.signature_algorithm
-        except (ValueError, UnsupportedAlgorithm):
+        except _x509_lesefehler():
             tried.append("SCT declares a signature algorithm this verifier does not read")
             continue
         if (expected_hash is None or declared_hash != expected_hash

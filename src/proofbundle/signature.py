@@ -19,7 +19,7 @@ import functools
 import hashlib
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+from cryptography.exceptions import InternalError, InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -244,28 +244,33 @@ def _x509_lesefehler() -> "tuple[type[BaseException], ...]":
 
     The set is measured, not recalled: a generator that replaces every byte of a CA and of a leaf certificate by four
     values found two more forms already present before 6.6.0, a `KeyError` from the name decoder for a string tag it
-    maps to no type, and a `TypeError` from `NameAttribute` for a BitString under another attribute type. Every
-    reader's `try` holds only cryptography's accessors, so neither can stand for an error of this module.
+    maps to no type, and a `TypeError` from `NameAttribute` for a BitString under another attribute type. `InternalError`
+    is what cryptography 42.0.0 and 44.0.3 raise for a certificate whose key says Ed448 or X448 and is as long as an
+    Ed25519 key, where 49.0.0 and 51.0.1 raise a `ValueError`; it derives from Exception alone. A handler of
+    this set belongs around cryptography's accessors; where it encloses code of this package too, the type alone does
+    not say whose error it was.
 
     It stands here, in the verification core, because the timestamp verifier asks it too, and a core module imports no
     adapter (scripts/core_layer_gate.py)."""
     from cryptography import x509  # noqa: PLC0415
-    return (ValueError, TypeError, KeyError, UnsupportedAlgorithm, x509.InvalidVersion, x509.DuplicateExtension,
-            x509.UnsupportedGeneralNameType)
+    return (ValueError, TypeError, KeyError, UnsupportedAlgorithm, InternalError, x509.InvalidVersion,
+            x509.DuplicateExtension, x509.UnsupportedGeneralNameType)
 
 
-def _is_library_panic(exc: "BaseException | None") -> bool:
-    """True for the panic of an extension written in Rust. pyo3, which `cryptography` and the timestamp library are
-    built with, raises it as ``pyo3_runtime.PanicException``. That class derives from BaseException, every extension has
-    its own copy and none exports it, so it is known by its name, and no ``except Exception`` holds it."""
+def _library_gave_up(exc: "BaseException | None") -> bool:
+    """True for the two errors by which a library says that it gave up, and nothing about the input. One is the panic of
+    an extension written in Rust. pyo3, which `cryptography` and the timestamp library are built with, raises it as
+    ``pyo3_runtime.PanicException``. That class derives from BaseException, every extension has its own copy and none
+    exports it, so it is known by its name, and no ``except Exception`` holds it. The other is cryptography's
+    `InternalError`, whose text asks the reader to report a bug."""
     kind = type(exc)
-    return kind.__module__ == "pyo3_runtime" and kind.__name__ == "PanicException"
+    return isinstance(exc, InternalError) or (kind.__module__ == "pyo3_runtime" and kind.__name__ == "PanicException")
 
 
 class _panic_is_an_error:
-    """``with _panic_is_an_error():`` around a call that hands bytes of somebody else to such a library. A panic inside
-    leaves the block as a ValueError, so the handler that holds the library's ordinary errors holds this one too. Every
-    other exception, KeyboardInterrupt and SystemExit included, leaves the block unchanged.
+    """``with _panic_is_an_error():`` around a call that hands bytes of somebody else to such a library. A panic or an
+    `InternalError` inside leaves the block as a ValueError, so the handler that holds the library's ordinary errors
+    holds these too. Every other exception, KeyboardInterrupt and SystemExit included, leaves the block unchanged.
 
     WHY. A certificate `cryptography` loads and reads need not be one the timestamp library can read, and then that
     library panicked and `proofbundle verify` ended with a traceback instead of a failed anchor (fifth audit run of
@@ -276,7 +281,7 @@ class _panic_is_an_error:
         return None
 
     def __exit__(self, kind: Any, exc: "BaseException | None", trace: Any) -> bool:
-        if _is_library_panic(exc):
+        if _library_gave_up(exc):
             raise ValueError("a certificate or token the library cannot read") from None
         return False
 

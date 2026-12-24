@@ -220,7 +220,9 @@ def _require_issued_by(child, parent) -> None:
     from cryptography.x509.oid import SignatureAlgorithmOID  # noqa: PLC0415
 
     from .signature import _panic_is_an_error  # noqa: PLC0415
-    key, scheme = parent.public_key(), child.signature_algorithm_oid
+    with _panic_is_an_error():
+        key = parent.public_key()
+    scheme = child.signature_algorithm_oid
     if isinstance(child.signature_hash_algorithm, hashes.SHA1):
         signed = child.signature, child.tbs_certificate_bytes
         if isinstance(key, rsa.RSAPublicKey):   # PKCS #1 v1.5 or PSS

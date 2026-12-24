@@ -1,9 +1,11 @@
 """A certificate nobody can read gets the verdict of the place that reads it; it never ends the program.
 
 The libraries behind the timestamp anchor and the X.509 reader are written in Rust. Where they give up on their input
-they panic, and Python sees that as an exception that derives from BaseException, past every ``except Exception``. Each
-place that hands a certificate, a root, a chain or a token of somebody else to such a library is held here on its own:
-once with bytes the installed library may give up on, and once with the panic itself put in the library's place, so the
+they panic, and Python sees that as an exception that derives from BaseException, past every ``except Exception``.
+cryptography 42.0.0 and 44.0.3 have a second way to give up: an ``InternalError``, which is neither a ValueError nor an
+UnsupportedAlgorithm, for a certificate whose key says Ed448 or X448 and is as long as an Ed25519 key. Each place that
+hands a certificate, a root, a chain or a token of somebody else to such a library is held here on its own:
+once with bytes the installed library may give up on, and once with the error itself put in the library's place, so the
 second half does not depend on which library versions are installed. All keys and tokens are made in the tests.
 """
 import argparse
@@ -19,6 +21,8 @@ from unittest import mock
 
 import test_a_timestamp_signer_chains_to_a_root_of_the_relying_party as tsa
 from cryptography import x509
+from cryptography.exceptions import InternalError
+from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from proofbundle import signature
 from proofbundle.anchors import verify_anchors
@@ -49,6 +53,19 @@ def other(tag):
 UNREADABLE = {"a name no reader takes": 0x01, "a name only one reader takes": 0x1A}
 
 
+GAVE_UP = (Panic("x"), InternalError("Unknown OpenSSL error", []))
+_ED25519 = ed25519.Ed25519PrivateKey.generate()
+
+
+def key_says(kind, subject="Sub", issuer="Root", who="root", serial=3, ca=True):
+    """A certificate with an Ed25519 key whose algorithm says ``kind`` instead: 0x71 is Ed448, 0x6F is X448, and both
+    have longer keys. The algorithm is the same length, so one byte of the certificate is another."""
+    raw = tsa.der(tsa.cert(subject, issuer, _ED25519.public_key(), tsa.key(who), ca=ca, serial=serial))
+    ed = tsa.tlv(0x30, tsa.oid("1.3.101.112"))
+    assert raw.count(ed) == 1
+    return raw.replace(ed, ed[:-1] + bytes([kind]))
+
+
 def honest():
     good = tsa.leaf()
     return tsa.token(good, tsa.key("tsa"), [good])
@@ -72,6 +89,13 @@ class TestTheBoundary(unittest.TestCase):
             with signature._panic_is_an_error():
                 raise Panic("called `Result::unwrap()` on an `Err` value")
 
+    def test_an_internal_error_of_cryptography_becomes_one_too(self):
+        self.assertFalse(issubclass(InternalError, (ValueError, TypeError)))
+        with self.assertRaisesRegex(ValueError, "^a certificate or token the library cannot read$"):
+            with signature._panic_is_an_error():
+                raise InternalError("Unknown OpenSSL error", [])
+        self.assertIn(InternalError, signature._x509_lesefehler())
+
     def test_everything_else_leaves_it_unchanged(self):
         namesake = type("PanicException", (BaseException,), {"__module__": "somewhere"})
         for raised in (KeyboardInterrupt(), SystemExit(3), GeneratorExit(), namesake(), KeyError(1), ValueError("x")):
@@ -87,6 +111,8 @@ class TestTheBoundary(unittest.TestCase):
         readers = {"load_der_x509_certificate", "load_pem_x509_certificate", "decode_timestamp_response",
                    "verify_message", "verify_directly_issued_by", "tbs_precertificate_bytes",
                    "add_root_certificate", "add_intermediate_certificate", "tsa_certificate"}
+        # The other modules ask only a signer or numbers they checked themselves for a public key, never a certificate.
+        of_a_certificate = {"signature.py", "anchors_rfc3161.py", "adapters/sigstore_bundle.py"}
         inside, outside = {}, []
 
         def walk(node, held, where):
@@ -96,7 +122,8 @@ class TestTheBoundary(unittest.TestCase):
                 held = held or any(isinstance(i.context_expr, ast.Call)
                                    and getattr(i.context_expr.func, "id", None) == "_panic_is_an_error"
                                    for i in node.items)
-            if isinstance(node, ast.Attribute) and node.attr in readers:
+            if isinstance(node, ast.Attribute) and (node.attr in readers or (
+                    node.attr == "public_key" and path.relative_to(SRC).as_posix() in of_a_certificate)):
                 site = (path.relative_to(SRC).as_posix(), where, node.attr)
                 if held:
                     inside[site] = inside.get(site, 0) + 1
@@ -112,6 +139,7 @@ class TestTheBoundary(unittest.TestCase):
         self.assertEqual(inside, {
             ("anchors_rfc3161.py", "_load_der_cert", "load_der_x509_certificate"): 1,
             ("anchors_rfc3161.py", "_require_signer_path", "load_der_x509_certificate"): 1,
+            ("anchors_rfc3161.py", "_require_issued_by", "public_key"): 1,
             ("anchors_rfc3161.py", "_require_issued_by", "verify_directly_issued_by"): 1,
             ("anchors_rfc3161.py", "verify_rfc3161", "decode_timestamp_response"): 1,
             ("anchors_rfc3161.py", "verify_rfc3161", "verify_message"): 1,
@@ -122,10 +150,14 @@ class TestTheBoundary(unittest.TestCase):
             ("cli.py", "_build_rp_trust", "load_der_x509_certificate"): 1,
             ("policy.py", "_pinned_certificate_refusal", "load_der_x509_certificate"): 1,
             ("scitt_ccf.py", "_statement_key_selector", "load_der_x509_certificate"): 1,
+            ("signature.py", "_certificate_key_refusal", "public_key"): 1,
             (adapter, "_read_leaf", "load_der_x509_certificate"): 1,
+            (adapter, "_read_leaf", "public_key"): 1,
             (adapter, "_read_authorities", "load_der_x509_certificate"): 1,
+            (adapter, "_read_authorities", "public_key"): 1,
             (adapter, "_chain_problem", "verify_directly_issued_by"): 1,
             (adapter, "_sct_problem", "tbs_precertificate_bytes"): 1,
+            (adapter, "_sct_problem", "public_key"): 1,
             (adapter, "_verify_timestamp", "decode_timestamp_response"): 1,
             (adapter, "_verify_timestamp", "verify_message"): 1,
             (adapter, "_verify_timestamp", "add_root_certificate"): 1,
@@ -168,6 +200,33 @@ class TestTheAnchor(unittest.TestCase):
         with self.subTest("one only the timestamp library cannot read fails the check, whatever stands beside it"):
             self.assertIn("the library cannot read", self.fails(judge(honest(), [tsa.der(tsa.root()), other(0x1A)])))
 
+    def test_a_key_of_another_kind_than_it_says(self):
+        """The token is signed below a CA. Beside that CA stands a certificate of the same name whose key cannot be
+        read: the path is found past it, wherever it comes from, and without the honest CA there is none."""
+        sub = tsa.der(tsa.cert("Sub", "Root", tsa.key("sub").public_key(), tsa.key("root"), ca=True, serial=2))
+        signer = tsa.leaf("Sub", "sub")
+        tok = tsa.token(signer, tsa.key("tsa"), [signer])
+        self.fails(judge(tok, [tsa.der(tsa.root())]))
+        for kind in (0x71, 0x6F):
+            odd = key_says(kind)
+            with self.subTest(hex(kind), where="frozen"):
+                res = judge(tok, [tsa.der(tsa.root())], intermediateCertsDerB64=[tsa.b64(odd), tsa.b64(sub)])
+                self.assertEqual(res["status"], "PASS", res)
+                self.assertNotIn("OpenSSL", self.fails(judge(tok, [tsa.der(tsa.root())],
+                                                             intermediateCertsDerB64=[tsa.b64(odd)])))
+            with self.subTest(hex(kind), where="in the token"):
+                plain = tsa.cert("Sub", "Root", _ED25519.public_key(), tsa.key("root"), ca=True, serial=3)
+                carried = tsa.token(signer, tsa.key("tsa"), [signer, x509.load_der_x509_certificate(sub), plain])
+                self.assertEqual(judge(carried, [tsa.der(tsa.root())])["status"], "PASS")
+                res = judge(carried.replace(tsa.der(plain), odd), [tsa.der(tsa.root())])
+                self.assertEqual(res["status"], "PASS", res)
+            with self.subTest(hex(kind), where="a root in a direct call"):
+                self.fails(judge(honest(), [key_says(kind, "Root")]))
+                self.assertEqual(judge(honest(), [key_says(kind, "Root"), tsa.der(tsa.root())])["status"], "PASS")
+            with self.subTest(hex(kind), where="pinned"):
+                with self.assertRaisesRegex(PolicyError, "key the installed cryptography cannot read"):
+                    load_policy(policy(key_says(kind, "Root")))
+
     def test_the_archive_time_stamp(self):
         from types import SimpleNamespace
 
@@ -204,10 +263,16 @@ class TestTheAnchor(unittest.TestCase):
         with mock.patch.object(x509, "load_der_x509_certificate", side_effect=Panic("x")):
             with self.assertRaisesRegex(ValueError, "the library cannot read"):
                 anchors_rfc3161._require_signer_path(response, roots=[tsa.root()], untrusted=[])
-        child = mock.Mock(spec=["verify_directly_issued_by", "signature_algorithm_oid", "signature_hash_algorithm"])
-        child.verify_directly_issued_by.side_effect = Panic("x")
-        self.assertIn("the library cannot read",
-                      anchors_rfc3161._issue_refusal(child, tsa.root(), 0, tsa.root().not_valid_before_utc, True))
+        at = tsa.root().not_valid_before_utc
+        for error in GAVE_UP:
+            with self.subTest("the path", error=type(error).__name__):
+                child = mock.Mock(spec=["verify_directly_issued_by", "signature_algorithm_oid",
+                                        "signature_hash_algorithm"])
+                child.verify_directly_issued_by.side_effect = error
+                self.assertIn("the library cannot read", anchors_rfc3161._issue_refusal(child, tsa.root(), 0, at, True))
+                parent = mock.Mock(spec=["public_key"])
+                parent.public_key.side_effect = error
+                self.assertIn("the library cannot read", anchors_rfc3161._issue_refusal(tsa.leaf(), parent, 0, at, True))
 
 
 class TestAVerifierOfTheCaller(unittest.TestCase):
@@ -263,9 +328,11 @@ class TestThePins(unittest.TestCase):
                     _build_rp_trust(asked)
 
     def test_a_key_the_library_gives_up_on(self):
-        made = mock.Mock(spec=["public_key"])
-        made.public_key.side_effect = Panic("x")
-        self.assertIn("key the installed cryptography cannot read", signature._certificate_key_refusal(made))
+        for error in GAVE_UP:
+            made = mock.Mock(spec=["public_key"])
+            made.public_key.side_effect = error
+            self.assertEqual(signature._certificate_key_refusal(made), "key the installed cryptography cannot read "
+                             "(ValueError: a certificate or token the library cannot read)")
 
 
 class TestSigstoreAndScitt(unittest.TestCase):
@@ -279,6 +346,43 @@ class TestSigstoreAndScitt(unittest.TestCase):
                 sb._read_authorities(entry, "p")
             with self.assertRaisesRegex(sb._Fail, "not a well-formed X.509 certificate"):
                 sb._read_leaf(tsa.der(tsa.leaf()))
+
+    def test_a_key_of_another_kind_than_it_says(self):
+        import test_sigstore_trusted_root_certificate_fields_are_read_inside_the_reader as fields
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+        from proofbundle.adapters import sigstore_bundle as sb
+        for made, key, code, says, read in (
+                (fields._LEAF, fields._LEAF_KEY, "unsupported", "the leaf key is not one this module verifies with",
+                 sb._read_leaf),
+                (fields._CA, fields._CA_KEY, "", "certChain holds a certificate that does not parse",
+                 lambda raw: sb._read_authorities([{"certChain": {"certificates": [{"rawBytes": tsa.b64(raw)}]},
+                                                    "validFor": {"start": "2015-01-01T00:00:00Z"}}], "p"))):
+            raw = made.public_bytes(Encoding.DER)
+            spki = key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+            read(raw)
+            loaded = type("Loaded", (), {"public_key": mock.Mock(side_effect=InternalError("x", [])),
+                                         "__getattr__": lambda self, name, of=made: getattr(of, name)})()
+            for how, data, library in (("the bytes", raw.replace(spki, spki.replace(b"\x2b\x65\x70", b"\x2b\x65\x71")),
+                                        contextlib.nullcontext()),
+                                       ("the error", raw, mock.patch.object(x509, "load_der_x509_certificate",
+                                                                            return_value=loaded))):
+                with self.subTest(says, how=how), library:
+                    with self.assertRaisesRegex(sb._Fail if code else sb._Unreadable, says) as seen:
+                        read(data)
+                    self.assertNotIn("OpenSSL", str(seen.exception))
+                    if code:
+                        self.assertEqual(seen.exception.check, code)
+
+    def test_an_error_of_our_own_key_reader_is_not_taken_for_a_bad_certificate(self):
+        import test_sigstore_trusted_root_certificate_fields_are_read_inside_the_reader as fields
+        from cryptography.hazmat.primitives.serialization import Encoding
+
+        from proofbundle.adapters import sigstore_bundle as sb
+        for error in (KeyError("x"), TypeError("x")):
+            with self.subTest(type(error).__name__), mock.patch.object(sb, "_read_key", side_effect=error):
+                with self.assertRaises(type(error)):
+                    sb._read_leaf(fields._LEAF.public_bytes(Encoding.DER))
 
     def test_the_chain_and_the_signed_certificate_timestamp(self):
         from types import SimpleNamespace
@@ -298,6 +402,26 @@ class TestSigstoreAndScitt(unittest.TestCase):
             def tbs_precertificate_bytes(self):
                 raise Panic("x")
         self.assertIn("cannot be rebuilt", sb._sct_problem(SimpleNamespace(cert=Cert()), tsa.root(), ()))
+        for error in GAVE_UP:
+            issuer = mock.Mock(spec=["public_key"])
+            issuer.public_key.side_effect = error
+            whole = SimpleNamespace(cert=SimpleNamespace(extensions=mock.Mock(), tbs_precertificate_bytes=b""))
+            self.assertIn("the key of the leaf's issuer cannot be read", sb._sct_problem(whole, issuer, ()))
+        for error in (InternalError("x", []), TypeError("x"), ValueError("x")):
+            class Sct:
+                log_id, timestamp = b"i", tsa.root().not_valid_before_utc.replace(tzinfo=None)
+                version, entry_type = x509.certificate_transparency.Version.v1, \
+                    x509.certificate_transparency.LogEntryType.PRE_CERTIFICATE
+
+                @property
+                def signature_hash_algorithm(self, error=error):
+                    raise error
+            whole.cert.extensions.get_extension_for_class.return_value.value = [Sct()]
+            log = mock.Mock(log_id=b"i", base_url="log")
+            log.key.kind = "p256"
+            with mock.patch.object(sb, "_find_log", return_value=log):
+                self.assertIn("declares a signature algorithm this verifier does not read",
+                              sb._sct_problem(whole, tsa.root(), (log,)))
 
     @_needs_tsa
     def test_the_timestamp(self):
@@ -390,9 +514,10 @@ class TestTheCommand(unittest.TestCase):
                 made.return_value.parse_args.return_value = argparse.Namespace(func=mock.Mock(side_effect=raised))
                 with contextlib.redirect_stderr(io.StringIO()) as err:
                     return main([]), err.getvalue()
-        code, err = run(Panic("x"))
-        self.assertEqual(code, 2)
-        self.assertIn("treated as malformed input", err)
+        for error in GAVE_UP:
+            code, err = run(error)
+            self.assertEqual(code, 2)
+            self.assertIn("treated as malformed input", err)
         for raised in (KeyboardInterrupt, SystemExit):
             with self.subTest(raised.__name__), self.assertRaises(raised):
                 run(raised())
