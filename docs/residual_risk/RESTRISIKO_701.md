@@ -14,7 +14,7 @@ The independent Rust verifier takes `rsa` 0.10.0, `ed25519-dalek` 3.0.0 with `cu
 
 ## Named exceptions of 7.0.1
 
-By the owner's choice A on card OA-666ef3becb (2026-12-18), and for exception (iv) on card OA-e0533f133d (2026-12-19), with exception (v) as proposed on 2026-12-23, recorded in RELEASE.md under “Named exceptions for 7.0.1 only”:
+By the owner's choice A on card OA-666ef3becb (2026-12-18), and for exception (iv) on card OA-e0533f133d (2026-12-19), with exception (v) as proposed on 2026-12-23 and extended by the owner's choice A on card OA-2b4e4c153a (2026-12-24), recorded in RELEASE.md under “Named exceptions for 7.0.1 only”:
 
 | Id | Stage | In plain words | Recorded in |
 |---|---|---|---|
@@ -22,11 +22,11 @@ By the owner's choice A on card OA-666ef3becb (2026-12-18), and for exception (i
 | SIGNING-ORDER-AS-IN-7.0.0-01 | P3 | Exception (iii): the pre-tag receipt and the readiness evidence of the short soak and the Rust differential are measured on the candidate with unsigned bodies and signed in one act afterwards, as for 7.0.0. | RELEASE.md, exception (iii) |
 | CANDIDATE-LOCAL-UNTIL-RELEASE-GO-01 | P3 | Exception (i): the candidate of this security release exists only in a local branch until the owner's release GO; every other stash entry and local branch is checked as RELEASE.md asks. | RELEASE.md, exception (i) |
 | AUDIT-REPORT-AFTER-THE-GATE-01 | P3 | Exception (iv): the commit after the gated candidate adds the report of the deep-gate run under `audit_artifacts/701/` and nothing else; the verdict of the run holds for that commit only when `git diff --name-only` between the two commits lists Markdown files directly under `audit_artifacts/701/` and no other path. | RELEASE.md, exception (iv) |
-| DEEP-GATE-WITHOUT-RUNNER-SIGNATURE-01 | P2 | Exception (v): the audit runner that has to sign a full deep-gate verdict cannot measure its five parts of the run for this repository, because it reads their files from the examined tree and those files are not there. The exception applies only if every other part of the run is measured, no finding at P0 or P1 is confirmed or remains undecided, every finding at P2 or P3 that is confirmed or remains undecided is named in the report and on the signing card, and the verdict is `PARTIAL_GATE_NO_WITHSTANDS`. Where the stage is disputed, the higher one counts. The release may proceed on that record only after the owner accepts this exception by name and the result's SHA-256 on the signing card. The signature of the runner is planned for the next release. | RELEASE.md, exception (v) |
+| DEEP-GATE-WITHOUT-RUNNER-SIGNATURE-01 | P2 | Exception (v): the audit runner that has to sign a full deep-gate verdict cannot measure its five parts of the run for this repository, because it reads their files from the examined tree and those files are not there. The exception applies only if every other part of the run is measured, no finding at P0 or P1 is confirmed or remains undecided, apart from a finding at P1 that its rule counts as P2 (measured in the published 7.0.0 as well, and by the answer of each of the three jurors no false record gets through), every finding at P2 or P3 that is confirmed or remains undecided and every finding counted as P2 is named in the report and on the signing card, and the verdict is `PARTIAL_GATE_NO_WITHSTANDS`. Where the stage is disputed, the higher one counts. The release may proceed on that record only after the owner accepts this exception by name and the result's SHA-256 on the signing card. The signature of the runner is planned for the next release. | RELEASE.md, exception (v) |
 
 ## Named limits of 7.0.1
 
-A finding at P0 or P1 under the release standard (one that changes a verdict, an exit code, a bound or a security property) would stop the release. Where an independent reviewer gave a finding a higher stage under its own scale, the column says so.
+A finding at P0 or P1 under the release standard (one that changes a verdict, an exit code, a bound or a security property) would stop the release, apart from a finding at P1 that exception (v) counts as P2. Where an independent reviewer gave a finding a higher stage under its own scale, the column says so.
 
 | Id | Stage | In plain words | Recorded in |
 |---|---|---|---|
