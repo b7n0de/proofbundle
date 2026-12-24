@@ -201,5 +201,120 @@ class TheRsaPublicExponentsOpenSslTakes(unittest.TestCase):
                                      ([status, SHOWN[want[1]]], EXIT[status]), p.stderr)
 
 
+@unittest.skipUnless(HAS_CBOR2, "the [scitt] extra is not installed")
+class AnRsaKeyWithAnEvenModulus(unittest.TestCase):
+    """The rsa crate panics on an even modulus (0.10.0, `PublicKey::new_unchecked`: "n must be odd"), where 0.9 computed
+    with it. `cryptography` loads such a key and OpenSSL verifies nothing with it. So both verifiers answer
+    `statement_signature_invalid`, and the Rust one ends with the exit code of that answer, not with that of a panic.
+    The key is a real one whose modulus is changed in place, in the leaf certificate and in the relying-party SPKI: the
+    reader compares the two and does not check the certificate's own signature. Made here at run time."""
+
+    def test_both_verifiers_say_that_the_signature_does_not_verify(self):
+        from cryptography.hazmat.primitives import hashes  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa  # noqa: PLC0415
+
+        from proofbundle.scitt_ccf import _sig_structure, verify_statement_signature  # noqa: PLC0415
+        binary = _pb_verify_rs.binary_or_skip()
+        gen = _generator()
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        n = key.public_key().public_numbers().n
+        old = n.to_bytes(256, "big")
+        cert, spki = gen.certificate(key), gen.spki(key)
+        self.assertEqual((cert.count(old), spki.count(old)), (1, 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "statement.cbor"
+            for what, modulus, want in (("the real, odd modulus", n, ("confirmed", True)),
+                                        ("one less", n - 1, ("statement_signature_invalid", False)),
+                                        ("a power of two", 1 << 2047, ("statement_signature_invalid", False))):
+                new = modulus.to_bytes(256, "big")
+                prot = gen.Builder.cbor_map([(b"\x01", b"\x38\x24"), (gen.uint(258), gen.uint(-16)),
+                                             (gen.uint(33), gen.bstr(cert.replace(old, new)))])
+                payload = b"\x11" * 32
+                sig = key.sign(_sig_structure(prot, payload),
+                               padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256())
+                for form, signature in (("the signature of the real key", sig), ("the number 1", b"\x01")):
+                    if want[1] and form == "the number 1":
+                        continue
+                    with self.subTest(modulus=what, signature=form):
+                        statement = b"\xd2\x84" + gen.bstr(prot) + b"\xa0" + gen.bstr(payload) + gen.bstr(signature)
+                        rp_key = spki.replace(old, new)
+                        self.assertEqual(verify_statement_signature(statement, statement_keys=[rp_key]), want)
+                        path.write_bytes(statement)
+                        p = subprocess.run([str(binary), "verify-scitt-statement-signature", str(path), rp_key.hex()],
+                                           capture_output=True, text=True, timeout=60)
+                        self.assertEqual((p.stdout.split(), p.returncode), ([want[0], SHOWN[want[1]]], EXIT[want[0]]),
+                                         p.stderr)
+
+
+def _der(tag: int, body: bytes) -> bytes:
+    size = len(body)
+    if size < 128:
+        return bytes([tag, size]) + body
+    length = size.to_bytes((size.bit_length() + 7) // 8, "big")
+    return bytes([tag, 128 | len(length)]) + length + body
+
+
+def _rsa_spki(n: int, e: int) -> bytes:
+    """The SubjectPublicKeyInfo of any two numbers, also of two that `cryptography` builds no key from."""
+    numbers = _der(0x30, b"".join(_der(0x02, v.to_bytes(v.bit_length() // 8 + 1, "big")) for v in (n, e)))
+    algorithm = _der(0x30, bytes.fromhex("06092a864886f70d0101010500"))
+    return _der(0x30, algorithm + _der(0x03, b"\x00" + numbers))
+
+
+def _content(der: bytes) -> bytes:
+    """What the outermost SEQUENCE of `der` holds."""
+    return der[2:] if der[1] < 128 else der[2 + (der[1] & 127):]
+
+
+@unittest.skipUnless(HAS_CBOR2, "the [scitt] extra is not installed")
+class TheRsaNumbersThatMakeAKey(unittest.TestCase):
+    """The Rust verifier (`key_from_spki` in its scitt.rs) holds the two RSA numbers to what `cryptography` asks before it
+    builds a key: n at least 3, e odd, at least 3 and below n. A mutation run on 2026-12-22 showed that no test noticed when
+    the check for an even e was gone. Each line below sits on one side of one of these bounds. The statement is signed by a
+    real key whose certificate and relying-party SPKI then name the numbers of the line. Made here at run time."""
+
+    def test_both_verifiers_draw_the_same_line(self):
+        from cryptography.hazmat.primitives import hashes  # noqa: PLC0415
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa  # noqa: PLC0415
+
+        from proofbundle.scitt_ccf import _sig_structure, verify_statement_signature  # noqa: PLC0415
+        binary = _pb_verify_rs.binary_or_skip()
+        gen = _generator()
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        n = key.public_key().public_numbers().n
+        cert, own = gen.certificate(key), gen.spki(key)
+        self.assertEqual(_rsa_spki(n, 65537), own)
+        body = _content(cert)
+        tbs_size = 4 + int.from_bytes(body[2:4], "big")
+        self.assertEqual((body[:2], cert.count(own)), (b"\x30\x82", 1))
+        tbs, signed = _content(body[:tbs_size]), body[tbs_size:]
+        no_key, no_match = ("needs_rp_trust", None), ("statement_signature_invalid", False)
+        payload = b"\x11" * 32
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "statement.cbor"
+            for what, modulus, e, want in (
+                    ("the real numbers", n, 65537, ("confirmed", True)),
+                    ("e = 1", n, 1, no_key), ("e = 2", n, 2, no_key), ("e = 3", n, 3, no_match),
+                    ("e even", n, 65538, no_key), ("e = n - 2", n, n - 2, no_match), ("e = n - 1", n, n - 1, no_key),
+                    ("e = n", n, n, no_key), ("e = n + 2", n, n + 2, no_key),
+                    ("n = 1", 1, 3, no_key), ("n = 3", 3, 3, no_key), ("n = 5", 5, 3, no_match)):
+                with self.subTest(what):
+                    spki = _rsa_spki(modulus, e)
+                    leaf = _der(0x30, _der(0x30, tbs.replace(own, spki)) + signed)
+                    if e == 65537:
+                        self.assertEqual(leaf, cert)
+                    prot = gen.Builder.cbor_map([(b"\x01", b"\x38\x24"), (gen.uint(258), gen.uint(-16)),
+                                                 (gen.uint(33), gen.bstr(leaf))])
+                    sig = key.sign(_sig_structure(prot, payload),
+                                   padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256())
+                    statement = b"\xd2\x84" + gen.bstr(prot) + b"\xa0" + gen.bstr(payload) + gen.bstr(sig)
+                    self.assertEqual(verify_statement_signature(statement, statement_keys=[spki]), want)
+                    path.write_bytes(statement)
+                    p = subprocess.run([str(binary), "verify-scitt-statement-signature", str(path), spki.hex()],
+                                       capture_output=True, text=True, timeout=60)
+                    self.assertEqual((p.stdout.split(), p.returncode), ([want[0], SHOWN[want[1]]], EXIT.get(want[0], 3)),
+                                     p.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

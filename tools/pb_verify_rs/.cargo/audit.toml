@@ -2,44 +2,12 @@
 # job in .github/workflows/ci.yml. cargo-audit reads .cargo/audit.toml from the directory it runs in, not
 # from the directory of --file (measured with cargo-audit 0.22.2), so that step runs in this directory.
 #
-# Exceptions are listed here and nowhere else: never as an --ignore flag in a workflow.
+# Exceptions are listed here and nowhere else: never as an --ignore flag in a workflow. An entry names the advisory, why
+# it does not apply to this build, and a review date.
 #
-# RUSTSEC-2023-0071, rsa, "Marvin Attack: potential key recovery through timing sidechannels".
-#   What it says: the timing of operations with an RSA PRIVATE key leaks information about that key.
-#   No patched version exists (patched = [] in rustsec/advisory-db at e2111519, read 2026-09-27;
-#   rsa 0.9.10 and 0.10.0-rc.18 affected).
-#   Why it does not apply here: pb_verify_rs uses rsa for verification only.
-#   - Source: the rsa items used are RsaPublicKey, Pss, BigUint and the trait PublicKeyParts; no
-#     private-key type and no signing or decryption call.
-#   - Binary: the release build links only public-key verification from rsa (Pss::verify,
-#     emsa_pss_verify, emsa_pss_verify_salt, mgf1_xor, RsaPublicKey::new_with_max_size, read with nm);
-#     no private-key symbol.
-#   - Input: a public SubjectPublicKeyInfo, given as hex; the verifier never reads a private key.
-#   The rsa crate arrives with the scitt-ccf/v1 statement signature port (PR 290). Until it lands, the
-#   Cargo.lock here does not carry rsa and this entry changes nothing (measured on main's Cargo.lock:
-#   exit 0 with and without it).
-#   Decided by the owner on 2026-09-27. Review by 2026-12-27, or earlier when rsa publishes a fix or
-#   pb_verify_rs starts to use an rsa private key: then this entry is wrong and goes.
-#
-# RUSTSEC-2026-0620, curve25519-dalek, "Scalar Multiplication Arithmetic Bug in AVX-512 Backend".
-#   What it says: the AVX-512 (IFMA) backend of curve25519-dalek before 5.1.0 computes some scalar
-#   multiplications wrongly. Published 2026-11-29; patched in 5.1.0.
-#   Why the upgrade is not open: ed25519-dalek 2.2.0, which brings curve25519-dalek 4.1.3 into this lock,
-#   requires curve25519-dalek ^4; `cargo update -p curve25519-dalek --precise 5.1.0` ends with rc 101, and
-#   only ed25519-dalek 3.0.0, a major version change, accepts 5.x (measured 2026-11-30).
-#   Why it does not apply here: our build does not compile the AVX-512 backend.
-#   - Source of curve25519-dalek 4.1.3: build.rs sets cfg(nightly) only for a nightly rustc; the module
-#     backend::vector::ifma stands under #[cfg(nightly)], and every dispatch to it under
-#     cfg(all(curve25519_dalek_backend = "simd", nightly)).
-#   - Toolchain: rust-toolchain.toml here pins the stable release 1.95.0.
-#   - Binary: the release build's libcurve25519_dalek rlib holds no symbol naming avx512ifma and does hold
-#     the AVX2 symbols, read with nm -C (measured 2026-11-30, the same for formal/z381_pruefentscheidung).
-#   The premise is not taken from this comment: scripts/rust_audit_premise.py checks it on every run of the
-#   rust-parity job, right after the build, and fails the job when the toolchain is no exact stable
-#   release, when an avx512ifma symbol is built, when the AVX2 counter-check finds nothing, when the lock
-#   no longer needs the entry, or when the review date has passed.
-#   Listed under the order of 2026-11-30 (way B: the upgrade needs a major version change).
-#   Review by 2026-12-29, or earlier when ed25519-dalek 3 is taken up or the toolchain becomes a
-#   nightly: then this entry is wrong and goes.
+# NONE IS LISTED. The two entries of 7.0.0 went on 2026-12-22, because the lock carries the versions with the fix:
+# RUSTSEC-2023-0071 (rsa, patched in 0.10.0) with rsa 0.10.0, and RUSTSEC-2026-0620 (curve25519-dalek, patched in 5.1.0)
+# with curve25519-dalek 5.1.0, which ed25519-dalek 3.0.0 brings. The file stays although its list is empty: where it is
+# absent, cargo-audit reads an audit.toml from CARGO_HOME instead.
 [advisories]
-ignore = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0620"]
+ignore = []

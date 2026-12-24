@@ -50,9 +50,10 @@ the same number, from that path. Each is exit 2 with its reason, never 0.
 
 `--self-test` proves each of these with lock files it writes into temporary directories (so the
 repository carries no fixture), through the gate itself: a lock holding personnummer 0.1.0 fails the
-gate although `--deny warnings` exits 0; a lock holding rsa 0.9.10 (RUSTSEC-2023-0071, one of the listed
-exceptions, which PR 290 brings into Cargo.lock) passes next to the checked-in audit.toml with
-vulnerabilities.count 0 and no warning, and fails without it; smallvec 1.6.0 in the sparse spelling
+gate although `--deny warnings` exits 0; a lock holding rsa 0.9.10 (RUSTSEC-2023-0071) passes next to an
+audit.toml the case writes with that ID listed, with vulnerabilities.count 0 and no warning, and fails
+without it, so these two cases hold whichever exceptions the checked-in file lists, none included;
+smallvec 1.6.0 in the sparse spelling
 fails naming RUSTSEC-2021-0003; a git source fails; an audit.toml with a `[target]` table is refused; a
 yanked lookup that fails (a crate the index does not carry) is exit 2; curve25519-dalek 4.1.2 fails
 against the fetched database and ends the gate with 2 against a database with no advisories, a
@@ -723,7 +724,8 @@ def self_test(directory: Path, cargo: str, no_fetch: bool, listed_lock: str | No
     """Each case in a fresh temporary directory, through the gate itself. Returns 0 only when every case
     holds. The cases that are not about the yanked check skip it (`--no-yanked`), because a failed yanked
     lookup is exit 2 (F3) and the index does not carry personnummer; the gate never skips it."""
-    toml = directory / ".cargo" / "audit.toml"
+    eingecheckt = (directory / ".cargo" / "audit.toml").read_text(encoding="utf-8")
+    gelistet = '[advisories]\nignore = ["RUSTSEC-2023-0071"]\n'
     geliehen = Path(listed_lock).read_text(encoding="utf-8") if listed_lock else _lock_with("rsa", "0.9.10")
     curve = _lock_with("curve25519-dalek", "4.1.2")
     faelle = [
@@ -731,39 +733,39 @@ def self_test(directory: Path, cargo: str, no_fetch: bool, listed_lock: str | No
         #  exit codes that hold, texts the output must name, database: None for the fetched one,
         #  "empty", "stale", "edited", "changed", "planted" or "missing" for one the case builds, or leaves out,
         #  in its directory)
-        ("a notice-class advisory fails the gate", _lock_with("personnummer", "0.1.0"), "", None, False,
+        ("a notice-class advisory fails the gate", _lock_with("personnummer", "0.1.0"), eingecheckt, None, False,
          {1}, ["notice RUSTSEC-2020-0166"], None),
-        ("the listed exception passes next to audit.toml", geliehen, "", None, False,
+        ("a listed exception passes next to the audit.toml that lists it", geliehen, gelistet, None, False,
          {0}, ["vulnerabilities.count 0, warnings {}"], None),
         ("the same lock without audit.toml fails the gate", geliehen, None, None, False,
          {1}, ["vulnerability RUSTSEC-2023-0071"], None),
         ("F1: a crates.io package in the sparse spelling is audited",
-         _lock_with("smallvec", "1.6.0", CRATES_IO_SPARSE), "", None, False, {1}, ["RUSTSEC-2021-0003"], None),
+         _lock_with("smallvec", "1.6.0", CRATES_IO_SPARSE), eingecheckt, None, False, {1}, ["RUSTSEC-2021-0003"], None),
         ("F1: a package from a git source fails the gate",
          _lock_with("smallvec", "1.6.0", "git+https://github.com/servo/rust-smallvec?tag=v1.6.0"
-                    "#0123456789abcdef0123456789abcdef01234567"), "", None, False, {1}, ["git+https://"], None),
+                    "#0123456789abcdef0123456789abcdef01234567"), eingecheckt, None, False, {1}, ["git+https://"], None),
         ("F2: audit.toml with a [target] table is refused", _lock_with("grep-cli", "0.1.5"),
-         '\n[target]\nos = ["linux"]\n', None, False, {1}, ["[target]"], None),
+         eingecheckt + '\n[target]\nos = ["linux"]\n', None, False, {1}, ["[target]"], None),
         ("F3: a yanked lookup that fails ends the gate with 2",
-         _lock_with("pb-verify-rs-self-test-no-such-crate", "0.0.1"), "", None, True, {2},
+         _lock_with("pb-verify-rs-self-test-no-such-crate", "0.0.1"), eingecheckt, None, True, {2},
          ["couldn't check if the package is yanked"], None),
-        ("C3: curve25519-dalek 4.1.2 fails against the fetched database", curve, "", None, False, {1},
+        ("C3: curve25519-dalek 4.1.2 fails against the fetched database", curve, eingecheckt, None, False, {1},
          ["vulnerability RUSTSEC-2024-0344"], None),
-        ("C3: the same lock against a database with no advisories ends the gate with 2", curve, "", None, False,
+        ("C3: the same lock against a database with no advisories ends the gate with 2", curve, eingecheckt, None, False,
          {2}, ["advisory-count 0"], "empty"),
-        ("C3: a database fetched longer ago than the bound ends the gate with 2", curve, "", None, False, {2},
+        ("C3: a database fetched longer ago than the bound ends the gate with 2", curve, eingecheckt, None, False, {2},
          ["last fetched"], "stale"),
-        ("C3: a missing database ends the gate with 2", curve, "", None, False, {2}, ["does not exist"],
+        ("C3: a missing database ends the gate with 2", curve, eingecheckt, None, False, {2}, ["does not exist"],
          "missing"),
         ("C3: the fetched database with RUSTSEC-2024-0344 deleted from its worktree ends the gate with 2", curve,
-         "", None, False, {2}, ["worktree"], "edited"),
+         eingecheckt, None, False, {2}, ["worktree"], "edited"),
         ("C3: the fetched database with RUSTSEC-2024-0344 changed in its worktree ends the gate with 2", curve,
-         "", None, False, {2}, ["worktree"], "changed"),
+         eingecheckt, None, False, {2}, ["worktree"], "changed"),
         ("C3: the fetched database with an untracked advisory in its worktree ends the gate with 2", curve,
-         "", None, False, {2}, ["worktree"], "planted"),
+         eingecheckt, None, False, {2}, ["worktree"], "planted"),
     ]
     fehler = 0
-    for name, inhalt, toml_zusatz, config, yanked, erlaubt, muss_nennen, datenbank in faelle:
+    for name, inhalt, toml_text, config, yanked, erlaubt, muss_nennen, datenbank in faelle:
         with tempfile.TemporaryDirectory() as tmp:
             ort = Path(tmp)
             # A database the case builds has no remote to fetch from, so it is read as it stands.
@@ -790,10 +792,9 @@ def self_test(directory: Path, cargo: str, no_fetch: bool, listed_lock: str | No
                 elif datenbank != "missing":
                     _database_without_advisories(ort, FETCH_AGE_BOUND + 600 if datenbank == "stale" else 0)
             (ort / "Cargo.lock").write_text(inhalt, encoding="utf-8")
-            if toml_zusatz is not None:
+            if toml_text is not None:
                 (ort / ".cargo").mkdir()
-                (ort / ".cargo" / "audit.toml").write_text(toml.read_text(encoding="utf-8") + toml_zusatz,
-                                                           encoding="utf-8")
+                (ort / ".cargo" / "audit.toml").write_text(toml_text, encoding="utf-8")
             if config is not None:
                 (ort / ".cargo").mkdir(exist_ok=True)
                 (ort / ".cargo" / "config.toml").write_text(config, encoding="utf-8")
@@ -820,7 +821,8 @@ def main(argv=None) -> int:
     parser.add_argument("--self-test", action="store_true",
                         help="prove every case on temporary lock files instead of judging --lock")
     parser.add_argument("--listed-lock", default=None,
-                        help="with --self-test: the lock to use for the listed-exception cases")
+                        help="with --self-test: the lock for the two listed-exception cases; RUSTSEC-2023-0071 has "
+                             "to be its only advisory")
     args = parser.parse_args(argv)
     try:
         if args.self_test:
