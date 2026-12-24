@@ -764,7 +764,7 @@ def _read_authorities(entries: Any, path: str) -> Tuple[_Authority, ...]:
                 list(cert.extensions)
         except _x509_lesefehler() as exc:
             raise _Unreadable(f"{p}.certChain holds a certificate that does not parse: {exc}") from None
-        # A pinned certificate is a pinned key: one a signature needs no secret for is refused at the load, like a key.
+        # A pinned certificate is a pinned key: one whose key SPEC section 4b refuses is refused at the load, like a key.
         for j, cert in enumerate(chain):
             refusal = _certificate_key_refusal(cert)
             if refusal is not None:
