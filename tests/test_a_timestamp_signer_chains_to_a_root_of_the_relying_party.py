@@ -567,7 +567,7 @@ class TestAPinnedCertificateIsAPinnedKey(unittest.TestCase):
         for why, kw in {"y = 1": dict(y=1), "g = 1": dict(g=1), "y = 0": dict(y=0), "g of another order": dict(g=2),
                         "y of another order": dict(y=2)}.items():
             with self.subTest(why):
-                self.assertIn("outside the subgroup of order q or trivial in it", refusal(**kw))
+                self.assertIn("g or y trivial or outside the subgroup of order q", refusal(**kw))
 
     def test_an_elliptic_curve_with_points_of_small_order_and_an_unknown_kind(self):
         for curve in (ec.SECP256R1(), ec.SECP384R1(), ec.SECP521R1(), ec.SECP256K1(), ec.BrainpoolP256R1()):

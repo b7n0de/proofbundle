@@ -257,15 +257,16 @@ def _x509_lesefehler() -> "tuple[type[BaseException], ...]":
 def _certificate_key_refusal(cert: Any) -> "str | None":
     """Why the key of an X.509 certificate cannot carry trust, or None when this rule knows no reason.
 
-    A pinned certificate is a pinned key, so it gets the question a pinned key gets: is there a signature under it that
-    needs no secret at all? THE LIST IS CLOSED and names forms, not strength. Refused are an Ed25519 key
+    A pinned certificate is a pinned key, so its key is held to the rule below (SPEC section 4b). THE LIST IS CLOSED and
+    names forms, not strength. Refused are an Ed25519 key
     :func:`ed25519_trust_anchor_weakness` names; an Ed448 key of small order or with a non-canonical encoding (under
     y = 0 one constant signature verified every message, cryptography 42.0.8 and 49.0.0); an RSA key whose exponent is
     even, below 3 or above 256 bits, or returns the message 2 unchanged, or whose modulus is below 3 or above 16384
     bits; a DSA key whose p is above 4096 bits, whose q is no probable prime of 160, 224 or 256 bits or whose g or y is
     trivial or outside the subgroup of order q; an EC key on a binary curve, where points of small order exist
-    (cryptography 42 loads one); a key of any other kind; and a key the installed cryptography cannot read. A key whose secret is known or can be computed, a modulus somebody can
-    factor for example, is NOT recognised here: which certificate is pinned stays the decision of the relying party.
+    (cryptography 42 loads one); a key of any other kind; and a key the installed cryptography cannot read. A key whose
+    secret is known or can be computed, a modulus somebody can factor for example, is NOT recognised here: which
+    certificate is pinned stays the decision of the relying party.
 
     The kind is decided by the class of the key, not by ``public_key_algorithm_oid``, which cryptography has only since
     43, and the package allows 42. ``cert`` is a loaded ``cryptography`` certificate. THE RULE ANSWERS FOR EVERY ONE and
@@ -301,7 +302,7 @@ def _certificate_key_refusal(cert: Any) -> "str | None":
         if p.bit_length() > _DSA_MAX_BITS or q.bit_length() not in _DSA_SUBGROUP_BITS or not _is_probable_prime(q):
             return "DSA key whose p is above 4096 bits or whose q is no prime of 160, 224 or 256 bits"
         if not (1 < g < p and 1 < y < p and pow(g, q, p) == 1 and pow(y, q, p) == 1):
-            return "DSA key outside the subgroup of order q or trivial in it, a signature under it needs no private key"
+            return "DSA key with g or y trivial or outside the subgroup of order q"
         return None
     if isinstance(key, ec.EllipticCurvePublicKey):
         binary = key.curve.name.startswith("sect")

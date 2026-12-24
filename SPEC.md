@@ -198,9 +198,8 @@ holds it with a library that answers yes to everything. Since 7.0.1 the rule nam
 a key as well (`non-point`), so a pin of it is refused where it is pinned, as a
 mixed-order key is; before, the trust-policy loader took such a pin and it then verified
 nothing. A certificate a relying party pins (a TSA root, the certificate chains of a Sigstore
-trusted root) is a pinned key: since 7.0.1 it is refused at load when its key has a form under
-which a signature needs no secret at all, or a form this package does not judge. The list is
-closed: an Ed25519 key this section refuses; an Ed448 key of small order or with a non-canonical
+trusted root) is a pinned key: since 7.0.1 it is refused at load when its key falls under the
+closed rule that follows: an Ed25519 key this section refuses; an Ed448 key of small order or with a non-canonical
 encoding; an RSA key whose exponent is even, below 3 or above 256 bits, or returns the message 2
 unchanged, or whose modulus is below 3 or above 16384 bits; a DSA key whose p is above 4096 bits, whose q is
 no prime of 160, 224 or 256 bits, or whose g or y is trivial or outside the subgroup of order q;
