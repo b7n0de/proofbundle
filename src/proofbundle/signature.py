@@ -19,7 +19,7 @@ import functools
 import hashlib
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -233,6 +233,25 @@ def _is_probable_prime(n: int) -> bool:
         else:
             return False
     return True
+
+
+def _x509_lesefehler() -> "tuple[type[BaseException], ...]":
+    """Every exception cryptography's X.509 reader raises for bytes it cannot read, at the load or at the first
+    access of a field it decodes lazily. ONE SET FOR EVERY READER OF A CERTIFICATE (deep gate 6.6.0 at c3472f6f, L6
+    Z8, P1): the leaf reader caught `InvalidVersion` and the reader of the trusted root's CA and TSA chains did not,
+    so a CA certificate with version value 3 raised a bare `InvalidVersion` out of `verify_sigstore_bundle`. Each
+    reader had its own list; a list per reader is a list that one reader forgets.
+
+    The set is measured, not recalled: a generator that replaces every byte of a CA and of a leaf certificate by four
+    values found two more forms already present before 6.6.0, a `KeyError` from the name decoder for a string tag it
+    maps to no type, and a `TypeError` from `NameAttribute` for a BitString under another attribute type. Every
+    reader's `try` holds only cryptography's accessors, so neither can stand for an error of this module.
+
+    It stands here, in the verification core, because the timestamp verifier asks it too, and a core module imports no
+    adapter (scripts/core_layer_gate.py)."""
+    from cryptography import x509  # noqa: PLC0415
+    return (ValueError, TypeError, KeyError, UnsupportedAlgorithm, x509.InvalidVersion, x509.DuplicateExtension,
+            x509.UnsupportedGeneralNameType)
 
 
 def _certificate_key_refusal(cert: Any) -> "str | None":

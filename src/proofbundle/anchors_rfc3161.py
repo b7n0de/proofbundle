@@ -54,18 +54,36 @@ def _usable_roots(roots: list, at) -> list:
     return usable
 
 
+def _der_element(buf: bytes, pos: int, end: int) -> "tuple[int, int]":
+    """Where the content of the DER element at ``buf[pos:end]`` starts, and where the element ends: definite,
+    shortest-form lengths and low tag numbers only; anything else raises ValueError. It stands here because this module
+    is part of the verification core and imports no module outside it (scripts/core_layer_gate.py)."""
+    if end - pos < 2 or buf[pos] & 0x1F == 0x1F:
+        raise ValueError("a certificate of the path is not DER")
+    length, pos = buf[pos + 1], pos + 2
+    if length & 0x80:
+        n = length & 0x7F
+        if not 1 <= n <= 4 or end - pos < n or buf[pos] == 0:
+            raise ValueError("a certificate of the path is not DER")
+        length, pos = int.from_bytes(buf[pos:pos + n], "big"), pos + n
+        if length < 0x80:
+            raise ValueError("a certificate of the path is not DER")
+    if end - pos < length:
+        raise ValueError("a certificate of the path is not DER")
+    return pos, pos + length
+
+
 def _written_names(cert) -> "tuple[bytes, bytes]":
     """Issuer and subject of a loaded certificate as the bytes that stand in its signed part (RFC 5280 section 4.1): an
     optional version, then serial number, signature algorithm, issuer, validity, subject. Read as bytes, because section
     4.1.2.4 asks for the same encoding."""
-    from .scitt_ccf import _der  # noqa: PLC0415 - the strict DER reader of the package
     tbs = cert.tbs_certificate_bytes
-    _tag, at, end = _der(tbs, 0, len(tbs))
+    at, end = _der_element(tbs, 0, len(tbs))
     if tbs[at] == 0xA0:
-        at = _der(tbs, at, end)[2]
+        at = _der_element(tbs, at, end)[1]
     fields = []
     for _ in range(5):
-        stop = _der(tbs, at, end)[2]
+        stop = _der_element(tbs, at, end)[1]
         fields.append(tbs[at:stop])
         at = stop
     return fields[2], fields[4]
@@ -213,7 +231,7 @@ def _issue_refusal(child, parent, below: int, at, is_root: bool) -> "str | None"
     from cryptography.exceptions import InvalidSignature  # noqa: PLC0415
     from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID  # noqa: PLC0415
 
-    from .adapters.sigstore_bundle import _x509_lesefehler  # noqa: PLC0415
+    from .signature import _x509_lesefehler  # noqa: PLC0415
     try:
         _require_issued_by(child, parent)
         _require_sound_certificate(parent, at)

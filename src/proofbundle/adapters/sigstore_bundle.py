@@ -61,7 +61,7 @@ from ..budget import DEFAULT_BUDGET, render_safe
 from ..canonical import _bytes_von, _ein_stand, _zeichen_von
 from ..dsse import pae
 from ..errors import ProofBundleError, VerificationResult
-from ..signature import (TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, ed25519_trust_anchor_weakness,
+from ..signature import (TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, _x509_lesefehler, ed25519_trust_anchor_weakness,
                          verify_ed25519_pinned)
 
 __all__ = [
@@ -235,22 +235,6 @@ class _Fail(Exception):
     def __init__(self, check: str, message: str) -> None:
         super().__init__(message)
         self.check = check
-
-
-def _x509_lesefehler() -> Tuple[type[BaseException], ...]:
-    """Every exception cryptography's X.509 reader raises for bytes it cannot read, at the load or at the first
-    access of a field it decodes lazily. ONE SET FOR EVERY READER OF A CERTIFICATE (deep gate 6.6.0 at c3472f6f, L6
-    Z8, P1): the leaf reader caught `InvalidVersion` and the reader of the trusted root's CA and TSA chains did not,
-    so a CA certificate with version value 3 raised a bare `InvalidVersion` out of `verify_sigstore_bundle`. Each
-    reader had its own list; a list per reader is a list that one reader forgets.
-
-    The set is measured, not recalled: a generator that replaces every byte of a CA and of a leaf certificate by four
-    values found two more forms already present before 6.6.0, a `KeyError` from the name decoder for a string tag it
-    maps to no type, and a `TypeError` from `NameAttribute` for a BitString under another attribute type. Every
-    reader's `try` holds only cryptography's accessors, so neither can stand for an error of this module."""
-    from cryptography import x509  # noqa: PLC0415
-    return (ValueError, TypeError, KeyError, UnsupportedAlgorithm, x509.InvalidVersion, x509.DuplicateExtension,
-            x509.UnsupportedGeneralNameType)
 
 
 def _camel(name: str) -> str:
