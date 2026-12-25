@@ -600,7 +600,7 @@ def _not_key_material(calls: list, *, pack_key: bytes = b"r" * 32):
     ]
 
 
-_RECV_KEY = b"r" * 32
+_RECV_KEY = bytes.fromhex("31430f291bb38069f7f57ee583e7a22c" "54f659ee5123ad07220e421bffef7908")
 
 
 class TestKeyMaterialCountsOnlyAsPlainBytes(unittest.TestCase):
@@ -666,7 +666,7 @@ class TestKeyMaterialCountsOnlyAsPlainBytes(unittest.TestCase):
                 r = self._classify(answer, expected_receiver_public_key=_RECV_KEY)
                 self.assertEqual(r["level"], EvidenceLevel.CONTENT_RESOLVED)
                 self.assertIn("INDEPENDENTLY_ATTESTED is not reachable", r["detail"])
-                r = self._classify(answer, expected_receiver_public_key=b"x" * 32)
+                r = self._classify(answer, expected_receiver_public_key=bytes.fromhex("5ba9f09d3bdb7db9284559bb1af7d66f" "05b5f1ad3a1abf9c73cdfe94537f2ac0"))
                 self.assertEqual(r["level"], EvidenceLevel.CONTENT_RESOLVED)
                 self.assertIn("KEY_ID_NOT_BOUND_TO_SIGNER", r["detail"])
         r = self._classify(b"k" * 31)
@@ -780,7 +780,7 @@ class TestTheKeyIdsCountOnlyAsPlainStr(unittest.TestCase):
         self.assertIs(executor_trusted_by_role({"keyId": "kid-other"}, pack), False)
         self.assertIs(pack_key_binds_signer("kid-recv", pack, _RECV_KEY), True)
         self.assertIs(pack_key_binds_signer("kid-recv", pack, bytearray(_RECV_KEY)), True)
-        self.assertIs(pack_key_binds_signer("kid-recv", pack, b"x" * 32), False)
+        self.assertIs(pack_key_binds_signer("kid-recv", pack, bytes.fromhex("1d6dd29e581c87a20dbaa4ddc2d1fefc" "3d03d00dc42d9e7763889fcdd4055047")), False)
 
 
 class TestTheLadderRollupsTakeOnlyPlainLevels(unittest.TestCase):

@@ -156,13 +156,17 @@ Challenge-response / key-binding for forced fresh disclosure follows RFC 9901 (S
 
 ## Ed25519 edge-case envelope (C2) — cross-verifier divergence on crafted signatures
 
-Verification delegates to `cryptography` (OpenSSL): against the eprint 2020/1244 corpus it matches
-the BoringSSL / Dalek (non-strict) row exactly — ACCEPT {0,1,2,3,11}, REJECT {4,5,6,7,8,9,10}
-(SPEC §4a; byte-pinned by `tests/test_ed25519_semantics.py`). An honest RFC 8032 signer is
-unaffected. The residual: for adversarially CRAFTED signatures, an independent verifier with a
-different profile (Dalek-strict, ZIP-215) can disagree with proofbundle about validity — so "N
-verifiers agreed" is only meaningful on hostile inputs when all N pin the same profile. A profile
-switch would be a versioned, breaking change, never silent.
+Verification delegates the signature equation to `cryptography` (OpenSSL) and applies the profile of
+SPEC §4a on top of it (draft -14 Section 3.2 step 3: S below L, a canonical key of order L, a canonical R,
+the cofactorless equation). Against the eprint 2020/1244 corpus the backing
+library alone matches the BoringSSL / Dalek (non-strict) row exactly — ACCEPT {0,1,2,3,11}, REJECT
+{4,5,6,7,8,9,10} — and the profile rejects all twelve (SPEC §4a; byte-pinned by
+`tests/test_ed25519_semantics.py` and `tests/test_ed25519_small_order_profile.py`). An honest RFC 8032
+signer is unaffected. The residual: for adversarially CRAFTED signatures, an independent verifier with a
+different profile (Dalek non-strict, Dalek-strict, ZIP-215) can disagree with proofbundle about validity —
+so "N verifiers agreed" is only meaningful on hostile inputs when all N pin the same profile. A profile
+switch is a versioned, breaking change, never silent; the one from the bare library envelope to this
+profile is recorded in CHANGELOG.md under 7.0.1.
 
 ## Beacon audit mode (v1.9) — residual grinding
 

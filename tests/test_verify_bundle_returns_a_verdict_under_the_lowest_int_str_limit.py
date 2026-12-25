@@ -48,7 +48,7 @@ def _b64(raw: bytes) -> str:
 
 def _bundle(leaf_index: int, tree_size: int, root: bytes, proof=()) -> dict:
     return {"schema": "proofbundle/v0.1", "payload_b64": _b64(_PAYLOAD),
-            "signature": {"alg": "ed25519", "public_key_b64": _b64(bytes([9]) * 32), "sig_b64": _b64(bytes(64))},
+            "signature": {"alg": "ed25519", "public_key_b64": _b64(bytes.fromhex("1a5b9537ae2071406bdc72adff468d5e" "b974131a8e3d414888c984a3bbc6f324")), "sig_b64": _b64(bytes(64))},
             "merkle": {"hash_alg": "sha256-rfc6962", "leaf_index": leaf_index, "tree_size": tree_size,
                        "inclusion_proof_b64": [_b64(p) for p in proof], "root_b64": _b64(root)}}
 

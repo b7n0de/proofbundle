@@ -121,7 +121,8 @@ anchor was supplied but none matched), `None` (no anchor supplied) — and takes
 
 `pinned` does NOT change `ok`. It is the "policy" dimension of the uniform automation verdict:
 `automation.safeForAutomation` is positive only under an anchor (unanchored → `POLICY_NOT_EVALUATED`;
-mismatch → `POLICY_FAILED`). Pinning is OUT-OF-BAND (`docs/TRUST_ANCHORS.md`, the **Trust Pack root of trust**
+mismatch → `POLICY_FAILED`). The automation verdict speaks about the present: with an explicit `now` a pack that
+has expired since keeps `ok` as the answer at that instant and is not safe (`TRUST_PACK_EXPIRED`, since 7.0.1). Pinning is OUT-OF-BAND (`docs/TRUST_ANCHORS.md`, the **Trust Pack root of trust**
 row): the relying party obtains the genesis digest or root keys from a channel other than the pack itself.
 
 ## 5. How the other predicates use it

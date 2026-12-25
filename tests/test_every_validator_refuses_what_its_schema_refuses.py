@@ -115,9 +115,9 @@ def _trust_pack():
     return {"schemaVersion": "0.1.0", "trustPackId": "t", "version": 2, "expires": "2099-01-01T00:00:00Z",
             "prevVersionDigest": {"sha256": H("f")}, "roles": roles,
             # executorIds (6.6.0) is filled too, so the generator bends it like every other optional field
-            "keys": {"k1": {"publicKey": base64.b64encode(b"\x01" * 32).decode(), "scheme": "ed25519",
+            "keys": {"k1": {"publicKey": "lWUphq2Y4puN5rxNjoGRY9xATNGzfpHVJ5lg/c4mRb4=", "scheme": "ed25519",
                             "alg": "ed25519", "executorIds": ["e"]},
-                     "k2": {"publicKey": base64.b64encode(b"\x02" * 32).decode(), "alg": "hybrid-ed25519-mldsa65",
+                     "k2": {"publicKey": "l7DRLuAbeRzmfXaXAWxG18CyAMwT7MC2nqyunUwf6/s=", "alg": "hybrid-ed25519-mldsa65",
                             "publicKeyPq": base64.b64encode(b"\x03" * 1952).decode()}},
             "revoked": ["k2"], "nonClaims": ["n"]}
 
@@ -420,7 +420,7 @@ class TheMeasuredConsequencesAreGone(unittest.TestCase):
         sk = self._signer()
         pred = {"schemaVersion": "0.1.0", "trustPackId": "t", "version": 1, "expires": "2099-01-01T00:00:00Z",
                 "prevVersionDigest": None, "roles": {"root": {"keyIds": ["r"], "threshold": 1}},
-                "keys": {"r": {"publicKey": base64.b64encode(b"\x07" * 32).decode(), "alg": []}},
+                "keys": {"r": {"publicKey": "Mak7CgOYCW9ZVhtUNZsVPighhaCcuul1gZCKr5Dt3o8=", "alg": []}},
                 "nonClaims": ["n"]}
         stmt = {"_type": "https://in-toto.io/Statement/v1",
                 "subject": [{"name": "x", "digest": {"sha256": H("a")}}],

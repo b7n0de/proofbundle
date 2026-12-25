@@ -13,8 +13,11 @@ What is held here:
 * the scheme is the caller's: C14 stays incompatible under ToBeSigned, and WholeBytes is the digest of the candidate
   bytes as given (the "candidate SHA-256 (whole COSE_Sign1)" of every case);
 * input the reader does not read gives no verdict (exit 2), never "not a statement";
-* the two inputs where the ``signature`` axis and the draft's ``sig_valid`` differ (an R at the neutral point, a key
-  of mixed order), so that the boundary the documentation names stays measured;
+* the two inputs where the backing library alone accepts a signature that the draft's ``sig_valid`` refuses (an R at
+  the neutral point, a key of mixed order): the library is shown to accept both. The ``signature`` axis still differs from
+  ``sig_valid`` for the R at the neutral point (the profile of SPEC.md 4a follows draft -14, which refuses the neutral
+  element for the key only), and agrees with it for the key of mixed order since the fix of the small-order class (it used
+  to differ there too, and these tests pinned the difference);
 * single-byte mutants of three candidates, judged by the reader and by the oracle: wherever the reader gives a
   verdict it is the oracle's.
 """
@@ -31,6 +34,10 @@ from pathlib import Path
 
 import pytest
 
+try:
+    from _ed25519_library import library_accepts  # tests/_ed25519_library.py
+except ModuleNotFoundError:  # `python -m unittest tests.<module>` and the driver processes put the root on sys.path
+    from tests._ed25519_library import library_accepts  # noqa: E402
 from proofbundle import cli
 from proofbundle.scitt_statement_id import SCHEMES, NoVerdict, match_statement
 
@@ -312,11 +319,12 @@ def test_an_r_at_the_neutral_point_verifies_in_the_library_and_not_under_section
     candidate = _tagged(ED25519_HEADER, b"\xa0", b"review", signature)
     res = match_statement(_reference_for(tbs), candidate, scheme="ToBeSigned", alg=-16, external_aad=b"",
                           public_key=public)
+    assert library_accepts(public, signature, tbs) is True, "precondition: live against the backing library"
     assert (res["match"], res["signature"]) == ("MATCH", True)
     assert ORACLE.ed25519_rules(public, signature, tbs) is False
 
 
-def test_a_key_of_mixed_order_verifies_in_the_library_and_not_under_section_6():
+def test_a_key_of_mixed_order_verifies_in_the_library_alone_and_nowhere_else():
     o = ORACLE
     a = _secret_scalar(_issuer_seed())
     order_two = o._decode_point(((o.P - 1)).to_bytes(32, "little"))     # (0, -1), the point of order 2
@@ -331,7 +339,8 @@ def test_a_key_of_mixed_order_verifies_in_the_library_and_not_under_section_6():
     candidate = _tagged(ED25519_HEADER, b"\xa0", b"review", signature)
     res = match_statement(_reference_for(tbs), candidate, scheme="ToBeSigned", alg=-16, external_aad=b"",
                           public_key=mixed)
-    assert (res["match"], res["signature"]) == ("MATCH", True)
+    assert library_accepts(mixed, signature, tbs) is True, "precondition: live against the backing library"
+    assert (res["match"], res["signature"]) == ("MATCH", False)
     assert o.ed25519_rules(mixed, signature, tbs) is False
 
 

@@ -16,8 +16,9 @@ WHICH encodings are the fourteen is not read from the fixtures nor from `signatu
 derives the 8-torsion subgroup with its own curve arithmetic, [L]Q for points Q of the curve, and spells
 each point in every 32-byte way: y and, where y + p < 2**255, also y + p, each with the x-sign bit of the
 point, and with both sign bits where x = 0. The fixtures must cover exactly those spellings, and the bare
-section 4a check must accept each forgery, so every refusal below can fall: with the rule removed from the
-bundle path the forgeries pass again (measured as mutants on this change).
+backing library (the section 4a envelope) must accept each forgery, so every refusal below can fall: with the rule
+removed from the bundle path the forgeries pass again (measured as mutants on this change). Since the fix of the
+small-order class the primitive `verify_ed25519` refuses them too, so the library is called directly here.
 """
 
 from __future__ import annotations
@@ -36,7 +37,10 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from proofbundle.budget import DEFAULT_BUDGET
-from proofbundle.signature import TRUST_ANCHOR_REFUSAL, ed25519_trust_anchor_weakness, verify_ed25519
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from proofbundle.signature import TRUST_ANCHOR_REFUSAL, ed25519_trust_anchor_weakness
 from proofbundle._wire_b64 import decode_b64
 
 from _pb_verify_rs import binary_or_skip
@@ -145,8 +149,8 @@ class TheOracle(unittest.TestCase):
 class TheFixtures(unittest.TestCase):
 
     def test_they_are_the_fourteen_spellings_and_real_forgeries(self):
-        """Counter-direction: each forgery passes the bare section 4a check, so its refusal below is the
-        rule's doing and not a broken fixture."""
+        """Counter-direction: each forgery passes the backing library alone (the bare section 4a envelope), so
+        its refusal below is the rule's doing and not a broken fixture."""
         forged = _forgeries()
         # Exactly fourteen files with fourteen different keys, and nothing else in the folder but the two
         # ordinary bundles (Codex on this change, round r1c: a set of keys allowed a duplicate file).
@@ -158,9 +162,11 @@ class TheFixtures(unittest.TestCase):
         for path in forged:
             b = json.loads(path.read_text(encoding="utf-8"))
             with self.subTest(fixture=path.name):
-                self.assertTrue(verify_ed25519(decode_b64(b["signature"]["public_key_b64"]),
-                                               decode_b64(b["signature"]["sig_b64"]),
-                                               decode_b64(b["payload_b64"])))
+                try:
+                    Ed25519PublicKey.from_public_bytes(decode_b64(b["signature"]["public_key_b64"])).verify(
+                        decode_b64(b["signature"]["sig_b64"]), decode_b64(b["payload_b64"]))
+                except (InvalidSignature, ValueError):
+                    self.fail("the library alone must accept this forgery")
 
 
 class PythonVerify(unittest.TestCase):

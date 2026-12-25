@@ -431,7 +431,7 @@ def _status_aus_abschnitt(text: str, byte_von: int) -> str | None:
 #: genau daran fiel C12.2 am 2026-09-06: ein gueltig signiertes Register auf `3.6.1` entschied ueber
 #: 6.0.0. Wer diese Zahl aendert, aendert auch FINDINGS; ein Register mit neuer Version und alten
 #: Funden waere dieselbe Luege eine Ebene tiefer.
-VERSION = "7.0.0"
+VERSION = "7.0.1"
 
 #: The version the SELECTED v2 line speaks about. The default is the one of the v1 register; line
 #: 610 sets it to its own cut. The v1 path (emit/assemble) stays bound to `VERSION`.
@@ -1212,6 +1212,23 @@ FINDINGS = [
              "flag with a BundleFormatError when execution reaches the flag check (src/proofbundle/intoto.py "
              "lines 223 to 234, 2084 to 2085 and 2231 to 2232). A previously successful caller passing True "
              "must change its call to use the replacement arguments in 7.0.0"},
+    {"id": "ED25519-SMALL-ORDER-CLASS-ACCEPTED-01", "severity": "P1", "status": "closed",
+     "note": "Recorded in RESTRISIKO_701.md, section 'What this release closes'. Until 7.0.0 "
+             "signature.verify_ed25519 answered True for the identity point as public key with the signature "
+             "R = identity, S = 0 for every message, and for signatures made with no private key under each of "
+             "the fourteen 32-byte spellings of the eight points of small order (measured on 7.0.0 on "
+             "2026-12-17 with generated vectors and an independent RFC 8032 oracle). verify_ed25519_pinned and "
+             "every trust-anchor path refused those keys, but none refused a key of mixed order: a signature the "
+             "holder of the secret made under such a key verified in dsse.verify_envelope, decision verify, the "
+             "bundle's own key, a witness cosignature and pb_verify_rs verify-dsse and verify-bundle, and two "
+             "mixed-order variants of one key met a quorum of two. Every release tag from 0.1.0 to 7.0.0 is "
+             "affected. Severity P1 by the preparer of 7.0.1: the finding changes a verdict and a security "
+             "property of the shipped verifier; the owner's signature over the register is what endorses that "
+             "assignment. Closed in 7.0.1 by the preparation pull request (CHANGELOG.md, entry "
+             "'signature.verify_ed25519 refuses the small-order class'): one decision, "
+             "signature._ed25519_profile_verdict, for the package, for its Rust mirror in pb_verify_rs and for "
+             "the six standalone verifiers of the repository, whose vendored copies "
+             "tests/test_vendored_ed25519_profile.py pins to signature.py"},
 ]
 
 

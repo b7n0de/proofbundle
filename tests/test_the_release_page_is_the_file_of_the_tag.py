@@ -70,7 +70,8 @@ SCRIPT = REPO / "scripts" / "release_page_matches_notes.py"
 NOTICE = REPO / "scripts" / "release_orphan_notice.py"
 HYGIENE = REPO / "scripts" / "release_text_hygiene.py"
 WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
-RN = REPO / "release_notes"
+#: The pages of 7.0.0 the cases below read are the fixtures of tests/test_release_page_house_form.py, the same bytes.
+SEITEN_700 = REPO / "tests" / "fixtures" / "release_page_v7.0.0"
 REPO_NAME = "b7n0de/proofbundle"
 TAG = "v9.8.7"
 REL_ID = 123456789
@@ -211,8 +212,8 @@ def test_a_technical_block_quoted_in_a_fence_never_makes_a_page_pass():
     """Way A, wega_r7 P0 1: the reader took a heading out of a code block, so a quoted example counted. Here the right
     technical block stands only inside a fence, and the block the page really ends with holds another text."""
     h = _mod(HYGIENE, "_hygiene_fuer_beispiel")
-    seite = (RN / "RELEASE_NOTES_v7.0.0_house_form.md").read_text(encoding="utf-8")
-    technisch = (RN / "RELEASE_NOTES_v7.0.0.md").read_text(encoding="utf-8")
+    seite = (SEITEN_700 / "RELEASE_NOTES_v7.0.0_house_form.md").read_text(encoding="utf-8")
+    technisch = (SEITEN_700 / "RELEASE_NOTES_v7.0.0.md").read_text(encoding="utf-8")
     readme = (REPO / "README.md").read_text(encoding="utf-8")
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
     assert h.hausform_befunde(seite, "7.0.0", readme, technisch, False, changelog) == []
@@ -230,8 +231,8 @@ def test_a_page_whose_real_technical_block_alone_differs_falls_on_the_comparison
     content of the real block is compared. Here the page is valid but for one character in its real technical block, and
     the only finding must be the comparison with the technical text of the run."""
     h = _mod(HYGIENE, "_hygiene_fuer_block")
-    seite = (RN / "RELEASE_NOTES_v7.0.0_house_form.md").read_text(encoding="utf-8")
-    technisch = (RN / "RELEASE_NOTES_v7.0.0.md").read_text(encoding="utf-8")
+    seite = (SEITEN_700 / "RELEASE_NOTES_v7.0.0_house_form.md").read_text(encoding="utf-8")
+    technisch = (SEITEN_700 / "RELEASE_NOTES_v7.0.0.md").read_text(encoding="utf-8")
     readme = (REPO / "README.md").read_text(encoding="utf-8")
     changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
     kopf, _, rest = seite.partition("\n## Technical details")

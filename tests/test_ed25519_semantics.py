@@ -2,12 +2,17 @@
 
 Ed25519 implementations disagree on edge-case signatures ("Taming the Many EdDSAs",
 eprint 2020/1244): cofactored vs cofactorless verification, the RFC 8032 S-bound, non-canonical
-point encodings, small-order components. proofbundle delegates verification to `cryptography`
-(OpenSSL). That backing behavior is now a DOCUMENTED, versioned property (SPEC.md §4a) instead of
-an undocumented accident — and this test pins the full 12-vector edge-case envelope so a change in
-the backing library turns into a RED TEST in THIS repository's CI (which exercises the declared
-cryptography support range, ==42.* through the latest, in the `crypto-floor` + matrix jobs). It is
-a deliberate, documented decision, never a silent drift of what CI accepts as "verified".
+point encodings, small-order components. proofbundle delegates the signature EQUATION to
+`cryptography` (OpenSSL) and decides the rest itself, by the profile of SPEC.md §4a (draft -14,
+Section 3.2 step 3). Both halves are pinned here, on the full 12-vector edge-case envelope:
+
+1. THE BACKING LIBRARY, called directly, so a change in it turns into a RED TEST in THIS repository's
+   CI (which exercises the declared cryptography support range, ==42.* through the latest, in the
+   `crypto-floor` + matrix jobs). It is a deliberate, documented decision, never a silent drift of what
+   CI accepts as "verified".
+2. THE PROFILE, `signature.verify_ed25519`, which refuses all twelve vectors. Until the fix of the
+   small-order class (tests/test_ed25519_small_order_profile.py) the second assertion was the first:
+   `verify_ed25519` answered what the library answered.
 
 Vectors: tests/fixtures/ed25519_speccheck_cases.json — vendored verbatim (byte-identical) from
 novifinancial/ed25519-speccheck cases.json, upstream commit
@@ -33,6 +38,9 @@ import json
 import unittest
 from pathlib import Path
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
 from proofbundle.signature import verify_ed25519
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "ed25519_speccheck_cases.json"
@@ -41,9 +49,21 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "ed25519_speccheck_case
 # cases.json (git blob 8686dcb7…).
 FIXTURE_SHA256 = "08e47a36d9aead288664930505584f353fff113ab854f2800db1e4f5b3540450"
 
-# The pinned edge-case envelope of the backing verifier (== BoringSSL / Dalek non-strict).
+# The pinned edge-case envelope of the BACKING LIBRARY (== BoringSSL / Dalek non-strict).
 #           case:  0     1     2     3     4      5      6      7      8      9      10     11
 EXPECTED = (True, True, True, True, False, False, False, False, False, False, False, True)
+# The profile of `verify_ed25519` (SPEC.md §4a): all twelve refused. The vectors 0 to 3 and 11 are the ones the
+# library accepts; the profile refuses them for the small-order or mixed-order key or R and the non-canonical key.
+PROFILE_EXPECTED = (False,) * 12
+
+
+def _library_accepts(pub: bytes, sig: bytes, message: bytes) -> bool:
+    """The backing library alone, with no profile in front of it."""
+    try:
+        Ed25519PublicKey.from_public_bytes(pub).verify(sig, message)
+        return True
+    except (InvalidSignature, ValueError):
+        return False
 
 _CASE_NOTES = (
     "0: S=0, small-order A and R",
@@ -73,9 +93,9 @@ class TestEd25519EdgeCaseEnvelope(unittest.TestCase):
         cases = json.loads(FIXTURE.read_bytes())
         self.assertEqual(len(cases), len(EXPECTED), "vector count drifted from the pin")
         for i, (case, expected) in enumerate(zip(cases, EXPECTED)):
-            got = verify_ed25519(bytes.fromhex(case["pub_key"]),
-                                 bytes.fromhex(case["signature"]),
-                                 bytes.fromhex(case["message"]))
+            got = _library_accepts(bytes.fromhex(case["pub_key"]),
+                                   bytes.fromhex(case["signature"]),
+                                   bytes.fromhex(case["message"]))
             self.assertEqual(
                 got, expected,
                 f"speccheck case {i} ({_CASE_NOTES[i]}): expected "
@@ -83,6 +103,19 @@ class TestEd25519EdgeCaseEnvelope(unittest.TestCase):
                 "the backing Ed25519 semantics CHANGED (library update?). This must be a "
                 "deliberate, documented decision: update SPEC.md §4a + THREAT_MODEL.md and this "
                 "pin together, never silently.")
+
+    def test_speccheck_vectors_are_refused_by_the_profile(self):
+        cases = json.loads(FIXTURE.read_bytes())
+        self.assertEqual(len(cases), len(PROFILE_EXPECTED), "vector count drifted from the pin")
+        for i, (case, expected) in enumerate(zip(cases, PROFILE_EXPECTED)):
+            got = verify_ed25519(bytes.fromhex(case["pub_key"]),
+                                 bytes.fromhex(case["signature"]),
+                                 bytes.fromhex(case["message"]))
+            self.assertEqual(
+                got, expected,
+                f"speccheck case {i} ({_CASE_NOTES[i]}): the profile of SPEC.md §4a refuses every one of the "
+                "twelve vectors; a change here is a change of that profile and must update SPEC.md §4a, the "
+                "draft -14 reading and this pin together.")
 
     def test_honest_rfc8032_signature_still_verifies(self):
         # The envelope pin must never be mistaken for strictness against honest signers: a normal

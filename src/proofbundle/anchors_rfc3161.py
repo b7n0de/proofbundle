@@ -22,7 +22,264 @@ from .canonical import _abbild_stand, _ein_stand
 
 def _load_der_cert(b64: str):
     from cryptography import x509  # noqa: PLC0415
-    return x509.load_der_x509_certificate(decode_b64(b64))
+    from .signature import _panic_is_an_error  # noqa: PLC0415
+    raw = decode_b64(b64)
+    with _panic_is_an_error():
+        return x509.load_der_x509_certificate(raw)
+
+
+#: Bounds of the path search below: issuers above the signer's own certificate, and candidates asked for one signer. A
+#: real TSA path has one to three issuers.
+_MAX_PATH_DEPTH = 8
+_MAX_ISSUER_CHECKS = 64
+
+
+def _token_time(response):
+    """The ``gen_time`` of a decoded RFC 3161 response in UTC; one without a time zone is UTC."""
+    from datetime import timezone  # noqa: PLC0415
+    at = response.tst_info.gen_time
+    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at.astimezone(timezone.utc)
+
+
+def _usable_roots(roots: list, at) -> list:
+    """The roots of the relying party that can be read, are valid at ``at`` and whose key
+    ``signature._certificate_key_refusal`` does not refuse. Only these reach the library and the path rule, so a root
+    that can vouch for nothing neither ends a path nor stands in the way of another root. ValueError with the first
+    reason when none is left."""
+    from .signature import _require_readable_certificate  # noqa: PLC0415
+    usable, reasons = [], []
+    for cert in roots:
+        try:
+            _require_readable_certificate(cert)
+            _require_sound_certificate(cert, at)
+            usable.append(cert)
+        except ValueError as exc:
+            reasons.append(str(exc))
+    if not usable:
+        raise ValueError(f"no root of the relying party can be used: {reasons[0] if reasons else 'none was given'}")
+    return usable
+
+
+def _der_element(buf: bytes, pos: int, end: int) -> "tuple[int, int]":
+    """Where the content of the DER element at ``buf[pos:end]`` starts, and where the element ends: definite,
+    shortest-form lengths and low tag numbers only; anything else raises ValueError. It stands here because this module
+    is part of the verification core and imports no module outside it (scripts/core_layer_gate.py)."""
+    if end - pos < 2 or buf[pos] & 0x1F == 0x1F:
+        raise ValueError("a certificate of the path is not DER")
+    length, pos = buf[pos + 1], pos + 2
+    if length & 0x80:
+        n = length & 0x7F
+        if not 1 <= n <= 4 or end - pos < n or buf[pos] == 0:
+            raise ValueError("a certificate of the path is not DER")
+        length, pos = int.from_bytes(buf[pos:pos + n], "big"), pos + n
+        if length < 0x80:
+            raise ValueError("a certificate of the path is not DER")
+    if end - pos < length:
+        raise ValueError("a certificate of the path is not DER")
+    return pos, pos + length
+
+
+def _written_names(cert) -> "tuple[bytes, bytes]":
+    """Issuer and subject of a loaded certificate as the bytes that stand in its signed part (RFC 5280 section 4.1): an
+    optional version, then serial number, signature algorithm, issuer, validity, subject. Read as bytes, because section
+    4.1.2.4 asks for the same encoding."""
+    tbs = cert.tbs_certificate_bytes
+    at, end = _der_element(tbs, 0, len(tbs))
+    if tbs[at] == 0xA0:
+        at = _der_element(tbs, at, end)[1]
+    fields = []
+    for _ in range(5):
+        stop = _der_element(tbs, at, end)[1]
+        fields.append(tbs[at:stop])
+        at = stop
+    return fields[2], fields[4]
+
+
+def _require_signer_path(response, *, roots: list, untrusted: list, only=None) -> None:
+    """ValueError unless the signer of a decoded RFC 3161 response chains to one of ``roots``.
+
+    WHY THIS CHECK STANDS BESIDE THE LIBRARY'S. Which certificates end a path is the relying party's decision and no
+    one else's: a root that came with the token or with the anchor is path-building material (WP-A1). So the path is
+    built here once more, from the roots of the relying party alone, whatever the library accepted.
+
+    THE RULE. EVERY certificate of the serial number the token names for its signer, from the token and from
+    ``untrusted``, must chain to a root of the relying party and be a time-stamping certificate or a CA of that path.
+    The issuer name is not asked, which is the stricter reading. A root of the relying party is asked only when no
+    other certificate has that serial number: it needs no path, and an unrelated root may share the number. When several
+    roots share it, one of them has to be a time-stamping certificate or a CA; the relying party trusts them all.
+    ``only`` is the one TSA certificate the relying party itself names, if it does: then no other certificate of the
+    token may carry that serial number. A path is accepted only when each step is a verified signature by a CA certificate
+    whose subject is encoded exactly as the issuer below it, that is valid at the token's time, may sign certificates,
+    allows the path length and the purpose, carries no critical extension but basicConstraints, keyUsage,
+    extendedKeyUsage and certificatePolicies (the policies themselves are not evaluated), and has a key
+    ``signature._certificate_key_refusal`` does not refuse. Everything else is refused (fail-closed), and the refusal
+    names the first reason met."""
+    from cryptography import x509  # noqa: PLC0415
+    from cryptography.hazmat.primitives.serialization import Encoding  # noqa: PLC0415
+
+    from .signature import _panic_is_an_error  # noqa: PLC0415
+
+    def der(cert) -> bytes:
+        return cert.public_bytes(Encoding.DER)
+
+    at = _token_time(response)
+    signed = response.signed_data
+    anchors = {der(c): c for c in roots}
+    pool = {der(c): c for c in list(untrusted) + ([only] if only is not None else [])}
+    with _panic_is_an_error():
+        carried = {bytes(raw): x509.load_der_x509_certificate(bytes(raw)) for raw in signed.certificates}
+    for raw, cert in carried.items():
+        pool.setdefault(raw, cert)
+    serials = {s.serial_number for s in signed.signer_infos}
+    if not serials:
+        raise ValueError("the token names no signer")
+    checks = [0]
+    reasons: list = []
+
+    def issued(parent, cert) -> bool:   # RFC 5280 section 4.1.2.4: the subject is encoded exactly as the issuer
+        return _written_names(parent)[1] == _written_names(cert)[0] and der(parent) != der(cert)
+
+    def self_issued(cert) -> bool:
+        issuer, subject = _written_names(cert)
+        return issuer == subject
+
+    def chains(cert, depth: int, below: int) -> bool:
+        if der(cert) in anchors:
+            return True
+        if depth >= _MAX_PATH_DEPTH:
+            reasons.append(f"the path has more than {_MAX_PATH_DEPTH} issuers")
+            return False
+        for parent in list(anchors.values()) + list(pool.values()):
+            if not issued(parent, cert):
+                continue
+            checks[0] += 1
+            if checks[0] > _MAX_ISSUER_CHECKS:
+                raise ValueError(f"more than {_MAX_ISSUER_CHECKS} candidate issuers for the signer of the token")
+            refusal = _issue_refusal(cert, parent, below, at, der(parent) in anchors)
+            if refusal is not None:
+                reasons.append(refusal)
+            elif chains(parent, depth + 1, below + (not self_issued(parent))):
+                return True
+        return False
+
+    for serial in serials:
+        if only is not None and any(c.serial_number == serial and raw != der(only) for raw, c in carried.items()):
+            raise ValueError("the token carries a certificate of the signer's serial number that is not the TSA "
+                             "certificate the relying party names")
+        others = [c for d, c in pool.items() if c.serial_number == serial and d not in anchors]
+        signers = others or [c for c in anchors.values() if c.serial_number == serial]
+        if not signers:
+            raise ValueError("no certificate of the serial number the token names as its signer")
+        for cert in signers:
+            _require_sound_certificate(cert, at)
+        if not (all if others else any)(_is_ca(cert) or _is_time_stamping(cert) for cert in signers):
+            raise ValueError("a certificate of the signer's serial number is no time-stamping certificate")
+        for cert in signers:
+            reasons.clear()
+            if not chains(cert, 0, 0):
+                raise ValueError("the signer's certificate does not chain to a root of the relying party: "
+                                 + (reasons[0] if reasons else "no known certificate carries the name of its issuer")
+                                 + " (a root that came with the token or the bundle is no trust anchor)")
+
+
+def _require_sound_certificate(cert, at) -> None:
+    """ValueError unless ``cert`` is valid at ``at`` and its key is one the rule for a pinned key does not refuse."""
+    from .signature import _certificate_key_refusal  # noqa: PLC0415
+    if not cert.not_valid_before_utc <= at <= cert.not_valid_after_utc:
+        raise ValueError("a certificate of the path is not valid at the time of the token")
+    refusal = _certificate_key_refusal(cert)
+    if refusal is not None:
+        raise ValueError(f"a certificate of the path carries a refused key: {refusal}")
+
+
+def _is_ca(cert) -> bool:
+    from cryptography import x509  # noqa: PLC0415
+    try:
+        return bool(cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
+    except x509.ExtensionNotFound:
+        return False
+
+
+def _is_time_stamping(cert) -> bool:
+    """RFC 3161 section 2.3: the extended key usage is critical and names id-kp-timeStamping."""
+    from cryptography import x509  # noqa: PLC0415
+    from cryptography.x509.oid import ExtendedKeyUsageOID  # noqa: PLC0415
+    try:
+        purposes = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
+    except x509.ExtensionNotFound:
+        return False
+    return purposes.critical and ExtendedKeyUsageOID.TIME_STAMPING in purposes.value
+
+
+def _require_issued_by(child, parent) -> None:
+    """InvalidSignature or a reader's error unless the key of ``parent`` signed ``child``, whose issuer name the caller
+    compared. The library verifies no certificate signed with SHA-1; archived tokens have them and verified before
+    this rule came, so that one signature is checked here, with the same key and the scheme the certificate names."""
+    from cryptography.hazmat.primitives import hashes  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric import dsa, ec, rsa  # noqa: PLC0415
+    from cryptography.x509.oid import SignatureAlgorithmOID  # noqa: PLC0415
+
+    from .signature import _panic_is_an_error  # noqa: PLC0415
+    with _panic_is_an_error():
+        key = parent.public_key()
+    scheme = child.signature_algorithm_oid
+    if isinstance(child.signature_hash_algorithm, hashes.SHA1):
+        signed = child.signature, child.tbs_certificate_bytes
+        if isinstance(key, rsa.RSAPublicKey):   # PKCS #1 v1.5 or PSS
+            return key.verify(*signed, child.signature_algorithm_parameters, hashes.SHA1())
+        if isinstance(key, ec.EllipticCurvePublicKey) and scheme == SignatureAlgorithmOID.ECDSA_WITH_SHA1:
+            return key.verify(*signed, ec.ECDSA(hashes.SHA1()))
+        if isinstance(key, dsa.DSAPublicKey) and scheme == SignatureAlgorithmOID.DSA_WITH_SHA1:
+            return key.verify(*signed, hashes.SHA1())
+    with _panic_is_an_error():
+        child.verify_directly_issued_by(parent)
+    return None
+
+
+def _issue_refusal(child, parent, below: int, at, is_root: bool) -> "str | None":
+    """Why ``parent`` is no CA certificate that issued ``child`` with ``below`` CA certificates between it and the
+    signer, or None when it is. A self-issued certificate, the form a CA changes its key with, is not counted in
+    ``below`` (RFC 5280 section 6.1.4 (l)). A root of the relying party may lack basicConstraints (an X.509 v1 root has
+    no extensions); what its other extensions say is asked all the same."""
+    from cryptography import x509  # noqa: PLC0415
+    from cryptography.exceptions import InvalidSignature  # noqa: PLC0415
+    from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID  # noqa: PLC0415
+
+    from .signature import _x509_lesefehler  # noqa: PLC0415
+    try:
+        _require_issued_by(child, parent)
+        _require_sound_certificate(parent, at)
+        extensions = parent.extensions
+    except InvalidSignature:
+        return "a certificate of the issuer's name did not sign it"
+    except _x509_lesefehler() as exc:
+        return str(exc) or "a certificate of the path cannot be read"
+    processed = {ExtensionOID.BASIC_CONSTRAINTS, ExtensionOID.KEY_USAGE, ExtensionOID.EXTENDED_KEY_USAGE,
+                 ExtensionOID.CERTIFICATE_POLICIES}
+    for extension in extensions:
+        if extension.critical and extension.oid not in processed:
+            return ("a CA certificate has the critical extension "
+                    f"{extension.oid.dotted_string}, which this check does not process")
+
+    def value(kind):
+        try:
+            return extensions.get_extension_for_class(kind).value
+        except x509.ExtensionNotFound:
+            return None
+
+    basic, usage, purposes = value(x509.BasicConstraints), value(x509.KeyUsage), value(x509.ExtendedKeyUsage)
+    if basic is None and not is_root:
+        return "an issuer has no basicConstraints"
+    if basic is not None and not basic.ca:
+        return "an issuer is no CA"
+    if basic is not None and basic.path_length is not None and below > basic.path_length:
+        return "the path is longer than a CA certificate allows"
+    if usage is not None and not usage.key_cert_sign:
+        return "a CA certificate may not sign certificates"
+    if purposes is not None and ExtendedKeyUsageOID.TIME_STAMPING not in purposes \
+            and ExtendedKeyUsageOID.ANY_EXTENDED_KEY_USAGE not in purposes:
+        return "a CA certificate is limited to other purposes than time stamping"
+    return None
 
 
 @_ein_stand(frozen=_abbild_stand, rp_trust=_abbild_stand)
@@ -128,22 +385,34 @@ def verify_rfc3161(proof: bytes, canonical_root: bytes, *, frozen: dict, now: Op
         return {"ok": False, "status": "rp_trust_malformed",
                 "detail": "rp_trust.trusted_tsa_policy_oids must be a list of dotted-decimal strings; a pin of "
                           "another shape is refused, never read as no pin (fail-closed)"}
+    from .signature import _panic_is_an_error  # noqa: PLC0415
     try:
         from cryptography.x509 import ObjectIdentifier  # noqa: PLC0415
-        response = tsp.decode_timestamp_response(proof)
+        with _panic_is_an_error():
+            response = tsp.decode_timestamp_response(proof)
         builder = tsp.VerifierBuilder()
-        for rb in roots:   # WP-A1: trust anchors are the RP roots, never the frozen ones
-            builder = builder.add_root_certificate(_load_der_cert(rb))
-        for ib in frozen.get("intermediateCertsDerB64", []) or []:
-            builder = builder.add_intermediate_certificate(_load_der_cert(ib))
+        root_certs = _usable_roots([_load_der_cert(rb) for rb in roots], _token_time(response))
+        for cert in root_certs:   # WP-A1: trust anchors are the RP roots, never the frozen ones
+            with _panic_is_an_error():
+                builder = builder.add_root_certificate(cert)
+        intermediates = [_load_der_cert(ib) for ib in frozen.get("intermediateCertsDerB64", []) or []]
+        for cert in intermediates:
+            with _panic_is_an_error():
+                builder = builder.add_intermediate_certificate(cert)
         tsa_b64 = frozen.get("tsaCertDerB64")
-        if tsa_b64:
-            builder = builder.tsa_certificate(_load_der_cert(tsa_b64))
+        tsa_cert = _load_der_cert(tsa_b64) if tsa_b64 else None
+        if tsa_cert is not None:
+            with _panic_is_an_error():
+                builder = builder.tsa_certificate(tsa_cert)
         # policy OID pin: the RP's first listed OID takes precedence; else the producer's stricter-only frozen pin
         policy_oid = rp_policy_oids[0] if rp_policy_oids else frozen.get("policyOid")
         if policy_oid:   # pin the TSA policy OID (fail-closed on mismatch / malformed OID)
             builder = builder.policy_id(ObjectIdentifier(policy_oid))
-        builder.build().verify_message(response, canonical_root)
+        with _panic_is_an_error():
+            builder.build().verify_message(response, canonical_root)
+        # Who signed is decided against the RP roots alone.
+        _require_signer_path(response, roots=root_certs,
+                             untrusted=intermediates + ([tsa_cert] if tsa_cert is not None else []))
     except Exception as exc:   # any verify failure is a FAIL, never a silent pass (fail-closed)
         return {"ok": False, "status": "chain_fail", "rp_trusted": True,
                 "detail": f"RFC 3161 token did not verify against the relying-party TSA root: {exc}"}

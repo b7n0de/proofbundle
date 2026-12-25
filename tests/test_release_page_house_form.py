@@ -6,8 +6,8 @@ of 1664 characters and no head like the README. No check of the release chain he
 so the old page passed them all. `release_text_hygiene.py --house-form` is that check, and the release workflow runs it
 on the rendered notes before the draft exists.
 
-THE CASES. The old page of 7.0.0 (`release_notes/RELEASE_NOTES_v7.0.0.md`, the text the release went out with) is red;
-the new page (`release_notes/RELEASE_NOTES_v7.0.0_house_form.md`) is green. Each refusal the check can give is then
+THE CASES. The old page of 7.0.0 (`RELEASE_NOTES_v7.0.0.md`, the text the release went out with) is red;
+the new page (`RELEASE_NOTES_v7.0.0_house_form.md`) is green. Each refusal the check can give is then
 provoked on the green page alone, one at a time, and exactly that finding must appear: a check that only knows the two
 pages above could pass both by accident. The cases are the ones listed in FAELLE and the tests below; they do not prove
 that the check reads every possible page the way the rules mean.
@@ -28,8 +28,12 @@ import pytest
 pytest.importorskip("markdown_it", reason="markdown-it-py (test extra) is not installed; the house form reads Markdown with it")
 
 REPO = Path(__file__).resolve().parents[1]
-ALT = REPO / "release_notes" / "RELEASE_NOTES_v7.0.0.md"
-NEU = REPO / "release_notes" / "RELEASE_NOTES_v7.0.0_house_form.md"
+#: The two pages of 7.0.0 are fixtures of this file. They lay under release_notes/ until the notes of 7.0.1 took that
+#: place, as the notes of each release take the place of the ones before; a case that reads a page of one release
+#: keeps its own copy, so the next release does not take it away.
+SEITEN_700 = REPO / "tests" / "fixtures" / "release_page_v7.0.0"
+ALT = SEITEN_700 / "RELEASE_NOTES_v7.0.0.md"
+NEU = SEITEN_700 / "RELEASE_NOTES_v7.0.0_house_form.md"
 #: The sha256 of the new page as its review released it. The file is that text, not a later edit of it.
 NEU_SHA256 = "4c802bfc014187407ee463517c5019e0e07c99a52e7a82f517497f46c6aea55c"
 

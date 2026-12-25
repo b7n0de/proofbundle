@@ -815,6 +815,8 @@ def _build_rp_trust(args: argparse.Namespace) -> dict | None:
     roots = getattr(args, "trusted_tsa_root", None) or []
     if roots:
         from cryptography import x509  # noqa: PLC0415
+        from .signature import (  # noqa: PLC0415
+            _certificate_key_refusal, _panic_is_an_error, _require_readable_certificate)
         der_b64: list = []
         for path in roots:
             try:
@@ -826,10 +828,15 @@ def _build_rp_trust(args: argparse.Namespace) -> dict | None:
             except (OSError, ProofBundleError) as exc:
                 raise ValueError(f"--trusted-tsa-root {path!r}: cannot read ({exc})") from exc
             try:   # accept PEM or DER; normalize to base64 DER (what the verifier loads)
-                cert = x509.load_pem_x509_certificate(raw) if b"-----BEGIN" in raw \
-                    else x509.load_der_x509_certificate(raw)
+                with _panic_is_an_error():
+                    cert = x509.load_pem_x509_certificate(raw) if b"-----BEGIN" in raw \
+                        else x509.load_der_x509_certificate(raw)
+                _require_readable_certificate(cert)
+                refusal = _certificate_key_refusal(cert)
             except Exception as exc:
                 raise ValueError(f"--trusted-tsa-root {path!r}: not a valid certificate ({exc})") from exc
+            if refusal is not None:
+                raise ValueError(f"--trusted-tsa-root {path!r}: refused as a trusted certificate: {refusal}")
             from cryptography.hazmat.primitives.serialization import Encoding  # noqa: PLC0415
             der_b64.append(_b64.b64encode(cert.public_bytes(Encoding.DER)).decode("ascii"))
         rp["trusted_tsa_roots"] = der_b64
@@ -4013,7 +4020,7 @@ def build_parser() -> argparse.ArgumentParser:
                                 "repeatable for key rotation. Without it the receipt is verified against "
                                 "its own embedded key (self-attested scope) — a re-signed forgery would "
                                 "pass; with it, an issuer mismatch fails with exit 1. A pin naming a "
-                                "low-order or non-canonical Ed25519 key is refused (exit 2, SPEC 4b)")
+                                "low-order, non-canonical or mixed-order Ed25519 key is refused (exit 2, SPEC 4b)")
     show_eval.add_argument("--format", choices=("v0.1", "eval-receipt-v1"), default="v0.1",
                            help="v0.1 (default): an eval-claim v0.1 receipt bundle, as before. eval-receipt-v1 "
                                 "(EXPERIMENTAL): a Signed Evaluation Receipt of "
@@ -4669,6 +4676,15 @@ def main(argv=None) -> int:
         if os.environ.get("PROOFBUNDLE_DEBUG"):
             import traceback  # noqa: PLC0415
             traceback.print_exc()
+        return 2
+    except BaseException as exc:
+        # The panic of a library written in Rust derives from BaseException and cryptography's InternalError from
+        # Exception alone, so nothing above holds them. The readers of foreign certificates turn both into their own
+        # verdict; this is the floor under a call nobody thought of.
+        from .signature import _library_gave_up  # noqa: PLC0415
+        if not _library_gave_up(exc):
+            raise
+        _err("a library this command uses gave up on the input (treated as malformed input)")
         return 2
 
 

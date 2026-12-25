@@ -100,7 +100,7 @@ def test_verify_ed25519_returns_false_on_non_bytes_not_raise() -> None:
     # non-bytes (e.g. None) input, not only wrong-length bytes.
     from proofbundle.signature import verify_ed25519
     assert verify_ed25519(None, b"x" * 64, b"m") is False  # type: ignore[arg-type]
-    assert verify_ed25519(b"x" * 32, None, b"m") is False  # type: ignore[arg-type]
+    assert verify_ed25519(bytes.fromhex("832711ac3567d05197b144a07eef98d9" "64c3ac02eabd0b7f12c7f25de66f8288"), None, b"m") is False  # type: ignore[arg-type]
 
 
 def test_verify_hybrid_returns_false_on_none_classical_leg_not_raise() -> None:

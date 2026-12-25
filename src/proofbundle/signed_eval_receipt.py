@@ -61,7 +61,9 @@ from .budget import DEFAULT_BUDGET
 from .canonical import _abbild_stand, _ein_stand
 from .dsse import pae as _dsse_pae
 from ._wire_b64 import decode_b64
-from .signature import _ed25519_signatur_von, plain_bytes, verify_ed25519_pinned
+from .signature import (_ED25519_L as _L, _ed25519_decode_point as _decode_point,
+                        _ed25519_has_order_l as _has_order_l, _ed25519_signatur_von, plain_bytes,
+                        verify_ed25519_pinned)
 
 RECEIPT_TYPE = "application/vnd.signed-evidence.eval-receipt+json"
 PAYLOAD_SCHEMA = "https://signed-evidence.org/eval-receipt/v1"
@@ -96,11 +98,8 @@ _MAX_DEPTH = DEFAULT_BUDGET.json_depth
 #: The characters the depth count looks at, each matched alone, as in the draft's checker.
 _DEPTH_CHARS = re.compile(r'[\\"\[\]{}]')
 
-# RFC 8032 Section 5.1: the field prime, the group order and the curve constant d.
-_P = 2 ** 255 - 19
-_L = 2 ** 252 + 27742317777372353535851937790883648493
-_D = -121665 * pow(121666, _P - 2, _P) % _P
-_SQRT_M1 = pow(2, (_P - 1) // 4, _P)
+# RFC 8032 Section 5.1: the group order L, the decoder of a point and the order-L test are those of
+# ``signature`` (one copy: the profile of ``signature.verify_ed25519`` decides by the same code), imported above.
 
 
 class ReceiptVerdict(NamedTuple):
@@ -413,50 +412,6 @@ def _payload_violation(p: Any) -> Optional[str]:
     if not isinstance(p["timestamp"], str) or not _valid_timestamp(p["timestamp"]):
         return "timestamp is not YYYY-MM-DDTHH:MM:SSZ with a valid date and time"
     return None
-
-
-def _decode_point(enc: bytes) -> Optional[tuple]:
-    """RFC 8032 Section 5.1.3 decoding of a 32-byte point; None when it fails: y not below p, no
-    square root, or x = 0 with the sign bit set. Point decoding only; the equation of rule 4 is
-    checked by the library."""
-    v = int.from_bytes(enc, "little")
-    y, sign = v & ((1 << 255) - 1), v >> 255
-    if y >= _P:
-        return None
-    u = (y * y - 1) * pow(_D * y * y + 1, _P - 2, _P) % _P
-    if u == 0:
-        return None if sign else (0, y)
-    x = pow(u, (_P + 3) // 8, _P)
-    if (x * x - u) % _P:
-        x = x * _SQRT_M1 % _P
-    if (x * x - u) % _P:
-        return None
-    return (_P - x if (x & 1) != sign else x, y)
-
-
-def _has_order_l(point: tuple) -> bool:
-    """Rule 2 of the draft's Section 4.4 for a decoded point (x, y): it is not the neutral element and L times
-    it is, so it lies in the subgroup of prime order L. A point of small order (8 times it is the neutral
-    element) and a point of mixed order (a point of order L plus one of small order) are both refused."""
-    x, y = point
-    if x == 0 and y == 1:
-        return False
-    acc, base, n = (0, 1, 1, 0), (x, y, 1, x * y % _P), _L
-    while n:
-        if n & 1:
-            acc = _edwards_add(acc, base)
-        base, n = _edwards_add(base, base), n >> 1
-    return acc[0] % _P == 0 and (acc[1] - acc[2]) % _P == 0
-
-
-def _edwards_add(p: tuple, q: tuple) -> tuple:
-    """Addition in extended coordinates (RFC 8032 section 5.1.4)."""
-    a = (p[1] - p[0]) * (q[1] - q[0]) % _P
-    b = (p[1] + p[0]) * (q[1] + q[0]) % _P
-    c = 2 * p[3] * q[3] * _D % _P
-    d = 2 * p[2] * q[2] % _P
-    e, f, g, h = b - a, d - c, d + c, b + a
-    return (e * f % _P, g * h % _P, f * g % _P, e * h % _P)
 
 
 def _profile(key: bytes, sig: bytes, message: bytes) -> None:
