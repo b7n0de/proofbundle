@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "proofbundle"
-version = "7.0.0"
+version = "7.0.1"
 description = "Emit and verify portable cryptographic evidence bundles, offline: Ed25519 + RFC 6962 Merkle + optional SD-JWT."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -111,7 +111,7 @@ pytest = ["pytest>=7"]
 # `dev`, without the lint/typecheck/build tools). `pip install proofbundle[eval,test] && pytest` is green
 # from an extracted sdist; a bare `[eval]` install degrades to clean skips (the optional-dep test modules
 # guard their hypothesis/PyYAML imports and skip at module level, never a collection error).
-test = ["pytest>=7", "hypothesis>=6", "PyYAML>=6", "jsonschema>=4", "sd-jwt>=0.10", "rfc8785>=0.1.4"]
+test = ["pytest>=7", "hypothesis>=6", "PyYAML>=6", "jsonschema>=4", "sd-jwt>=0.10", "rfc8785>=0.1.4", "markdown-it-py>=3,<5"]
 # The inspect_ai adapter uses the STABLE read_eval_log API (lazy import). Pinned with an UPPER bound:
 # the .eval format + pydantic schema change between versions (inspect_ai issue 834), and the fixture
 # test is bound to this range. Since v1.4.0 the project floor is Python 3.10, so no per-extra version
@@ -271,7 +271,7 @@ inspect = ['inspect_ai>=0.3.112,<=0.3.288']
 # eight versions pass. A floor claim is only worth the environment it was measured in.
 dev = ["pytest>=7", "ruff>=0.5,<0.18", "jsonschema>=4", "mypy>=1.8,<3", "build>=1", "hypothesis>=6",
        "rfc8785>=0.1.4", "sd-jwt>=0.10", "PyYAML>=6", 'inspect_ai>=0.3.112,<=0.3.288',
-       "cbor2==6.1.5"]
+       "cbor2==6.1.5", "markdown-it-py>=3,<5"]
 
 [project.urls]
 Homepage = "https://b7n0de.com"
@@ -293,7 +293,7 @@ proofbundle = "proofbundle.pytest_plugin"
 where = ["src"]
 
 [tool.setuptools.package-data]
-proofbundle = ["py.typed", "eee_eval_schema.json", "policies/*.json"]
+proofbundle = ["py.typed", "eee_eval_schema.json", "eee_eval_schema.LICENSE.txt", "policies/*.json"]
 
 [tool.ruff]
 line-length = 100

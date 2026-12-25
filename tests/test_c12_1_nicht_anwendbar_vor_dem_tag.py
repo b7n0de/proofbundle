@@ -281,7 +281,7 @@ def test_ANTI_PARITAET_das_orakel_unterscheidet_ueberhaupt():
 
     faelle = {
         "fremder Baum": dict(basis, subject_tree_digest="0" * 64),
-        "nicht verankerter Signierer": dict(basis, signer_pubkey=base64.b64encode(b"\x01" * 32).decode()),
+        "nicht verankerter Signierer": dict(basis, signer_pubkey=base64.b64encode(bytes.fromhex("6ae7c502ba377e7b8c824c4d21461500" "2317046e2047e5d73aa7353786aede77")).decode()),
         "fehlgeschlagener Audit": dict(basis, audit_exit_code=1),
         "fremdes Schema": dict(basis, schema="nicht.unser.schema.v1"),
         "fremde Version": dict(basis, version="0.0.0"),

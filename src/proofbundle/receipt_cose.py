@@ -40,9 +40,13 @@ thumbprint is its kid, its signature meets the four rules of Section 4.4 of the 
 key (the Sig_structure in place of PAE), and its payload is the digest of the presented receipt, which
 itself passes the draft's Section 6 under the receipt key the relying party fixed; ``sub`` must be that
 receipt's model commitment. The received ``iss`` selects among the pairs; it never makes a key trusted for
-an issuer. Every other outcome is a status, never a pass, and the check never raises for what it is given
-to read. A check that stops at a resource limit (more than 400 nested arrays, maps and tags, or the
-receipt's own limit in step 5) returns ``resource_limit``: no status, and not accepted.
+an issuer. Every other outcome is a refusal, never a pass, and the check never raises for what it is given
+to read; every refusal is a status of Section 5.2.2 except ``no_lib`` (cbor2 is missing or lacks the strict
+options the reader needs) and the two outcomes below, and none of them is accepted. A check that stops at a
+resource limit (more than 400 nested arrays, maps and tags, or the receipt's own limit in step 5) returns
+``resource_limit``: no status, and not accepted. A receipt key that the
+receipt procedure refuses as an input error in step 5 (a key that is not exactly 32 octets) returns
+``input_error``: no status either, and not accepted; step 5 of Section 5.2.2 propagates that error.
 
 WHAT IS LOST. The statement carries the digest and the model commitment of B, nothing else of the receipt:
 not the score, threshold, comparator, verdict, suite or timestamp, not the dataset commitment, not the
@@ -81,9 +85,13 @@ ACCEPTED = "accepted"
 #: The outcome of a check that stopped at a resource limit, in any step: no status of Section 5.2.2 of the
 #: mappings draft, and not accepted.
 RESOURCE_LIMIT = "resource_limit"
-#: Every outcome ``check_statement`` returns; only ``accepted`` is a pass. ``no_lib`` (the [scitt] extra is
-#: missing) and ``resource_limit`` are no statuses of Section 5.2.2; the others are.
-STATUSES = (ACCEPTED, "no_lib", RESOURCE_LIMIT, "malformed", "outside_profile", "untrusted_key",
+#: The outcome of a check whose step 5 stopped at the input error of the receipt procedure (a receipt key that is
+#: not exactly 32 octets): no status of Section 5.2.2, which propagates that error, and not accepted.
+INPUT_ERROR = "input_error"
+#: Every outcome ``check_statement`` returns; only ``accepted`` is a pass. ``no_lib`` (cbor2 is missing or lacks
+#: the strict options the reader needs), ``resource_limit`` and ``input_error`` are no statuses of Section
+#: 5.2.2; the others are.
+STATUSES = (ACCEPTED, "no_lib", RESOURCE_LIMIT, INPUT_ERROR, "malformed", "outside_profile", "untrusted_key",
             "signature_invalid", "receipt_not_verified", "digest_mismatch", "subject_mismatch")
 
 _ALG, _KID, _CWT, _HASH_ALG, _PREIMAGE_CTY = 1, 4, 15, 258, 259
@@ -465,7 +473,9 @@ def _statement_keys(entries: Any) -> tuple:
             ignored.append(f"entry {i}: not a 32-byte Ed25519 public key")
             continue
         weakness = ed25519_trust_anchor_weakness(raw)
-        if weakness is not None:
+        # A key that is no point and a mixed-order key are named by rules 1 and 2 of Section 4.4 below; any other
+        # class the rule names, a later one included, is refused here.
+        if weakness is not None and weakness != "mixed-order" and weakness != "non-point":
             ignored.append(f"entry {i}: {weakness} Ed25519 key, refused as a trust anchor")
             continue
         point = _decode_point(raw)
@@ -502,8 +512,9 @@ def check_statement(statement: bytes, *, receipt: bytes, receipt_key: bytes,
     ``iss`` and kid only select among the pairs; a key counts for the one issuer it is paired with. Every
     relying party reads both values of ALGS, and no argument narrows them, so one statement has one status
     (Sections 5.2.1 and 5.2.4 of the mappings draft); -8 passes only under such an Ed25519 key, because no
-    other kind of key is ever counted. Never raises for what it reads; every refusal is a status, and a
-    check that stops at a resource limit returns ``resource_limit``, which is none."""
+    other kind of key is ever counted. Never raises for what it reads; every refusal is a status of Section
+    5.2.2 except ``no_lib``, ``resource_limit`` (a check that stops at a resource limit) and ``input_error`` (a
+    RECEIPT_KEY the receipt procedure refuses as an input error in step 5), and none is accepted."""
     return _check(statement, receipt=receipt, receipt_key=receipt_key, statement_keys=statement_keys, algs=ALGS)
 
 
@@ -542,6 +553,10 @@ def _check(statement: bytes, *, receipt: bytes, receipt_key: bytes, statement_ke
         if verdict.resource_limit:
             return StatementCheck(RESOURCE_LIMIT, f"step 5 {verdict.reason}",
                                   ignored_keys=tuple(ignored), **seen)
+        if verdict.input_error:
+            # Section 5.2.2, step 5: the input error of the receipt procedure is propagated, as a resource limit is;
+            # it is no status. Until this change it was receipt_not_verified with the error named.
+            return StatementCheck(INPUT_ERROR, f"step 5 {verdict.reason}", ignored_keys=tuple(ignored), **seen)
         if not verdict.ok or verdict.payload is None:
             return StatementCheck("receipt_not_verified", f"the presented receipt fails the draft's Section 6: "
                                   f"{verdict.reason}", receipt_step=verdict.step_label,

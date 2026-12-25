@@ -272,7 +272,7 @@ def test_conftest_lets_only_the_missing_plugin_env_itself_pass(tmp_path, plugin_
     A handler that let every missing module pass would make the last two cases collect."""
     tests = tmp_path / "tests"
     tests.mkdir()
-    (tmp_path / "SPEC.md").write_text("a checkout marker of conftest.py\n", encoding="utf-8")
+    (tmp_path / "tools").mkdir()  # a checkout marker of conftest.py (SPEC.md ships in the sdist)
     shutil.copy(TESTS / "conftest.py", tests / "conftest.py")
     if plugin_env_source is not None:
         (tests / "_plugin_env.py").write_text(plugin_env_source, encoding="utf-8")

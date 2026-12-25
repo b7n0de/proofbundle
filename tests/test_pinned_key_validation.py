@@ -1,6 +1,6 @@
 """Review-hardening: a PINNED trusted Ed25519 key must not be a low-order point.
 
-The core verifier deliberately accepts small-/mixed-order public keys (SPEC §4a, "Taming the Many
+The library behind the verifier accepts small-/mixed-order public keys (SPEC §4a, "Taming the Many
 EdDSAs"). A trust policy that PINS such a key as a trusted issuer / decision-maker would then accept a
 fixed (pub, sig) pair as a valid signature for a large fraction of arbitrary messages with NO private
 key — forgery of a trusted identity without a secret. `load_policy` must reject a low-order pinned key.

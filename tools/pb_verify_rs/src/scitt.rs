@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use p256::ecdsa::signature::Verifier;
 use rsa::traits::PublicKeyParts;
-use rsa::{BigUint, Pss, RsaPublicKey};
+use rsa::{BoxedUint, Pss, PublicKey as RsaPublicKey};
 use sha2::{Digest, Sha256, Sha384};
 use x509_cert::der::Decode;
 
@@ -427,7 +427,7 @@ fn der(buf: &[u8], pos: usize, end: usize) -> Result<(u8, usize, usize), ()> {
 }
 
 /// A DER INTEGER that is positive and in its shortest form -> (value, end of the element).
-fn der_uint(buf: &[u8], pos: usize, end: usize) -> Result<(BigUint, usize), ()> {
+fn der_uint(buf: &[u8], pos: usize, end: usize) -> Result<(BoxedUint, usize), ()> {
     let (tag, s, e) = der(buf, pos, end)?;
     if tag != 0x02
         || e == s
@@ -436,14 +436,18 @@ fn der_uint(buf: &[u8], pos: usize, end: usize) -> Result<(BigUint, usize), ()> 
     {
         return Err(());
     }
-    Ok((BigUint::from_bytes_be(&buf[s..e]), e))
+    Ok((BoxedUint::from_be_slice_vartime(&buf[s..e]), e))
+}
+
+fn is_odd(x: &BoxedUint) -> bool {
+    x.to_be_bytes().last().is_some_and(|b| b & 1 == 1)
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum PubKey {
     P256(p256::PublicKey),
     P384(p384::PublicKey),
-    Rsa { n: BigUint, e: BigUint },
+    Rsa { n: BoxedUint, e: BoxedUint },
 }
 
 const OID_EC: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
@@ -510,9 +514,8 @@ pub(crate) fn key_from_spki(spki: &[u8]) -> Result<PubKey, ()> {
         if r != r_end {
             return Err(());
         }
-        let three = BigUint::from(3u8);
-        let e_odd = e.to_bytes_be().last().is_some_and(|b| b & 1 == 1);
-        if n < three || e < three || e >= n || !e_odd {
+        let three = BoxedUint::from(3u8);
+        if n < three || e < three || e >= n || !is_odd(&e) {
             return Err(());
         }
         return Ok(PubKey::Rsa { n, e });
@@ -595,14 +598,20 @@ pub(crate) fn verify(alg: Option<&Item>, key: &PubKey, tbs: &[u8], sig: &[u8]) -
                     .unwrap_or(false)
         }
         (-37 | -38, PubKey::Rsa { n, e }) => {
-            let bits = n.bits();
+            let bits = n.bit_width() as usize;
             if !(RSA_BITS.0..=RSA_BITS.1).contains(&bits) {
                 return false;
             }
             // The exponent domain of the Python side. The checked constructors of the rsa crate stop at
             // e = 2^33 - 1, so the key is built unchecked after the checks key_from_spki made (n at least 3,
             // e odd, at least 3 and below n) and the OpenSSL bound on e for a large modulus.
-            if bits > RSA_SMALL_MODULUS_BITS && e.bits() > RSA_MAX_PUBEXP_BITS {
+            if bits > RSA_SMALL_MODULUS_BITS && e.bit_width() as usize > RSA_MAX_PUBEXP_BITS {
+                return false;
+            }
+            // An even modulus is a key `cryptography` loads and OpenSSL verifies nothing with. The rsa crate
+            // panics on one (0.10.0, `new_unchecked`: "n must be odd"), so it ends here, as a signature that
+            // does not verify.
+            if !is_odd(n) {
                 return false;
             }
             let pk = RsaPublicKey::new_unchecked(n.clone(), e.clone());
@@ -615,20 +624,21 @@ pub(crate) fn verify(alg: Option<&Item>, key: &PubKey, tbs: &[u8], sig: &[u8]) -
             let mut padded = vec![0u8; k - sig.len()];
             padded.extend_from_slice(sig);
             // The signature is a number below n (RFC 8017, RSASSA-PSS-VERIFY step 2a, as OpenSSL
-            // checks it). The rsa crate reduces it modulo n without that check, so s + n would pass.
-            if BigUint::from_bytes_be(&padded) >= *n {
+            // checks it). rsa 0.10.0 checks it too; 0.9 reduced it modulo n, so s + n passed there. The rule
+            // stays here, so it does not rest on the version of the crate.
+            if BoxedUint::from_be_slice_vartime(&padded) >= *n {
                 return false;
             }
             if *alg == -37 {
                 pk.verify(
-                    Pss::new_with_salt::<Sha256>(32),
+                    Pss::<Sha256>::new_with_salt(32),
                     &Sha256::digest(tbs),
                     &padded,
                 )
                 .is_ok()
             } else {
                 pk.verify(
-                    Pss::new_with_salt::<Sha384>(48),
+                    Pss::<Sha384>::new_with_salt(48),
                     &Sha384::digest(tbs),
                     &padded,
                 )

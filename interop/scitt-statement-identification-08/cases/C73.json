@@ -1,0 +1,43 @@
+{
+ "derivation": [
+  "Unchanged reference and candidate, as in C1, with no stated key supplied. The signature has 64 bytes and there is a ToBeSigned, so sig_valid is None, not evaluated; the match axis does not depend on the key and is MATCH.",
+  "The candidate is statement 01 of Appendix A.1, as in C1, and the reference is that of Appendix A.1. The case supplies no stated key."
+ ],
+ "draft": "draft-gruszka-scitt-statement-identification-08",
+ "expected": {
+  "is_scitt": true,
+  "match": "MATCH",
+  "ref_usable": true,
+  "sig_valid": null
+ },
+ "id": "C73",
+ "inputs": {
+  "candidate": {
+   "base64": "0oRYe6QBMgNwYXBwbGljYXRpb24vanNvbgRYIA5uhs0gwH306Vy0oHooYZLSn8dFZ7Qecm8cf3vSAutbD6MBdmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUCeCBwa2c6Z2VuZXJpYy9leGFtcGxlLXdpZGdldEAxLjAuMAYaaM57IKBYhnsiYXJ0aWZhY3QiOiJleGFtcGxlLXdpZGdldC0xLjAuMC50YXIuZ3oiLCJsaWNlbnNlIjoiTUlUIiwic2hhMjU2IjoiNjA3ZTZjMWU2YzM1ZGNjOWI3NzBkZTVkYTkyYjk2OTcwNGEzNjZkNDY4OTcyYThiNTVkMWEwYzMyZGIzNGE3MiJ9WEAfsxpt80XxwYQNh4vUtKzttmEpVpFuS0VQxbZHkontNvQctgTIq3Q9wuufvaf+z7iWs9REujDlkeZjCTpO64EE",
+   "length": 330,
+   "sha256": "9c7253617b9fe51ba25eb0f957dadea493ca03e98c4a81806237757f13d054c6"
+  },
+  "detached_payload": null,
+  "external_aad": {
+   "base64": "",
+   "length": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "reference": {
+   "base64": "gy9qVG9CZVNpZ25lZFggw/XxN2Rnm593kYu1J4JIC8IivlrkvON/UThKax+qnbw=",
+   "length": 47,
+   "sha256": "dadea76ef3137c95552e76c247908376cd69cf1883c49b391feef443ecbdbd42"
+  },
+  "scheme": {
+   "alg": -16,
+   "name": "ToBeSigned"
+  },
+  "stated_key": {
+   "name": "issuer",
+   "public_key": null
+  }
+ },
+ "requirement": "A1",
+ "source": "Appendix A.3.73, Table 2 of Section 6",
+ "what_it_shows": "stated key not supplied"
+}

@@ -1,6 +1,6 @@
 # proofbundle conformance corpus
 
-Versioned, digest-pinned test vectors that a proofbundle verifier (this one, or an
+Versioned test vectors that a proofbundle verifier (this one, or an
 independent implementation) must agree on. Every case is verified **offline** by
 `run_conformance.py`: no calendar contact, no network — the specific Bitcoin block
 **merkle root** a case needs is frozen inside its `case.json`, independently sourced and
@@ -10,8 +10,14 @@ Run it:
 
 ```bash
 make conformance                       # skips anchor sub-checks if opentimestamps is absent
-python conformance/run_conformance.py --require-anchors   # full run (needs the [anchors] extra)
+# From the repository root in an isolated environment
+python -m pip install -e '.[test,anchors]'
+python conformance/run_conformance.py --require-anchors --require-full-schema
 ```
+
+The two flags require the anchor checks and full case schema validation, respectively.
+Record the revision, validator and any skips alongside the summary. Use `caseId` from
+`case.json` to report a result. The directory name can differ from the ID.
 
 The summary reports the **executed scope**, not a pass ratio. The shape, with placeholders rather
 than a snapshot of one branch's case count — a number printed here goes stale the moment the corpus
@@ -251,16 +257,33 @@ pins. Each axis holds when the reported value equals the pinned one. `objectAndB
 does not bind, is no valid vector of its mode.
 Catch proofs: `tests/test_conformance_content_root_vectors.py`.
 
+### `envelope_profile_rule`
+
+Read the [receipt envelope profile](https://github.com/b7n0de/proofbundle/blob/main/docs/RECEIPT_ENVELOPE_PROFILE.md)
+and the case input. Each case declares exactly one axis in `expected`.
+
+| Axis | Observation |
+| --- | --- |
+| `contentRootHex` | SHA-256 of the canonical input bytes, in lowercase hex. |
+| `canonicalizeRefuses` | Whether every object in the input list is refused. Report any crash separately. |
+| `nonConformantDiffers` | Whether the canonical root differs from the root of compact JSON with sorted keys and ASCII escaping for the same object. |
+| `classification` | The exact bundle outcome, keeping `valid`, `invalid` and `refused_unknown_schema` distinct. |
+
+The corpus covers R1 through R4 with positive controls and counterexamples.
+The [conformance policy](https://github.com/b7n0de/proofbundle/blob/main/CONFORMANCE.md)
+explains why R5 and R6 have no dedicated vectors in this release.
+
 ### `provenance_version_status`
 
 A provenance block (`provenance.json`) is judged under the reported-version status rule of
 [`EVAL_CLAIM.md`](https://github.com/b7n0de/proofbundle/blob/main/EVAL_CLAIM.md), *Reported-version status*. A verifier reports `issues`, the issue
-sentences that section defines for the block, one per judged status member, each written in its
-template; the axis holds when the set of reported sentences equals the set of `expected.issues`, and
-`[]` means the block is consistent in this respect.
+sentences that section defines for the block. A single status member can produce two issues. Use each
+template as written. Compare the reported sentences with `expected.issues` regardless of order. Empty output
+(`[]`) means the block is consistent in this respect.
 
 ## Adding a case
 
 Never edit an accepted vector's bytes in place — a fixture change must be a new case (or an
-explicit, reviewed re-pin), so accepted expectations cannot drift silently. Add the directory,
-its `case.json`, and a line in `manifest.json`.
+explicit, reviewed change of the case). No check in this repository holds the bytes of every case
+against a pinned digest, and a changed byte in a case can stay green, so this rule is kept by
+review. Add the directory, its `case.json`, and a line in `manifest.json`.

@@ -48,7 +48,7 @@ def _matrix():
     return mod
 
 
-NULL_PUB = base64.b64encode(b"\x00" * 32).decode()
+NULL_PUB = "2Wcd64Emlth3ytZJANYkj2ACFPmqes+OJzUArJ+XU5I="
 NULL_SIG = base64.b64encode(b"\x00" * 64).decode()
 
 

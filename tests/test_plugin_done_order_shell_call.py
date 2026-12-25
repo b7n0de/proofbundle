@@ -22,7 +22,7 @@ from _plugin_env import plugin_env
 pytestmark = d.pytestmark
 GATE = d.GATE
 G = str(GATE)
-KEY = "a" * 64
+KEY = ("4206a1dbef10fd69fb082eb1120f4fa8" "e7b2ad1dcf87e941a320183e80e45591")
 
 CHANGING = [
     f"python3 {G} done-order --replace --repo /work/clone",

@@ -18,6 +18,7 @@ Field names are lowerCamelCase (ITE-9).
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ._statement_payload import load_statement_strict, refuse_an_unwritable_subject
@@ -1690,4 +1691,18 @@ def verify_outcome_receipt(envelope: dict, public_key: bytes, *, strict: bool = 
         r["automation"]["safeForAutomation"] = False
         if r.get("relations_policy_failed"):
             r["automation"]["referencesResolved"] = False
+    # safeForAutomation speaks about the present, `ok` about the instant asked. The bound decision was judged at `now`
+    # only, and the expiry of a pack anchored by its digest at no time, so an outcome over a decision or a pack that has
+    # expired since read safe. Both are judged at one reading of the clock; this only ever blocks.
+    if isinstance(r.get("automation"), dict):
+        from .decision import _receipt_expired_at  # noqa: PLC0415
+        from .trust_pack import _pack_expiry_blocker  # noqa: PLC0415
+        _heute = datetime.now(timezone.utc)
+        # A decision that did not bind blocks already and is not THE bound decision, so its expiry is not named.
+        for _over in ("BOUND_DECISION_EXPIRED" if r.get("bound_decision_ok") is not False
+                      and _receipt_expired_at(_entscheidung_p, _heute) else None,
+                      _pack_expiry_blocker(trust_pack, _heute) if trust_pack else None):
+            if _over is not None:
+                r["automation"].setdefault("automationBlockers", []).append(_over)
+                r["automation"]["safeForAutomation"] = False
     return r

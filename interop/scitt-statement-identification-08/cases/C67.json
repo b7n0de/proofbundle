@@ -1,0 +1,51 @@
+{
+ "derivation": [
+  "Statement 01 with an empty payload, signed again under the issuer key, and supplied together with the payload of statement 01 as a detached payload. The payload field is the empty byte string and not nil, so the supplied payload is not used: match is NO_MATCH and the signature verifies.",
+  "The candidate is statement 01 with the 136 bytes at offset 128 replaced by the 1 byte 40. Its 64 signature bytes are then replaced by a signature under the issuer key over its ToBeSigned (hex):"
+ ],
+ "draft": "draft-gruszka-scitt-statement-identification-08",
+ "expected": {
+  "is_scitt": true,
+  "match": "NO_MATCH",
+  "ref_usable": true,
+  "sig_valid": true
+ },
+ "id": "C67",
+ "inputs": {
+  "candidate": {
+   "base64": "0oRYe6QBMgNwYXBwbGljYXRpb24vanNvbgRYIA5uhs0gwH306Vy0oHooYZLSn8dFZ7Qecm8cf3vSAutbD6MBdmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUCeCBwa2c6Z2VuZXJpYy9leGFtcGxlLXdpZGdldEAxLjAuMAYaaM57IKBAWECMLiqNcTvCxPedxNeDyQKgexehe5inEAxcnUFeswDu1tIdkl5AEGrVS0cOvOBId7QqQLB8oCAgtfHLCi4SmssB",
+   "length": 195,
+   "sha256": "8d2ef3d2eb0b47e0f3188aa52a5699bdec958ea3bf0502ea0b663c8dec2bfa49"
+  },
+  "detached_payload": {
+   "base64": "eyJhcnRpZmFjdCI6ImV4YW1wbGUtd2lkZ2V0LTEuMC4wLnRhci5neiIsImxpY2Vuc2UiOiJNSVQiLCJzaGEyNTYiOiI2MDdlNmMxZTZjMzVkY2M5Yjc3MGRlNWRhOTJiOTY5NzA0YTM2NmQ0Njg5NzJhOGI1NWQxYTBjMzJkYjM0YTcyIn0=",
+   "length": 134,
+   "sha256": "2f869df86acd0dd1c8a2960aacee8ecacb9edaf3097ee5078ccef37c067ad18c"
+  },
+  "external_aad": {
+   "base64": "",
+   "length": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "reference": {
+   "base64": "gy9qVG9CZVNpZ25lZFggw/XxN2Rnm593kYu1J4JIC8IivlrkvON/UThKax+qnbw=",
+   "length": 47,
+   "sha256": "dadea76ef3137c95552e76c247908376cd69cf1883c49b391feef443ecbdbd42"
+  },
+  "scheme": {
+   "alg": -16,
+   "name": "ToBeSigned"
+  },
+  "stated_key": {
+   "name": "issuer",
+   "public_key": {
+    "base64": "GDHRldF3c/aCQN1T1r0XjSC8qIgB2gEawROg/CJ3bjI=",
+    "length": 32,
+    "sha256": "4a9a8725a3823cb54bd02fbaae487c296c3807e5c0d30c94973705e708e10df9"
+   }
+  }
+ },
+ "requirement": "A1",
+ "source": "Appendix A.3.67, Table 2 of Section 6",
+ "what_it_shows": "empty payload, detached payload not used"
+}

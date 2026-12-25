@@ -40,7 +40,7 @@ TESTS = REPO / "tests"
 PYPROJECT = REPO / "pyproject.toml"
 
 #: Distribution names that map to a different import name.
-_IMPORTNAME = {"PyYAML": "yaml", "sd-jwt": "sd_jwt", "inspect_ai": "inspect_ai"}
+_IMPORTNAME = {"PyYAML": "yaml", "sd-jwt": "sd_jwt", "inspect_ai": "inspect_ai", "markdown-it-py": "markdown_it"}
 #: Always present with the runner itself; guarding it would be noise.
 _IMMER_DA = {"pytest"}
 
@@ -834,8 +834,11 @@ class EinNichtAusgelieferteSkriptIstDIESELBEKlasse(unittest.TestCase):
         # sdist built by `build_reproducible.py --with-wheel` under the pins of .github/build-constraints.txt
         # (backend setuptools 84.2.1, as pinned) carries 43 files under scripts/, the include lines read 43,
         # symmetric difference zero.
-        self.assertEqual(len(alt), 43,
-                         "43 shipped scripts were measured against a real build; a different number "
+        # 42 SINCE THE RUST VERIFIER CARRIES THE VERSIONS WITH THE FIX (2026-12-22): scripts/rust_audit_premise.py went
+        # with the exception it checked, and the measurement was redone on that tree the same way: 42 files under scripts/
+        # in the sdist, the include lines read 42, symmetric difference zero.
+        self.assertEqual(len(alt), 42,
+                         "42 shipped scripts were measured against a real build; a different number "
                          "here means the file moved and that measurement needs redoing")
 
     def test_gegenrichtung_ein_ausgeliefertes_skript_ist_kein_befund(self):

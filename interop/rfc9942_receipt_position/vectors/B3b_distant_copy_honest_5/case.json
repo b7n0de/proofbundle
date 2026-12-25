@@ -1,0 +1,52 @@
+{
+ "case": "B3b_distant_copy_honest_5",
+ "attribution": "proofbundle — RFC 9942 receipt position, synthetic test vector (2026-12-21)",
+ "correction": "B",
+ "description": "honest receipt for the second copy at leaf 5",
+ "service_key": "../../keys/receipt_service_es384_public.pem",
+ "receipt_alg": "ES384 (-35)",
+ "vds": 1,
+ "tree_entries_hex": [
+  "656e7472792030",
+  "7468652074617267657420656e747279",
+  "656e7472792032",
+  "656e7472792033",
+  "656e7472792034",
+  "7468652074617267657420656e747279",
+  "656e7472792036",
+  "656e7472792037"
+ ],
+ "signed_root_hex": "083ccd87bf70f14d9f37db87bf93e8b4822f0b1b63987968f7bbaeb01ec6aea5",
+ "edit": {},
+ "expected": {
+  "rfc9942_5_2_1_receipt_verifies": true,
+  "claimed_tree_size": 8,
+  "true_tree_size": 8,
+  "claimed_leaf_index": 5,
+  "true_leaf_index": 5,
+  "claimed_values_equal_true": true,
+  "with_signed_checkpoint_of_true_size": true,
+  "accepted_pairs_size_index": [
+   [
+    7,
+    5
+   ],
+   [
+    8,
+    5
+   ],
+   [
+    11,
+    9
+   ],
+   [
+    12,
+    9
+   ]
+  ],
+  "pb_cli_verify_exit": 0,
+  "pb_cli_verify_with_checkpoint_exit": 0,
+  "pb_cli_verify_proof_exit": 0,
+  "pb_scitt_ccf_status": "outside_profile"
+ }
+}

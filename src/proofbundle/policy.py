@@ -18,6 +18,7 @@ Design invariants:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import re
@@ -32,8 +33,9 @@ from .canonical import (KEIN_ZEITPUNKT, _ein_stand, _plain_for_jcs, _pruefkopie,
 from .errors import BundleFormatError, ProofBundleError
 from .evalclaim import ASSURANCE_LEVELS, check_freshness, decode_eval_claim
 from .kbjwt import split_key_binding, verify_key_binding
-from .signature import TRUST_ANCHOR_REFUSAL, ed25519_trust_anchor_weakness
-from ._wire_b64 import decode_b64
+from .signature import (TRUST_ANCHOR_REFUSAL, _certificate_key_refusal, _panic_is_an_error,
+                        _require_readable_certificate, ed25519_trust_anchor_weakness)
+from ._wire_b64 import decode_b64, decode_b64_c2sp
 from .merkle import _inclusion_context_digest
 
 __all__ = ["POLICY_SCHEMA", "POLICY_PURPOSES", "PolicyError", "load_policy", "evaluate_policy",
@@ -73,15 +75,19 @@ class PolicyError(ProofBundleError):
 
 def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
     """Fail-closed check for a PINNED trusted Ed25519 public key. Must decode to 32 bytes, be a CANONICAL
-    encoding (y < p), and NOT be a low-order point. The core verifier deliberately accepts small-order,
-    mixed-order and non-canonical keys (SPEC §4a, "Taming the Many EdDSAs"); pinning a small-order one
-    as a trusted identity lets a signature made with no private key verify for many (for the identity
-    encodings, ALL) messages — forgery of a trusted identity without a secret. A non-canonical one is
-    refused because a trusted key has exactly one encoding (only y = p and y = p + 1 also spell points
-    of small order), and a mixed-order one is not refused: signing under it needs its owner's secret
-    (see ``ed25519_trust_anchor_weakness``). Rejects the whole low-order class by the y-value
-    (sign-independent) plus the non-canonical (y >= p) class, so no encoding variant slips past. Raises
-    PolicyError.
+    encoding (y < p), NOT be a low-order point, NOT be a point of mixed order and decode to a point of the
+    curve at all (since 7.0.1: 32 bytes that decode to no point were loaded and then verified nothing). The library behind the
+    verifier accepts small-order, mixed-order and non-canonical keys (SPEC §4a, "Taming the Many EdDSAs");
+    pinning a small-order one as a trusted identity would let a signature made with no private key verify for
+    many (for the identity encodings, ALL) messages — forgery of a trusted identity without a secret. A
+    non-canonical one is refused because a trusted key has exactly one encoding (only y = p and y = p + 1
+    also spell points of small order). A mixed-order one (a point of order L plus a torsion component) gives
+    no forgery, but its owner can sign under eight variants of the one key and so fill several seats of a
+    quorum (``ed25519_trust_anchor_weakness``); it is refused HERE since the choice of 2026-12-18 (SPEC §4b),
+    and ``signature.verify_ed25519`` refuses it at the signature check as well (SPEC §4a: a key must have
+    order L), so a key that got in some other way verifies nothing. Rejects the whole low-order class by the
+    y-value (sign-independent) plus the non-canonical (y >= p) class, so no encoding variant slips past.
+    Raises PolicyError.
 
     The rule itself is :func:`proofbundle.signature.ed25519_trust_anchor_weakness`, shared with every
     other place that takes a trusted key; this function only turns its answer into a PolicyError."""
@@ -96,10 +102,37 @@ def _validate_pinned_ed25519_pubkey(b64: str, ctx: str) -> None:
         raise PolicyError(
             f"{ctx} public_key_b64 is a non-canonical Ed25519 encoding (y >= p) — rejected: "
             f"{TRUST_ANCHOR_REFUSAL[weakness]}")
+    if weakness == "mixed-order":
+        raise PolicyError(
+            f"{ctx} public_key_b64 is a mixed-order Ed25519 point — rejected: "
+            f"{TRUST_ANCHOR_REFUSAL[weakness]}, so it cannot be a trusted identity")
+    if weakness == "non-point":
+        raise PolicyError(
+            f"{ctx} public_key_b64 is no point of the Ed25519 curve — rejected: "
+            f"{TRUST_ANCHOR_REFUSAL[weakness]}, so it cannot be a trusted identity")
     if weakness is not None:
         raise PolicyError(
             f"{ctx} public_key_b64 is a low-order Ed25519 point — rejected: "
             f"{TRUST_ANCHOR_REFUSAL[weakness]}, so it cannot be a trusted identity")
+
+
+def _pinned_certificate_refusal(b64: str) -> "str | None":
+    """Why a pinned certificate can never grant trust, or None. One that cannot be read is refused here with that
+    reason, as the command refuses ``--trusted-tsa-root``: until 7.0.1 the loader took it without a word, and the
+    anchor it was pinned for failed later. Only the reading stands in the ``try``: the rule for the key answers for every
+    certificate, one whose key cannot be read included."""
+    from cryptography import x509  # noqa: PLC0415
+    try:
+        raw = decode_b64(b64)
+        with _panic_is_an_error():
+            cert = x509.load_der_x509_certificate(raw)
+    except Exception as exc:  # noqa: BLE001 - whatever the decoder or the certificate reader raises
+        return f"it is no base64 DER X.509 certificate ({type(exc).__name__})"
+    try:
+        _require_readable_certificate(cert)
+    except ValueError as exc:
+        return str(exc)
+    return _certificate_key_refusal(cert)
 
 
 def _pinned_key_refusal(b64: str, ctx: str = "pinned key") -> "str | None":
@@ -423,6 +456,12 @@ def _validate_checkpoint_entry(entry, idx: int) -> None:
             and entry["checkpointSigner"].count("+") >= 2):
         raise PolicyError(f"{where}.checkpointSigner must be a C2SP vkey "
                           "(name+hexKeyID+base64KeyMaterial)")
+    try:
+        keymat = decode_b64_c2sp(entry["checkpointSigner"].split("+", 2)[2])
+    except ValueError:
+        keymat = b""   # no key to judge; the vkey is refused where it is used, as before
+    if len(keymat) == 33 and keymat[0] == 1:   # the C2SP type byte of an Ed25519 log key
+        _validate_pinned_ed25519_pubkey(base64.b64encode(keymat[1:]).decode("ascii"), f"{where}.checkpointSigner")
     sig = entry["signature"]
     if not isinstance(sig, str) or not sig:
         raise PolicyError(f"{where}.signature must be a non-empty base64 string")
@@ -628,6 +667,8 @@ def _felder_pruefen(policy: dict, *, schema_gate: bool) -> None:
                 raise PolicyError(
                     "sd_jwt.issuer_key_pin must carry a non-empty base64 public key after its algorithm "
                     f"prefix ({exc})") from exc
+            if _pin.startswith("ed25519:"):
+                _validate_pinned_ed25519_pubkey(_pin[len("ed25519:"):], "sd_jwt.issuer_key_pin")
     if "status" in policy:
         st = _require_dict(policy["status"], "status")
         _require_bool(st, "reject_self_issued", "status")
@@ -657,6 +698,10 @@ def _felder_pruefen(policy: dict, *, schema_gate: bool) -> None:
             roots = anc["trusted_tsa_roots"]
             if not isinstance(roots, list) or not all(isinstance(r, str) and r for r in roots):
                 raise PolicyError("anchors.trusted_tsa_roots must be a list of base64 DER certificate strings")
+            for i, r in enumerate(roots):
+                refusal = _pinned_certificate_refusal(r)
+                if refusal is not None:
+                    raise PolicyError(f"anchors.trusted_tsa_roots[{i}] is refused as a trusted certificate: {refusal}")
         if "trusted_tsa_policy_oids" in anc:
             oids = anc["trusted_tsa_policy_oids"]
             if not isinstance(oids, list) or not all(isinstance(o, str) and o for o in oids):

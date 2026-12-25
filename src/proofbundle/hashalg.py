@@ -26,7 +26,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
 from ._membership import require_switch
 from .budget import DEFAULT_BUDGET, render_safe
@@ -63,6 +63,30 @@ class DeprecatedHashAlg(HashAlgError):
     """The algorithm is known but deprecated and the caller did not opt into legacy verification."""
 
 
+class _Hash(Protocol):
+    """What `HashAlg.new` returns: the members of a hashlib object that a caller can use. typeshed names the
+    type of `hashlib.new` differently per version: mypy 2.5.0 reads it as `_HashObjectWithOptionalLength` under
+    Python 3.10 and no longer as `hashlib._Hash`, so the annotation that named that type failed there while the
+    code was unchanged."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def digest_size(self) -> int: ...
+
+    @property
+    def block_size(self) -> int: ...
+
+    def update(self, data: "bytes | bytearray | memoryview", /) -> None: ...
+
+    def digest(self) -> bytes: ...
+
+    def hexdigest(self) -> str: ...
+
+    def copy(self) -> "_Hash": ...
+
+
 @dataclass(frozen=True)
 class HashAlg:
     """One registry entry: how to compute the digest, its size, its status, and its ERS OID.
@@ -76,7 +100,7 @@ class HashAlg:
     status: str  # "current" | "deprecated"
     ers_oid: str
 
-    def new(self) -> "hashlib._Hash":
+    def new(self) -> "_Hash":
         return hashlib.new(self.hashlib_name)
 
 

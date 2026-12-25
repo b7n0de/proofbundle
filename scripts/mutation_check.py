@@ -448,21 +448,85 @@ MUTATIONS = [
     # diesen Pfad keinen Operator hatte. Die Testebene war also stark und der Waechter DARUEBER
     # blind: schruempfte das Korpus je, meldete das Tor still gruen statt SURVIVED.
     # 2026-09-29: the target follows today's source (each input is read once as plain bytes since round 12); the verdict is unchanged.
+    # 2026-12-17: `verify_ed25519` applies the profile of SPEC 4a (small-order class); the library call now ends the
+    # `try` and the order-L rule is the return, so the target follows that source: the library check is dropped
+    # (`pass`), the profile still runs; the verdict of the operator is unchanged (the crypto check is bypassed).
+    # 2026-12-18: the decision moved into `_ed25519_profile_verdict` and the library call into its closure
+    # `equation_holds` inside `verify_ed25519` (one indentation level deeper); the target follows, the verdict is the same.
     ("src/proofbundle/signature.py",
-     "        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)\n        return True",
-     "        return True",
+     "            Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)\n        except (InvalidSignature, ValueError, TypeError):\n            return False   # TypeError belt-and-suspenders: any residual raw crypto-lib type crash",
+     "            pass\n        except (InvalidSignature, ValueError, TypeError):\n            return False   # TypeError belt-and-suspenders: any residual raw crypto-lib type crash",
      "signature: EdDSA verify_ed25519 crypto check bypassed (fail-open)", True),
+    # THE PROFILE OF SPEC 4a (the small-order class, 2026-12-17): without the one key-and-R check (S below L, a canonical
+    # key that is not of small order, a canonical R), S >= L and the non-canonical encodings rest on the library again, and
+    # a small-order key is refused only by the order-L rule behind it. Killed by
+    # tests/test_ed25519_small_order_profile.py (the permissive-library case: S >= L, non-canonical R, small-order keys).
+    ("src/proofbundle/signature.py",
+     "    if _ed25519_profile_refusal(public_key, signature) is not None:\n        return False   # no signature arithmetic for a signature the profile refuses\n",
+     "",
+     "signature: the key-and-R profile dropped from verify_ed25519 (S >= L and non-canonical R rest on the library)", True),
+    # THE ORDER-L RULE OF THE KEY (draft -14, Section 3.2 step 3): without it a mixed-order key verifies the signature
+    # its holder makes by grinding the nonce, in every carrier and in a witness quorum. Killed by
+    # tests/test_ed25519_small_order_profile.py (the mixed-order cases) and the quorum test of
+    # tests/test_trust_anchor_keys_refused_on_every_surface.py.
+    ("src/proofbundle/signature.py",
+     "    return _ed25519_key_has_order_l(public_key)\n",
+     "    return True\n",
+     "signature: the order-L rule of the key dropped from verify_ed25519 (mixed-order keys verify again)", True),
     # THE TRUST-ANCHOR RULE ITSELF (deep gate Z195, SPEC 4b). Without it in `verify_ed25519_pinned`,
     # a signature made with no private key verifies again under a key of small order, on every
+    # 2026-12-18: the wrapper asks the CHEAP part of the rule only (malformed, non-canonical, low-order), so a signature that
+    # does not verify does not pay the order-L multiplication; the target follows that source, still an equivalent mutant.
     # surface at once: R = identity, S = 0 for every message under the identity point, and about one
     # message in the key's order under the other points. Killed by
     # tests/test_trust_anchor_keys_refused_on_every_surface.py (TheRule and each surface class);
     # without this operator the gate would not see those tests shrink.
     # 2026-09-29: the target follows today's source (the key is read once and a key that is no bytes is refused first; only the rule is dropped); the verdict is unchanged.
+    # 2026-12-17: NOW AN EQUIVALENT MUTANT, and listed as one (must keep SURVIVING). `verify_ed25519` applies the same
+    # weak-key refusals itself (the profile of SPEC 4a, `_ed25519_profile_refusal`, before any signature arithmetic), so the
+    # wrapper's call is defence in depth: with it dropped, low-order and non-canonical keys still verify nothing, in every
+    # surface (measured: the seven test files that killed it before stay green). The rule it names is held by the operator
+    # "the key-and-R profile dropped from verify_ed25519" below, which is killed.
     ("src/proofbundle/signature.py",
-     "    if public_key is None or ed25519_trust_anchor_weakness(public_key) is not None:\n        return False\n",
+     "    if public_key is None or len(public_key) != 32 or _ed25519_y_class(public_key) is not None:\n        return False\n",
      "    if public_key is None:\n        return False\n",
-     "signature: trust-anchor rule dropped from verify_ed25519_pinned (low-order keys verify again)", True),
+     "signature: trust-anchor rule dropped from verify_ed25519_pinned (EQUIVALENT: verify_ed25519 refuses the same keys)", False),
+    # THE PIN-TIME RULE FOR A MIXED-ORDER KEY (owner choice 2026-12-18, SPEC 4b): `ed25519_trust_anchor_weakness` names
+    # a key that decodes and is not of order L, so every place that PINS a key (policy, trust pack, vkey, producers)
+    # refuses it with the reason of the table. Without the branch a mixed-order pin loads again and verifies nothing one
+    # step later. Killed by tests/test_ed25519_small_order_profile.py (the pin-time tests) and by
+    # tests/test_trust_anchor_keys_refused_on_every_surface.py (DistinctPointsAreNotDistinctParties).
+    # 2026-12-19: the target follows today's source, where the branch also names a key that is no point.
+    ("src/proofbundle/signature.py",
+     '        return "non-point" if _ed25519_decode_point(public_key) is None else "mixed-order"\n',
+     '        return "non-point" if _ed25519_decode_point(public_key) is None else None\n',
+     "signature: the mixed-order answer dropped from ed25519_trust_anchor_weakness (a mixed-order pin loads again)", True),
+    # THE PIN-TIME RULE FOR A KEY THAT IS NO POINT (review of the 7.0.1 candidate, round 1, finding 1): 32 bytes that
+    # decode to no point were pinned, loaded and then verified nothing. Killed by
+    # tests/test_ed25519_small_order_profile.py (the non-point pin tests).
+    ("src/proofbundle/signature.py",
+     '        return "non-point" if _ed25519_decode_point(public_key) is None else "mixed-order"\n',
+     '        return None if _ed25519_decode_point(public_key) is None else "mixed-order"\n',
+     "signature: the non-point answer dropped from ed25519_trust_anchor_weakness (a pin that is no point loads again)", True),
+    # THE CLASS BEHIND IT: a caller that judges the answer by a fixed list of classes misses the class added later.
+    # Killed by tests/test_ed25519_small_order_profile.py::test_no_module_judges_a_weakness_by_a_fixed_list_of_classes
+    # and by the bundle test that reads the refusal text of an in-band mixed-order key.
+    ("src/proofbundle/bundle.py",
+     '    if schwaeche not in (None, "malformed"):',
+     '    if schwaeche in ("low-order", "non-canonical"):',
+     "bundle: the in-band key refusal judged by a fixed list of classes (a mixed-order key reads as an invalid signature)", True),
+    ("src/proofbundle/adapters/agt_receipt.py",
+     '    return grund if grund not in (None, "malformed") else None',
+     '    return grund if grund in ("low-order", "non-canonical") else None',
+     "agt adapter: a trusted key judged by a fixed list of classes (a mixed-order key passes the pin rule)", True),
+    ("src/proofbundle/policy.py",
+     '    if weakness == "mixed-order":\n        raise PolicyError(',
+     '    if False:\n        raise PolicyError(',
+     "policy: a pinned mixed-order key named as a low-order point (the loader says what it did not measure)", True),
+    ("src/proofbundle/policy.py",
+     '    if weakness == "non-point":\n        raise PolicyError(',
+     '    if False:\n        raise PolicyError(',
+     "policy: a pinned key that is no point named as a low-order point (the loader says what it did not measure)", True),
     # THE REASON FROM THE ONE TABLE (run 2, iteration 3, R2I3B-01): every surface reads
     # `TRUST_ANCHOR_REFUSAL`, so every surface case would have carried a wrong text along. Killed by
     # TheRule.test_the_table_says_what_the_measurement_shows (the text against the measurement, no

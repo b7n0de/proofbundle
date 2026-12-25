@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Offline verifier for an example authority revocation receipt.
 
-Needs Python 3 and one library: cryptography (Ed25519).
+Needs Python 3 and one library: cryptography (Ed25519). The key and signature check is the profile of SPEC
+section 4a of proofbundle, as a vendored copy (the marked region below).
 
 Usage:
   python3 verify_revocation.py RECEIPT --customer-key keys/customer.pub.pem \
@@ -21,6 +22,7 @@ The type names under https://signed-evidence.org/ are provisional.
 """
 import base64
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -121,64 +123,144 @@ def key_id(pub):
     return "sha256:" + sha256_hex(raw)
 
 
-# Ed25519 point check after RFC 8032: decoding as in Section 5.1.3, point addition as in the
-# reference code of Section 6 (extended coordinates X, Y, Z, T).
-_P = 2 ** 255 - 19
-_L = 2 ** 252 + 27742317777372353535851937790883648493
-_D = -121665 * pow(121666, _P - 2, _P) % _P
-_SQRT_M1 = pow(2, (_P - 1) // 4, _P)
+# BEGIN VENDORED ed25519 profile
+# vendored from src/proofbundle/signature.py, pinned by tests/test_vendored_ed25519_profile.py
+# CHOICE (owner choice 3 of 2026-12-18): this example is offline and needs "Python 3 and one library: cryptography"
+# (its docstring), so it does not import proofbundle. It carried its own point arithmetic (a third copy); that is
+# gone. The decision of the Ed25519 profile, and the question whether a key is a point of order L, are the vendored
+# copy of the definitions below; the executable code of each one is held equal to src/proofbundle/signature.py by the
+# test named above (docstrings and these comments are not pinned).
+
+_ED25519_P = (1 << 255) - 19          # the field prime 2**255 - 19
+_ED25519_SIGN_MASK = 1 << 255         # bit 255 is the x sign, not part of y
+_ED25519_Y_MASK = _ED25519_SIGN_MASK - 1
 
 
-def _point_add(a, b):
-    pa = (a[1] - a[0]) * (b[1] - b[0]) % _P
-    pb = (a[1] + a[0]) * (b[1] + b[0]) % _P
-    pc = 2 * a[3] * b[3] * _D % _P
-    pd = 2 * a[2] * b[2] % _P
-    e, f, g, hh = pb - pa, pd - pc, pd + pc, pb + pa
-    return (e * f % _P, g * hh % _P, f * g % _P, e * hh % _P)
+def _low_order_ed25519_y() -> frozenset:
+    """The y-coordinates of the 8-torsion subgroup."""
+    ys = {0, 1, _ED25519_P - 1}
+    for h in ("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+              "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"):
+        ys.add(int.from_bytes(bytes.fromhex(h), "little") & _ED25519_Y_MASK)
+    return frozenset(ys)
 
 
-def _point_mul(s, p):
-    q = (0, 1, 1, 0)
-    while s > 0:
-        if s & 1:
-            q = _point_add(q, p)
-        p = _point_add(p, p)
-        s >>= 1
-    return q
+_LOW_ORDER_ED25519_Y = _low_order_ed25519_y()
+
+_ED25519_L = 2 ** 252 + 27742317777372353535851937790883648493
+_ED25519_D = -121665 * pow(121666, _ED25519_P - 2, _ED25519_P) % _ED25519_P
+_ED25519_SQRT_M1 = pow(2, (_ED25519_P - 1) // 4, _ED25519_P)
 
 
-def _is_identity(p):
-    return p[0] % _P == 0 and (p[1] - p[2]) % _P == 0
+def _ed25519_decode_point(enc: bytes) -> "tuple | None":
+    """RFC 8032 Section 5.1.3 decoding of a 32-byte point, or None."""
+    v = int.from_bytes(enc, "little")
+    y, sign = v & _ED25519_Y_MASK, v >> 255
+    if y >= _ED25519_P:
+        return None
+    u = (y * y - 1) * pow(_ED25519_D * y * y + 1, _ED25519_P - 2, _ED25519_P) % _ED25519_P
+    if u == 0:
+        return None if sign else (0, y)
+    x = pow(u, (_ED25519_P + 3) // 8, _ED25519_P)
+    if (x * x - u) % _ED25519_P:
+        x = x * _ED25519_SQRT_M1 % _ED25519_P
+    if (x * x - u) % _ED25519_P:
+        return None
+    return (_ED25519_P - x if (x & 1) != sign else x, y)
+
+
+def _ed25519_add(p: tuple, q: tuple) -> tuple:
+    """Addition in extended coordinates (RFC 8032 section 5.1.4)."""
+    a = (p[1] - p[0]) * (q[1] - q[0]) % _ED25519_P
+    b = (p[1] + p[0]) * (q[1] + q[0]) % _ED25519_P
+    c = 2 * p[3] * q[3] * _ED25519_D % _ED25519_P
+    d = 2 * p[2] * q[2] % _ED25519_P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % _ED25519_P, g * h % _ED25519_P, f * g % _ED25519_P, e * h % _ED25519_P)
+
+
+def _ed25519_has_order_l(point: tuple) -> bool:
+    """A decoded point is not the neutral element and L times it is."""
+    x, y = point
+    if x == 0 and y == 1:
+        return False
+    acc, base, n = (0, 1, 1, 0), (x, y, 1, x * y % _ED25519_P), _ED25519_L
+    while n:
+        if n & 1:
+            acc = _ed25519_add(acc, base)
+        base, n = _ed25519_add(base, base), n >> 1
+    return acc[0] % _ED25519_P == 0 and (acc[1] - acc[2]) % _ED25519_P == 0
+
+
+@functools.lru_cache(maxsize=1024)
+def _ed25519_key_has_order_l(key: bytes) -> bool:
+    """Whether the exact 32 bytes spell a canonical point of order L (cached)."""
+    point = _ed25519_decode_point(key)
+    return point is not None and _ed25519_has_order_l(point)
+
+
+def _ed25519_y_class(enc: bytes) -> "str | None":
+    """'non-canonical' (y >= p), 'low-order' (y of the 8-torsion subgroup) or None."""
+    y = int.from_bytes(enc, "little") & _ED25519_Y_MASK   # strip the x sign bit
+    if y >= _ED25519_P:
+        return "non-canonical"
+    if y in _LOW_ORDER_ED25519_Y:
+        return "low-order"
+    return None
+
+
+def _ed25519_profile_refusal(public_key: bytes, signature: bytes) -> "str | None":
+    """Why the profile refuses this key and signature before any arithmetic, or None."""
+    if int.from_bytes(signature[32:], "little") >= _ED25519_L:
+        return "S is not below L"
+    weakness = _ed25519_y_class(public_key)
+    if weakness is not None:
+        return f"the key is {weakness}"
+    if _ed25519_y_class(signature[:32]) == "non-canonical":
+        return "R is non-canonical"
+    return None
+
+
+def _ed25519_profile_verdict(public_key: bytes, signature: bytes, equation_holds) -> bool:
+    """THE ONE DECISION of the profile: refusals, then the library's equation, then order L."""
+    if _ed25519_profile_refusal(public_key, signature) is not None:
+        return False   # no signature arithmetic for a signature the profile refuses
+    if not equation_holds():
+        return False
+    return _ed25519_key_has_order_l(public_key)
+
+
+# END VENDORED ed25519 profile
 
 
 def key_point_ok(raw):
     """True only for a canonical encoding of a curve point of prime order L.
 
-    Under the identity point or another point of small or mixed order, a signature can verify
-    without the private key: the key 01 followed by 31 zero bytes accepts the signature 01
-    followed by 63 zero bytes for every message. Such a key must not be used to check a receipt."""
-    if not isinstance(raw, bytes) or len(raw) != 32:
+    Under the identity point or another point of small order, a signature can verify without the
+    private key: the key 01 followed by 31 zero bytes accepts the signature 01 followed by 63 zero
+    bytes for every message. A point of mixed order (a point of order L plus a torsion component) gives
+    no forgery without a secret, but its holder can sign under each of eight variants of one key and so
+    count as several keys. Neither kind may be used to check a receipt."""
+    return (isinstance(raw, bytes) and len(raw) == 32 and _ed25519_y_class(raw) is None
+            and _ed25519_key_has_order_l(raw))
+
+
+def ed25519_ok(pub, signature, message):
+    """True iff `signature` over `message` verifies under the cryptography key `pub` by the profile of SPEC section 4a
+    (draft-gruszka-audit-decision-receipts-14, Section 3.2 step 3): S below L, a canonical key of order L, a canonical
+    R and the library's cofactorless equation. The decision is the vendored `_ed25519_profile_verdict`."""
+    if not isinstance(signature, bytes) or len(signature) != 64:
         return False
-    y = int.from_bytes(raw, "little")
-    sign, y = y >> 255, y & ((1 << 255) - 1)
-    if y >= _P:
-        return False
-    x2 = (y * y - 1) * pow(_D * y * y + 1, _P - 2, _P) % _P
-    if x2 == 0:
-        if sign:
+    public_key = pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+    def equation_holds() -> bool:
+        try:
+            pub.verify(signature, message)
+        except (InvalidSignature, ValueError, TypeError):
             return False
-        x = 0
-    else:
-        x = pow(x2, (_P + 3) // 8, _P)
-        if (x * x - x2) % _P != 0:
-            x = x * _SQRT_M1 % _P
-        if (x * x - x2) % _P != 0:
-            return False
-        if (x & 1) != sign:
-            x = _P - x
-    a = (x, y, 1, x * y % _P)
-    return not _is_identity(a) and _is_identity(_point_mul(_L, a))
+        return True
+
+    return _ed25519_profile_verdict(public_key, signature, equation_holds)
 
 
 def load_pub(path):
@@ -227,8 +309,8 @@ def open_envelope(env, pub, results, prefix):
     good = False
     for s in env["signatures"]:
         try:
-            pub.verify(strict_b64(s["sig"]), msg)
-            good = True
+            if ed25519_ok(pub, strict_b64(s["sig"]), msg):
+                good = True
         except (Bad, InvalidSignature, ValueError):
             pass
     if not good:  # LOCK signature

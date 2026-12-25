@@ -336,7 +336,7 @@ def test_planted_a_split_whose_public_marketplace_lists_the_guard_is_found(tmp_p
 
 def _tree(tmp_path: pathlib.Path, *, plugin: bool, pkg_info: bool, git: bool, manifest: str = "prune plugins\n",
           readme: str = "") -> pathlib.Path:
-    """A tree without the checkout markers (.github, tools, SPEC.md), with or without the plugin folder of a Verify
+    """A tree without the checkout markers (.github, tools) and without SPEC.md, with or without the plugin folder of a Verify
     state, a PKG-INFO of this project or a .git, and a README whose lines may link the plugin catalog."""
     root = _verify_copy(tmp_path) if plugin else tmp_path / "tree"
     root.mkdir(parents=True, exist_ok=True)

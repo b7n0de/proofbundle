@@ -123,7 +123,9 @@ honest outcomes (a refusal is a valid, signable outcome — not an error to hide
 `automation_verdict.automation_summary`) and `result["evidence_levels"]` (`assurance.EvidenceLevel`
 classification of the execution-proof digest, optionally strengthened to `CONTENT_RESOLVED` via an
 `evidence_resolver` callable), both added in 3.2.3; see the 3.2.3 section of `CHANGELOG.md`. Neither changes
-any field listed above.
+any field listed above. The automation verdict speaks about the present, `ok` about the instant asked. Since 7.0.1 a decision
+that binds at that instant and has expired by now adds `BOUND_DECISION_EXPIRED`, and a supplied, non-empty trust pack that has expired by
+now adds `TRUST_PACK_EXPIRED` (`TRUST_PACK_EXPIRY_UNREADABLE` where its `expires` cannot be read).
 
 **Finding 16 additions (self-fixable part, additive, NOT wired into the aggregate `ok`):**
 `result["receiver_bound"]` mirrors `evidence_bound` (digest-shape only, over `receiverRefs[]`);

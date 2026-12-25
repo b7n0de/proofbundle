@@ -1,0 +1,70 @@
+{
+ "case": "B1_equal_siblings_index_2_to_3",
+ "attribution": "proofbundle — RFC 9942 receipt position, synthetic test vector (2026-12-21)",
+ "correction": "B",
+ "description": "leaves 2 and 3 carry the same bytes, leaf-index 2 changed to 3, tree-size unchanged",
+ "service_key": "../../keys/receipt_service_es384_public.pem",
+ "receipt_alg": "ES384 (-35)",
+ "vds": 1,
+ "tree_entries_hex": [
+  "656e7472792030",
+  "656e7472792031",
+  "7468652074617267657420656e747279",
+  "7468652074617267657420656e747279",
+  "656e7472792034",
+  "656e7472792035",
+  "656e7472792036",
+  "656e7472792037"
+ ],
+ "signed_root_hex": "33808ed4c3bdcf43d57d6f5afaa9c62fec4b7bf541045b8fd4adee9297d4b5ec",
+ "edit": {
+  "index": 3
+ },
+ "expected": {
+  "rfc9942_5_2_1_receipt_verifies": true,
+  "claimed_tree_size": 8,
+  "true_tree_size": 8,
+  "claimed_leaf_index": 3,
+  "true_leaf_index": 2,
+  "claimed_values_equal_true": false,
+  "with_signed_checkpoint_of_true_size": true,
+  "accepted_pairs_size_index": [
+   [
+    5,
+    2
+   ],
+   [
+    5,
+    3
+   ],
+   [
+    6,
+    2
+   ],
+   [
+    6,
+    3
+   ],
+   [
+    7,
+    2
+   ],
+   [
+    7,
+    3
+   ],
+   [
+    8,
+    2
+   ],
+   [
+    8,
+    3
+   ]
+  ],
+  "pb_cli_verify_exit": 0,
+  "pb_cli_verify_with_checkpoint_exit": 0,
+  "pb_cli_verify_proof_exit": 0,
+  "pb_scitt_ccf_status": "outside_profile"
+ }
+}

@@ -38,10 +38,13 @@ for _p in (str(REPO), str(REPO / "src"), str(REPO / "scripts")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+try:
+    from _ed25519_library import library_accepts  # tests/_ed25519_library.py
+except ModuleNotFoundError:  # `python -m unittest tests.<module>` and the driver processes put the root on sys.path
+    from tests._ed25519_library import library_accepts  # noqa: E402
 from proofbundle.signature import (  # noqa: E402
     TRUST_ANCHOR_REFUSAL,
     ed25519_trust_anchor_weakness,
-    verify_ed25519,
 )
 from tests.test_trust_anchor_keys_refused_on_every_surface import (  # noqa: E402
     I1,
@@ -71,8 +74,9 @@ def _by_path(name: str):
 
 class _Precondition:
     def assert_forgery_is_live(self, key: bytes, msg: bytes):
-        """Without this, a refusal below could come from a signature that never verified."""
-        self.assertIs(verify_ed25519(key, UNIV, msg), True, key.hex())
+        """Without this, a refusal below could come from a signature that never verified. The backing library is
+        asked: since the fix of the small-order class the primitive `verify_ed25519` refuses these keys too."""
+        self.assertIs(library_accepts(key, UNIV, msg), True, key.hex())
 
 
 class PreTagReceipt(unittest.TestCase, _Precondition):

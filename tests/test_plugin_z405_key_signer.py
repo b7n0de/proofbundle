@@ -128,10 +128,20 @@ def pae(body: bytes) -> bytes:
 # --- the service holds no key ---------------------------------------------------------------------------------------
 
 def test_the_service_holds_no_key():
-    tree = ast.parse(SERVICE.read_text(encoding="utf-8"))
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
-        {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} | \
-        {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
+    text = SERVICE.read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    # The vendored Ed25519 profile (owner choice 3 of 2026-12-18) names a local variable `sign`, the x sign bit of a
+    # point. It holds no key and signs nothing, and its code is held equal to src/proofbundle/signature.py by
+    # tests/test_vendored_ed25519_profile.py, so the region is the one part of the file this name check leaves out.
+    lines = text.split("\n")
+    first, last = lines.index("# BEGIN VENDORED ed25519 profile") + 1, lines.index("# END VENDORED ed25519 profile") + 1
+
+    def outside(node) -> bool:
+        return not first <= getattr(node, "lineno", 0) <= last
+
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and outside(n)} | \
+        {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and outside(n)} | \
+        {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and outside(n) for a in n.names}
     assert "Ed25519PrivateKey" not in names and "private_key" not in names and "sign" not in names
     assert "key_file" not in service_module.CONFIG_KEYS and "key_signer" in service_module.CONFIG_KEYS
     assert service_module.CONFIG_SCHEMA == "proofbundle/pilot-signer-config/v2"

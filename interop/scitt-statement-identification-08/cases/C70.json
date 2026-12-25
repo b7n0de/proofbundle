@@ -1,0 +1,64 @@
+{
+ "derivation": [
+  "Statement 01 with new signature bytes under a stated key A that is not the issuer key: A is the canonical encoding of the public key of the issuer plus a point of order 8, so A has mixed order. R has order L, S is below L, and k, computed as in rule 4, is a multiple of 8, so the cofactorless and the cofactored equation both hold. Rule 2 refuses A, so sig_valid is False while the ToBeSigned reference matches.",
+  "The stated key A is (hex):",
+  "The candidate is statement 01 with its 64 signature bytes replaced by (hex):"
+ ],
+ "draft": "draft-gruszka-scitt-statement-identification-08",
+ "expected": {
+  "is_scitt": true,
+  "match": "MATCH",
+  "ref_usable": true,
+  "sig_valid": false
+ },
+ "id": "C70",
+ "inputs": {
+  "candidate": {
+   "base64": "0oRYe6QBMgNwYXBwbGljYXRpb24vanNvbgRYIA5uhs0gwH306Vy0oHooYZLSn8dFZ7Qecm8cf3vSAutbD6MBdmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUCeCBwa2c6Z2VuZXJpYy9leGFtcGxlLXdpZGdldEAxLjAuMAYaaM57IKBYhnsiYXJ0aWZhY3QiOiJleGFtcGxlLXdpZGdldC0xLjAuMC50YXIuZ3oiLCJsaWNlbnNlIjoiTUlUIiwic2hhMjU2IjoiNjA3ZTZjMWU2YzM1ZGNjOWI3NzBkZTVkYTkyYjk2OTcwNGEzNjZkNDY4OTcyYThiNTVkMWEwYzMyZGIzNGE3MiJ9WEC0uTf8qVsvHpPkHmL8PHiBj/OKZglvrW55c+XJAAbTIcxRtbo3o9rWGCHKJP9MLAChtLV687zL0BepObileUsF",
+   "length": 330,
+   "sha256": "796071b4068647fc3239d267f638b8eb148f7399339e668501d8e5168ec048be"
+  },
+  "detached_payload": null,
+  "external_aad": {
+   "base64": "",
+   "length": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "reference": {
+   "base64": "gy9qVG9CZVNpZ25lZFggw/XxN2Rnm593kYu1J4JIC8IivlrkvON/UThKax+qnbw=",
+   "length": 47,
+   "sha256": "dadea76ef3137c95552e76c247908376cd69cf1883c49b391feef443ecbdbd42"
+  },
+  "scheme": {
+   "alg": -16,
+   "name": "ToBeSigned"
+  },
+  "stated_key": {
+   "name": "stated in C70",
+   "public_key": {
+    "base64": "uaGk1tCyqit/7oBdUekJkpgR5m8dYcZUUrBx4Di96P8=",
+    "length": 32,
+    "sha256": "66d7906d3b56ffe5894e47d83d674d651bb283718e521ed3353662f25a213928"
+   }
+  }
+ },
+ "requirement": "A1",
+ "source": "Appendix A.3.70, Table 2 of Section 6",
+ "variants": [
+  {
+   "expected": {
+    "sig_valid": true
+   },
+   "name": "with rule 2 left out and the cofactorless equation",
+   "rules": "no-rule-2"
+  },
+  {
+   "expected": {
+    "sig_valid": true
+   },
+   "name": "with rule 2 left out and the cofactored equation",
+   "rules": "no-rule-2-cofactored"
+  }
+ ],
+ "what_it_shows": "A of mixed order (rule 2)"
+}

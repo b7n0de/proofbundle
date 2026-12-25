@@ -77,4 +77,4 @@ class TestLinseC_Renewal:
     @pytest.mark.parametrize("bad_sigs", [123, True, 3.14, object()])
     def test_3c_non_iterable_signatures_is_a_verdict(self, bad_sigs):
         a = ArchiveTimeStamp("sha256", _D, 1_700_000_000, "confirmed", sig_alg="ed25519", signatures=bad_sigs)
-        assert verify_sequence([[a]], [_D], authority_keys={"ed25519": [b"\x00" * 32]}).ok is False
+        assert verify_sequence([[a]], [_D], authority_keys={"ed25519": [bytes.fromhex("94f1484e0f8f59d2445fdaa39efb34bd" "8290f0fc5f2d3b5a6131d3ae20803041")]}).ok is False

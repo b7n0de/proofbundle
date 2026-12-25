@@ -1,0 +1,17 @@
+{
+  "caseId": "provenance-version-status-multiple-fields",
+  "kind": "provenance_version_status",
+  "input": "provenance.json",
+  "attribution": "proofbundle — reported-version status, synthetic example (2026-12-20)",
+  "expected": {
+    "issues": [
+      "promptfoo_version_status=not_bound without promptfoo_version_status_reason (reason is mandatory)",
+      "task_version_status=reported but task_version is absent"
+    ]
+  },
+  "specRefs": [
+    "EVAL_CLAIM.md",
+    "CONFORMANCE.md"
+  ],
+  "rationale": "The consistent harness field does not cancel the separate task and promptfoo findings."
+}

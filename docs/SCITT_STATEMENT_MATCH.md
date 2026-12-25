@@ -73,12 +73,14 @@ deeper (200 levels) and up to 1 MiB, and it represents those keys.
 ## Signature
 
 Section 6 defines `sig_valid` by four rules, and rule 2 asks that A and R have order L. proofbundle checks Ed25519
-through `cryptography` under the profile of SPEC.md section 4a, which accepts small-order and mixed-order components
-and performs no order check, and refuses a malformed, non-canonical or small-order key under section 4b. This command
-therefore does not report `sig_valid`; `signature` carries the result under that profile. On the 14 cases of the draft
-and their variants, `signature` equals the draft's `sig_valid`. Two kinds of input are known where they differ, and
-`tests/test_scitt_match_reader.py` keeps both: a signature whose R is the neutral point, and a key of mixed order, each
-with a signature its key holder made. Under Section 6 both are `false`; `signature` is `true`.
+through `cryptography` under the profile of SPEC.md section 4a, which refuses a key that is not of order L (a point of
+small order and a mixed-order key) and a non-canonical encoding of the key or of R, and refuses a malformed,
+non-canonical or small-order key under section 4b. It does not ask that R have order L. This command does not report
+`sig_valid`; `signature` carries the result under that profile. On the 14 cases of the draft and their variants,
+`signature` equals the draft's `sig_valid`. Two kinds of input differed before the fix of the small-order class (the
+library alone verified them), and `tests/test_scitt_match_reader.py` keeps both: a signature whose R is the neutral
+point, and a key of mixed order, each with a signature its key holder made. Under Section 6 both are `false`. `signature`
+is `false` for the key of mixed order now, and still `true` for the R at the neutral point.
 
 `--pub` is an Ed25519 key, so a signature is checked only when label 1 (alg) of the protected header names Ed25519:
 -19 (RFC 9864), or -8 (EdDSA, RFC 9053), which under an Ed25519 key is Ed25519. A protected header that names another

@@ -142,6 +142,14 @@ def _parse_rfc3339_z(s: str) -> datetime:
     return dt
 
 
+def _pack_expiry_blocker(predicate: Any, moment: datetime) -> "str | None":
+    """The automation blocker a pack's ``expires`` gives at ``moment``: expired, not readable, or ``None``."""
+    try:
+        return None if _parse_rfc3339_z(predicate["expires"]) > moment else "TRUST_PACK_EXPIRED"
+    except (ValueError, KeyError, TypeError):
+        return "TRUST_PACK_EXPIRY_UNREADABLE"
+
+
 @_ein_stand
 def validate_trust_pack_predicate(predicate: Any, *, strict: bool = False) -> list[str]:
     """Return fail-closed errors for a ``trust-pack/v0.1`` predicate (empty = valid).
@@ -1218,4 +1226,11 @@ def verify_trust_pack(envelope: dict, *, strict: bool = False, now: datetime | N
     # even when `ok` is True.
     from .automation_verdict import automation_summary  # noqa: PLC0415
     r["automation"] = automation_summary(r, required_checks=_AUTOMATION_REQUIRED_CHECKS)
+    # safeForAutomation speaks about the present. With an explicit `now` the pack was judged at that instant only, so a
+    # pack that has expired since read safe. `ok` and `not_expired` stay the answer at `now`; this only ever blocks.
+    if _uhr is not None and r["not_expired"] is True:
+        _over = _pack_expiry_blocker(predicate, datetime.now(timezone.utc))
+        if _over is not None:
+            r["automation"]["automationBlockers"].append(_over)
+            r["automation"]["safeForAutomation"] = False
     return r

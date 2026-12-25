@@ -209,8 +209,9 @@ def im_fundkontext(text: str, treffer: "re.Match") -> bool:
 
 
 #: The technical terms a page may name although they have the shape of an id, each with the source that defines it.
-#: An entry stands here because the page of the source names the term, never only so that a test passes; a test holds
-#: that each entry is on the rendered page and has a source, and reads a source that names a vector of a test package
+#: An entry stands here because a release page of this tree names the term, the page of the source or the page of an
+#: earlier release kept under tests/fixtures/release_page_v*/, never only so that a test passes; a test holds that each
+#: entry is on such a page and has a source, and reads a source that names a vector of a test package
 #: against the cases of that package in interop/, by their ids and the draft each case names, its author included
 #: (fourth delta reading of deep gate E for 7.0.0, finding L6E4-01: OP17 and OP20 stood here with the test package of a
 #: draft that holds neither; fifth, finding C700ED5-L3-04: the author was not read).

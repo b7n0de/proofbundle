@@ -5,7 +5,7 @@
 #
 # Self-testable, honestly (PKG-2026-0718-01 / RE-GATE): `pip install <sdist> && pytest` runs the
 # package-level suite green. A documented subset of tests assert facts about the REPO/CI/Rust/docs LAYOUT
-# (`.github/workflows` contents, the Rust verifier source under `tools/`, `SPEC.md`/`CITATION.cff`, audit
+# (`.github/workflows` contents, the Rust verifier source under `tools/`, `CITATION.cff`, audit
 # records) — material this allowlist DELIBERATELY prunes (not a Python-package artifact). Those repo-context
 # tests SKIP outside a git checkout (tests/conftest.py::_REPO_CONTEXT_TESTS) rather than fail, so a
 # from-sdist run is clean — the honest form of "self-testable" (package tests run; repo-layout tests declare
@@ -181,6 +181,15 @@ include Makefile
 # reads `.github/workflows/release.yml`, which this list prunes, so `tests/conftest.py` skips that module
 # outside a checkout.
 #
+# OUT, and deliberately decided (2026-12-16): scripts/release_page_matches_notes.py and
+# scripts/release_orphan_notice.py. The first reads the release one tag run made, as the GitHub API returns it,
+# against the house-form file of that tag; the second reads the release listings of a run that did not end
+# green and says what it left behind. `.github/workflows/release.yml` runs both inside the tag run. An installed
+# package has no tag run, no release and no listing, so either could only fail to find its input, the same
+# reason `release_page_files_match_attested.py` stands outside. Their contract
+# `tests/test_the_release_page_is_the_file_of_the_tag.py` reads `.github/workflows/release.yml`, which this
+# list prunes, so `tests/conftest.py` skips that module outside a checkout.
+#
 # DRIN, und zwingend statt abgewogen: scripts/b7_historie.py. scripts/audit_candidate_matrix.py:707
 # importiert daraus `historie_abgeschnitten`, und audit_candidate_matrix.py ist SELBST ausgeliefert
 # (Zeile weiter unten). Ein ausgeliefertes Skript, dessen Import im Paket fehlt, bricht bei dem, der
@@ -250,11 +259,6 @@ include scripts/release_text_hygiene.py
 # The tool reads public keys, signed evidence and dist/ and holds no key.
 include scripts/release_dist_matches_signed_candidate.py
 include scripts/render_demo.py
-# IN, decided the way its reader is (2026-11-30): scripts/rust_audit_premise.py, beside cargo_audit_gate.py.
-# The shipped test tests/test_rust_audit_premise.py loads it with spec_from_file_location, so left out it
-# would fail from the sdist with FileNotFoundError. It reads rust-toolchain.toml, Cargo.lock and nm output
-# of a built crate and holds no key.
-include scripts/rust_audit_premise.py
 include scripts/rust_parity_gate.py
 include scripts/shipped_docs_check.py
 include scripts/sign_readiness_artifact.py
@@ -293,3 +297,17 @@ global-exclude *.orig
 # Modul in der sdist als repo-context und uebersprang alle 20 Faelle (Linse 3 auf PR 185,
 # FUND-1) — dieselbe Klasse wie PB-2026-0717-02, PB-2026-0831-01 und PB-2026-0902-01.
 recursive-include receipts/agent_review *.receipt.json *.block.md *.publickey.hex
+# SPEC.md is the normative root (SPEC.md section 7l) of action-outcome.md and relation.md, and conformance cases
+# cite it and its companion texts in specRefs. All of them ship, so a reader of the sdist can follow every
+# normative citation of the corpus except those counted in conformance/unshipped_spec_refs_baseline.json.
+# relation.md links docs/design/RELATION_V01_DESIGN.md, which 45 relation cases cite; without it the link would
+# be dead in the package. Because SPEC.md now ships, it is no longer a checkout marker in tests/conftest.py.
+include docs/predicates/action-outcome.md
+include docs/predicates/relation.md
+include docs/design/RELATION_V01_DESIGN.md
+include SPEC.md
+include docs/predicates/trust-pack.md
+include docs/ANCHORS.md
+include CONFORMANCE.md
+include EVAL_CLAIM.md
+include docs/adr/0002-universal-content-root.md

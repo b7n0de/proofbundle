@@ -243,7 +243,7 @@ class AutomationGateProjection(unittest.TestCase):
             "prevVersionDigest": None,
             "roles": {"root": {"keyIds": ["root-0"], "threshold": 1},
                       "outcomeExecutors": {"keyIds": ["kid-exec"], "threshold": 1}},
-            "keys": {"root-0": {"publicKey": "A" * 43 + "="},
+            "keys": {"root-0": {"publicKey": "D4APwF2IJ+Xk+v1qGuhFDkgo7x1jTIKs6o/qIpr/UoE="},
                      "kid-exec": {"publicKey": base64.b64encode(_pub_bytes(self.successor)).decode("ascii")}},
             "nonClaims": ["role mapping only"],
         }

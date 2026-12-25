@@ -1095,14 +1095,26 @@ def _kommentar_beginnt(z: str) -> bool:
 #: construction. It is declared here and not in `_TRACKED_PLACES`, whose entries are fixed file names
 #: and fail when the file is missing: the notes arrive one commit after the bump. Only the notes of the
 #: SOURCE version are declared; the notes of another version stay swept like any other file.
+#: THE PAGE OF THE SOURCE VERSION IN THE HOUSE FORM IS ONE AS WELL (2026-12-12). It carries the install line of its version
+#: and, as the house form asks, links and the image of the repository at the tag of its version
+#: (`release_notes/RELEASE_NOTES_v<version>_house_form.md`, checked by `release_text_hygiene.py --house-form`). Declared
+#: are exactly those two shapes in exactly that file of the source version; after a bump its numbers are older and read as
+#: history, as for the notes above.
 def _versionsgebundene_stellen(repo: Path, version: str | None) -> list:
     if not version:
         return []
+    stellen = []
     rel = f"release_notes/RELEASE_NOTES_v{version}.md"
-    if not (repo / rel).is_file():
-        return []
-    return [(rel, re.compile(_PROJECT_PIN + _SEMVER + _PIN_ENDE, re.IGNORECASE),
-             "every `proofbundle==X.Y.Z` pin in the release notes of the source version")]
+    if (repo / rel).is_file():
+        stellen.append((rel, re.compile(_PROJECT_PIN + _SEMVER + _PIN_ENDE, re.IGNORECASE),
+                        "every `proofbundle==X.Y.Z` pin in the release notes of the source version"))
+    haus = f"release_notes/RELEASE_NOTES_v{version}_house_form.md"
+    if (repo / haus).is_file():
+        stellen += [(haus, re.compile(_PROJECT_PIN + _SEMVER + _PIN_ENDE, re.IGNORECASE),
+                     "every `proofbundle==X.Y.Z` pin in the house-form page of the source version"),
+                    (haus, re.compile(_REPO_AT_TAG + _SEMVER + _REF_ENDE, re.IGNORECASE),
+                     "every URL at the tag of the source version in the house-form page of the source version")]
+    return stellen
 
 
 def check_undeclared_places(repo: Path, version: str | None = None,
