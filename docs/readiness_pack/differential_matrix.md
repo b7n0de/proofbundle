@@ -18,14 +18,20 @@ python3 tools/pb_verify_rs/crosscheck.py --matrix audit_artifacts/360/rust_diffe
 ```
 
 The artifact carries an environment freeze (cargo / rustc / python versions) so a re-run on another box
-is comparable. On the recorded run: 40 relation vectors, Python == Rust on all, and the whole 54-case
-conformance corpus of that era reproduced independently by the Rust binary (the corpus has since
-grown to 194 cases, measured 2026-12-20; the named `make conformance-crossimpl` gate re-runs
-the cross-check on every invocation; the figure recorded here is 56 of the 57 cases that
-existed at v3.7.0, a ratio over that corpus, not over today's, and measured again on 2026-10-26
-over 148 cases it is 71 reproduced and 77 named by kind, as rust_parity_scope.md records, after 69
-and 76 over 145 cases on 2026-10-18; on 2026-11-23, over 149 cases, it is 72 reproduced and 77 named; on 2026-11-25, over 188 cases, it is 111
-reproduced and 77 named; on 2026-12-20, over 194 cases, it is 111 reproduced and 83 named).
+is comparable, and it states its own scope: `total_relation_vectors` is the number of vectors in the
+recorded run, `version` and `produced_at` say for which release and when it was recorded, and
+`all_agree` says whether Python == Rust on every row. The artifact is recorded again for a release, so
+this page gives its figures only with the release they belong to: the run recorded for 3.6.0 held 40
+vectors, the run recorded for 7.0.1 holds 84.
+
+The Rust binary reproduces a measured subset of the conformance corpus, not all of it, and the named
+`make conformance-crossimpl` gate re-runs the cross-check on every invocation. For 3.6.0 this page called
+the whole 54-case corpus of that era reproduced, the form `CROSS_IMPLEMENTATION_REPORT.md` rejected on
+2026-09-08; at v3.7.0 the gate reproduced 56 of the 57 cases that existed then, a ratio over that corpus
+and not over a later one. Measured again over the corpus of the day: on 2026-10-18 over 145 cases, 69
+reproduced and 76 named by kind; on 2026-10-26 over 148 cases, 71 and 77, as rust_parity_scope.md
+records; on 2026-11-23 over 149 cases, 72 and 77; on 2026-11-25 over 188 cases, 111 and 77; on
+2026-12-20 over 194 cases, 111 and 83.
 
 ## Scope of coverage
 
