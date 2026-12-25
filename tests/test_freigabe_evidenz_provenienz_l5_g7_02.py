@@ -1382,7 +1382,7 @@ class TestAnkerTraegtRolleUndFrist:
     #: nicht ansah. Review Runde 3, Abschnitt 3, Punkt 3 hat genau das verlangt: kanonisches Base64
     #: mit genau 32 dekodierten Bytes. Ein Fixture, das die neue Pruefung nicht bestehen KANN, haette
     #: die Tests in einen Zustand gebracht, in dem sie die Verschaerfung als Fehler melden.
-    ECHTER_PUB = base64.b64encode(b"\x01" * 32).decode("ascii")
+    ECHTER_PUB = "zGlif9fOzU1QoQYttWfdT6/hK/29eWEw+/O/W1r6Gro="
 
     def test_eine_halbe_zeile_autorisiert_nichts(self):
         """Rolle ohne Frist oder Frist ohne Rolle ist keine halbe Autorisierung, sondern keine."""

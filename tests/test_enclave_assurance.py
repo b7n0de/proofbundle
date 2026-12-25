@@ -78,7 +78,7 @@ class TestHonestyLimit(unittest.TestCase):
         claim = _claim(signer, "enclave_attested")
         bundle = emit_eval_receipt(claim, signer)
         decoded = decode_eval_claim(bundle)
-        self.assertFalse(enclave_assurance_proven(decoded, None, eat_jws="whatever", verifier_pubkey=b"\x00" * 32))
+        self.assertFalse(enclave_assurance_proven(decoded, None, eat_jws="whatever", verifier_pubkey=bytes.fromhex("d0ff447c96941578e637cbc6bff933ce" "9181b6ccd86d153c55970670ac3b7974")))
 
 
 class TestGreenRoundtrip(unittest.TestCase):
@@ -154,7 +154,7 @@ class TestAdversarial(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             proven = enclave_assurance_proven(
-                decoded, {"no": "payload_b64"}, eat_jws="whatever", verifier_pubkey=b"\x00" * 32)
+                decoded, {"no": "payload_b64"}, eat_jws="whatever", verifier_pubkey=bytes.fromhex("6803c2eed0dcbac879fe5eac9d734e17" "2096126b9a4849e72787c08e9f50c4d8"))
         self.assertFalse(proven)
 
     def test_garbage_eat_no_raise(self):

@@ -58,6 +58,9 @@ from proofbundle.cli import main  # noqa: E402
 from proofbundle.errors import ProofBundleError  # noqa: E402
 
 _V2 = "proofbundle/trust-policy/v0.2"
+#: A certificate the loader can read, as the value of ``anchors.trusted_tsa_roots``: since 7.0.1 it refuses one it cannot.
+_TSA_WURZEL = json.loads((REPO / "tests/fixtures/anchors/freetsa_receipt_anchor.json").read_text(
+    encoding="utf-8"))["frozen"]["rootCertsDerB64"][0]
 _HAUPT = Ed25519PrivateKey.from_private_bytes(b"\x51" * 32)
 _FREMD = Ed25519PrivateKey.from_private_bytes(b"\x52" * 32)
 
@@ -97,7 +100,7 @@ _REGELN: "dict[tuple[str | None, str], tuple[Any, Any]]" = {
     ("anchors", "require_anchor"): ("any", None),
     ("anchors", "require_anchor_target"): ("statement", None),
     ("anchors", "allow_pending"): (True, False),
-    ("anchors", "trusted_tsa_roots"): (["QUJD"], _KEINE),
+    ("anchors", "trusted_tsa_roots"): ([_TSA_WURZEL], _KEINE),
     ("anchors", "bitcoin_block_headers"): ({"850000": "ab" * 32}, _KEINE),
     ("anchors", "trusted_tsa_policy_oids"): (["1.2.3"], _KEINE),
     ("decision_receipt", "trusted_decision_makers"): ([{"public_key_b64": _b64(_HAUPT)}], []),

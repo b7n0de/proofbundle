@@ -69,7 +69,7 @@ class DreiLayoutsEineAntwort(unittest.TestCase):
 
     def _extracted_tree(self, where: pathlib.Path) -> pathlib.Path:
         """A minimal stand-in for an extracted sdist: a tests/ module that reads a root-relative path
-        the sdist prunes (docs/IN_TOTO_PROFILE.md), and NO .github/tools/SPEC.md markers."""
+        the sdist prunes (docs/IN_TOTO_PROFILE.md), and NO .github/tools markers (and no SPEC.md)."""
         where.mkdir(parents=True, exist_ok=True)
         root = where / "proofbundle-6.0.0"
         (root / "tests").mkdir(parents=True)

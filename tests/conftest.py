@@ -3,7 +3,7 @@
 PKG-2026-0718-01 (RE-GATE): the sdist ships tests/ (MANIFEST graft) so `pip install <sdist> && pytest`
 is a genuinely self-testable package. A SPECIFIC SET of tests, however, assert facts about the
 REPO / CI / Rust / docs LAYOUT — the contents of `.github/workflows`, the Rust verifier source under
-`tools/`, `SPEC.md` / `README.md` / `CITATION.cff`, and the audit records — material the sdist
+`tools/`, `README.md` / `CITATION.cff`, and the audit records — material the sdist
 DELIBERATELY prunes (it is not a Python-package artifact; shipping the 138M Rust tree or the CI configs
 in a Python sdist is a category error). Those tests are meaningless outside a git checkout, so they SKIP
 when the repo-only markers are absent (i.e. when running from an extracted sdist / installed wheel),
@@ -68,9 +68,10 @@ except ModuleNotFoundError as exc:
         raise
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-# A git checkout always carries these; the sdist prunes/omits them (.github, the Rust tree, the spec
-# source). Their ABSENCE means we are running from a distributed artifact, not the repo.
-_REPO_ONLY_MARKERS = (".github", "tools", "SPEC.md")
+# A git checkout always carries these; the sdist prunes/omits them (.github and the Rust tree under tools/;
+# SPEC.md ships since 2026-12-16 and is no marker). Their ABSENCE means we are running from a distributed
+# artifact, not the repo.
+_REPO_ONLY_MARKERS = (".github", "tools")
 
 # The exact repo-context tests (module stem :: test method) whose assertions are about the repo/CI/Rust/
 # docs LAYOUT rather than the installed package. Derived from the from-sdist run: these read files the
@@ -212,10 +213,11 @@ def running_in_repo_checkout() -> bool:
 def baumkontext(wurzel: pathlib.Path = _REPO_ROOT) -> tuple[str | None, str]:
     """("checkout" | "distribution" | None, why), each from POSITIVE evidence only (review round 22, R22-2).
 
-    `running_in_repo_checkout` reads the absence of three markers as a distribution. Measured by the reviewer on
-    2026-10-15: a copy of the checkout with `.git`, without `.github/`, `tools/` and `SPEC.md`, ran the strict decoding
-    guard as a distribution, skipped the lost `tools/` paths as not shipped and ended green. The absence of what a
-    test protects is no evidence of a package. So this reader asks for evidence of each kind:
+    `running_in_repo_checkout` reads the absence of the markers (three until 2026-12-16, two since SPEC.md ships) as a
+    distribution. Measured by the reviewer on 2026-10-15: a copy of the checkout with `.git`, without `.github/`,
+    `tools/` and `SPEC.md`, ran the strict decoding guard as a distribution, skipped the lost `tools/` paths as not
+    shipped and ended green. The absence of what a test protects is no evidence of a package. So this reader asks
+    for evidence of each kind:
       checkout       a `.git` at the root, a directory or the file of a linked worktree;
       distribution   a PKG-INFO at the root that names the project pyproject.toml names, and no `.git`;
       None           neither, or both: no basis, and a caller without a basis stays loud.

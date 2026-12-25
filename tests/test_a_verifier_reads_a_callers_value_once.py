@@ -1092,7 +1092,7 @@ class OneReadingByWhatItStores(unittest.TestCase):
 
             def split(self, *a, **k):
                 return ["a", "b", "c", "d"]
-        r = verify_enclave_attestation(Token("x.y"), verifier_pubkey=b"\x01" * 32, expected_binding="b" * 43)
+        r = verify_enclave_attestation(Token("x.y"), verifier_pubkey=bytes.fromhex("0c923b1171af613dc46ed546a2c38c19" "37b83be314a06eac03275f36c2fb02c6"), expected_binding="b" * 43)
         self.assertFalse(r["ok"])
         self.assertEqual(r["detail"], "not a compact JWS")
 
@@ -2074,6 +2074,8 @@ _AUFRUFE_VON_PARAMETERN = {
     ("cap1.py", "_r8_supports_bounds_citation", "f"): "the finding recorder `check_cap1_document` passes",
     ("intoto.py", "_judge_claim_fields", "felder_von"): "a field reader of this package its two callers pass",
     ("merkle.py", "_hashes_of", "lesen"): "a byte reader of this package (`_bytes_von`, `_puffer_von`)",
+    ("signature.py", "_ed25519_profile_verdict", "equation_holds"): ("the equation `verify_ed25519` hands in, a closure of this "
+                                                                    "package over the exact bytes it read once; never a caller's value"),
     ("scitt_ccf.py", "_typed", "ok"): "a type predicate of this module's CDDL rule tables, never a caller's value",
     ("scitt_ccf.py", "_cwt_claim", "ok"): "a type predicate of this module's CDDL rule tables, never a caller's value",
 }

@@ -163,7 +163,7 @@ def _other_seeds() -> dict:
                      # `alg` and `scheme` are optional, and a field the seed does not hold is a field the
                      # generator does not reach: without them `keys[...].alg ... got {alg!r}` raised
                      # unseen on 5c49dc1c (measured 2026-10-18).
-                     "keys": {"k1": {"publicKey": base64.b64encode(b"\x01" * 32).decode(),
+                     "keys": {"k1": {"publicKey": "lwnQwnHMuAk/2mFSY4VaZPlYvD0OygJEx26ozUYM2kg=",
                                      "alg": "ed25519", "scheme": "ed25519"}},
                      "nonClaims": ["n"], "revoked": []}),
         "relation_statement.validate_relation_statement_predicate": (

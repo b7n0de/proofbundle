@@ -184,7 +184,7 @@ def _outcome_pack(executor_pub):
             "expires": "2099-01-01T00:00:00Z", "prevVersionDigest": None,
             "roles": {"root": {"keyIds": ["root-0"], "threshold": 1},
                       "outcomeExecutors": {"keyIds": ["kid-exec"], "threshold": 1}},
-            "keys": {"root-0": {"publicKey": "A" * 43 + "="},
+            "keys": {"root-0": {"publicKey": "azo/sLhB2XG1Tctzk960uiGCprehrYKz4SpIwoXcQ3A="},
                      "kid-exec": {"publicKey": base64.b64encode(executor_pub).decode("ascii")}},
             "nonClaims": ["names which keys hold which role, not that the holders are honest"]}
 
@@ -263,7 +263,7 @@ class TestOutcomeExecutorRolePin(unittest.TestCase):
         env, pub, _ = self._env_pub_pack()
         for bad in ({}, {"roles": "x"}, {"roles": {"outcomeExecutors": "x"}}):
             r = verify_outcome_receipt(env, pub, trust_pack=bad,
-                                       trust_pack_expected_root_keys={"root-0": {"publicKey": "A" * 43 + "="}})
+                                       trust_pack_expected_root_keys={"root-0": {"publicKey": "0oVm/tBGD6ASCKwJRPgE17j57NUvgzGjFg9sUQ03m+k="}})
             self.assertIsNot(r["executor_role_trusted"], True)   # never positive, never a raise
 
 

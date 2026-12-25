@@ -1,9 +1,7 @@
 # relation/v0.1 — Lineage/Relationship profile (EXPERIMENTAL) — design note
 
-Status: DESIGN (pre-implementation), branch `feat/relation-v0.1-lineage-profile`.
-Owner GO: GO_OWNER_PB_LINEAGE_RELATIONSHIP_V2_20260715. Target release: 3.3.0 (feature minor).
-Sources: v2 prompt (2026-07-15, 23:38 revision) + crossformat sync note PB-LINEAGE-XFMT-SYNC +
-recon note pb_lineage_v01_recon_20260716 (nobuo-00 full-text vocabulary check) + repo recon maps.
+Status: design note, written before relation/v0.1 was implemented. Target release: 3.3.0 (feature minor).
+It records the design. Where it and docs/predicates/relation.md or SPEC.md differ, those two are normative.
 
 ## 0. The one pattern
 
@@ -12,7 +10,7 @@ edge pointing at an earlier receipt's content root. The old receipt stays valid 
 bytes forever; the verifier reports the relationship as its own state (`lineage`), instead
 of leaving replacement invisible (silent landing) or treating it as tampering.
 
-## 1. Placement (READ-PASS decision)
+## 1. Placement
 
 Relationship edges MUST be covered by the receipt's own signature (unlike `anchors[]`,
 which is detached evidence ABOUT a receipt). Therefore:
@@ -24,10 +22,10 @@ which is detached evidence ABOUT a receipt). Therefore:
   `relationships: [edge, …]` — inside `payload_b64`, covered by the bundle Ed25519 signature.
 - The outer Merkle bundle (`proofbundle/v0.1`) itself is NOT touched — no new top-level
   bundle field, no wire break for old verifiers (the anchors one-way-compat lesson).
-- **relation-statement/v0.1 (§5 of the prompt, optional second profile)**: a standalone
+- **relation-statement/v0.1 (optional second profile)**: a standalone
   signed statement OVER a target receipt (retroactive retraction/supersession without
-  touching the original). Deferred to a follow-up increment if time-boxed out — the
-  in-receipt edges are the core deliverable.
+  touching the original). It was planned as a follow-up to the in-receipt edges, the core of
+  the profile; docs/predicates/relation.md describes the profile as it ships.
 
 ## 2. Edge shape (normative draft)
 
@@ -69,7 +67,7 @@ Closed vocabulary v1: `supersedes · revises · corrects · retracts · renews �
 | revises | wasRevisionOf | supersedes | draft def: "replaces the target statement for a purpose"; **no `amends` exists in nobuo-00** |
 | corrects | wasRevisionOf | supersedes | correction specialisation |
 | retracts | wasInvalidatedBy | revokes | declared statement ABOUT the target; never breaks the target's crypto validity |
-| renews | specializationOf (approximation, finalize in review) | (none; RFC 4998 line) | same bytes, new anchors — disjoint from supersedes |
+| renews | specializationOf (approximation) | (none; RFC 4998 line) | same bytes, new anchors — disjoint from supersedes |
 | derivedFrom | wasDerivedFrom | derivedFrom | derivation without replacement claim |
 | amends | (supplement) | **(none in nobuo-00)** | own relation, justified in docs/predicates/relation.md; do NOT bend onto describes/dependsOn |
 
@@ -144,7 +142,7 @@ would be rejected fail-closed by `load_policy`.)
   (crypto untouched → exit 3 policy-gate class when policy-driven, exit 1/2 per
   the decision/outcome verify subcommands' own inline exit blocks for structural fails).
 
-## 7. Conformance vectors (corpus extension, crossFormatId per sync note §1)
+## 7. Conformance vectors (corpus extension; crossFormatId on five skeleton vectors)
 
 | vector | crossFormatId | expected |
 |---|---|---|
@@ -156,7 +154,7 @@ would be rejected fail-closed by `load_policy`.)
 | one vector per relation (revises/corrects/retracts/renews/derivedFrom/amends) | — | semantics each |
 | declared-unresolved | — | DECLARED_UNRESOLVED, no error, no PASS upgrade |
 | depth-exceeded (33-chain) · unauthorized-signer (foreign key) | — | FAIL each, stable code. NOTE: a real hash CYCLE is impossible under content-root addressing (see §4) — the cycle guard is unit-tested defense-in-depth, not a fixture |
-| malformed-digest (non-hex sentinel, F6 annex — OWN never-raise vector, SEPARATE from digest-mismatch; internal corpus only) | — | FAIL, no exception |
+| malformed-digest (non-hex sentinel; a never-raise vector of its own, separate from digest-mismatch) | — | FAIL, no exception |
 | retracts-then-use (policy active) | — | automation blocker |
 
 Layout: `conformance/relation/<vector>/case.json` + fixtures, registered in the
@@ -166,23 +164,19 @@ the five skeleton vectors. Test keys marked as test keys.
 
 ## 8. Tests
 
-Unit + negative + CLI + schema; property-based chain walker (hypothesis — cycles,
-depth, mixed relations); single-field mutations of every new field (no false accept);
-never-raise fuzz over the new parser paths; Rust-core differential = NOT_RUN
-(honest: the Rust core does not carry the profile yet). Test count must not drop
-(current baseline: 1598 collected); new tests counted in CHANGELOG.
-Claims-hygiene: add forbidden phrase "relationship proves the new version is correct"
-(+ the mandatory wording) to `scripts/claims_hygiene_check.py` scope.
-Mutation gate: add ≥2 relation operators to `scripts/mutation_check.py` (e.g. cycle
-check disabled → must be KILLED; digest compare inverted → must be KILLED).
+The design planned unit, negative, CLI and schema tests; a property-based chain walker
+(hypothesis: cycles, depth, mixed relations); single-field mutations of every new field
+(no false accept); and never-raise fuzz over the new parser paths. A differential against
+the Rust core was not part of it, because the Rust core did not carry the profile then.
+`scripts/claims_hygiene_check.py` forbids the phrase "relationship proves the new version
+is correct", and `scripts/mutation_check.py` carries relation operators (among them the
+cycle check disabled and the malformed-digest guard disabled), each of which the suite
+must kill.
 
 ## 9. Docs / release
 
-SPEC.md profile chapter (vocabulary, mapping table §3, states, limits, renewal
-disambiguation, EXPERIMENTAL, verification order); schema + one example per relation;
-GLOSSARY (receipt language: the new receipt points typed at the old one — like a
-storno receipt, a credit note, or a corrected invoice depending on the relation);
-CHANGELOG target **3.3.0**, EXPERIMENTAL, no format-freeze break.
-
-External effects (Loek reply, shared vector publication, GitHub issue, in-toto #565,
-grantmaking update, homepage graphics) each remain SEPARATE Owner GOs.
+The design called for a SPEC.md profile chapter (vocabulary, mapping table §3, states,
+limits, renewal disambiguation, EXPERIMENTAL, verification order); a schema and one example
+per relation; GLOSSARY wording (the new receipt points typed at the old one, like a storno
+receipt, a credit note or a corrected invoice, depending on the relation); and a CHANGELOG
+entry under **3.3.0**, EXPERIMENTAL, without breaking the format freeze.

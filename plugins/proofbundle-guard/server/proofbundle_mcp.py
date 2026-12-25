@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["proofbundle==7.0.0"]
+# dependencies = ["proofbundle==7.0.1"]
 # ///
 """MCP server of the proofbundle plugin for Claude Code and Codex.
 

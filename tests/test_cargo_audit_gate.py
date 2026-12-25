@@ -49,7 +49,7 @@ _RSA = {"advisory": {"id": "RUSTSEC-2023-0071"}, "package": {"name": "rsa", "ver
 #: The exceptions the checked-in tools/pb_verify_rs/.cargo/audit.toml lists, stated here apart from the
 #: reader, in the order of the file. Three cases below hold the file to this list; a new exception changes
 #: it here, in one place, and nowhere else in this file.
-_COMMITTED_IDS = ["RUSTSEC-2023-0071", "RUSTSEC-2026-0620"]
+_COMMITTED_IDS: list = []
 
 
 _SETTINGS = {"target_arch": [], "target_os": [], "severity": None, "ignore": [],
@@ -427,8 +427,12 @@ class TheAuditTomlReader(unittest.TestCase):
     @unittest.skipIf(_NO_STAND_IN, _WHY_NO_STAND_IN)
     def test_the_applied_list_must_be_the_files_list(self) -> None:
         # cargo-audit reports an ignore list the file does not state: some other configuration applied.
-        rc, ausgabe = _run_gate(_lock(), {"settings": {"ignore": []}}, audit_toml=_COMMITTED_TOML)
-        self.assertEqual(rc, 2, ausgabe)
+        # Both directions, on planted files, so the case holds with an empty committed list as well.
+        for applied, file in (([], '["RUSTSEC-2023-0071"]'), (["RUSTSEC-2023-0071"], "[]")):
+            with self.subTest(applied=applied):
+                rc, ausgabe = _run_gate(_lock(), {"settings": {"ignore": applied}},
+                                        audit_toml=f"[advisories]\nignore = {file}\n")
+                self.assertEqual(rc, 2, ausgabe)
 
 
 @unittest.skipIf(_NO_STAND_IN, _WHY_NO_STAND_IN)

@@ -92,53 +92,94 @@ Check **ed25519-signature**: decode `payload_b64` to `P`, verify the Ed25519
 signature `sig_b64` over `P` under `public_key_b64`. The message is the raw
 payload bytes — no pre-hashing, no domain separation.
 
-### 4a. Verification semantics — the edge-case envelope (normative for this implementation)
+### 4a. Verification semantics — the profile (normative for this implementation)
 
 Ed25519 implementations disagree on adversarially crafted edge-case signatures
 (cofactored vs cofactorless verification, the RFC 8032 S-bound, non-canonical
 point encodings, small-order components — "Taming the Many EdDSAs",
-[eprint 2020/1244](https://eprint.iacr.org/2020/1244)). proofbundle delegates
-verification to `cryptography` (OpenSSL) and PINS that behavior as a documented
-property rather than an undocumented accident:
+[eprint 2020/1244](https://eprint.iacr.org/2020/1244)). proofbundle delegates the
+signature EQUATION to `cryptography` (OpenSSL), whose cofactorless behaviour is
+pinned by tests (the 12-vector corpus below and a signature whose R has mixed order, which meets
+the cofactored equation only), and decides the other points the implementations disagree on
+itself, in one place (`signature.verify_ed25519`, through
+`_ed25519_profile_refusal` and `_ed25519_key_has_order_l`, so `verify_ed25519_pinned`
+and every caller of either inherit it), by the profile of
+[draft-gruszka-audit-decision-receipts-14](https://datatracker.ietf.org/doc/draft-gruszka-audit-decision-receipts/14/),
+Section 3.2 step 3:
 
-- **cofactorless** verification;
-- the RFC 8032 **S-bound is enforced** (a signature whose S ≥ L is rejected);
-- a **non-canonical R** encoding is rejected;
-- a **non-canonical A** (public key) encoding is *partially* accepted (one of
-  the two published variants verifies);
-- **small-/mixed-order components are accepted** (no torsion check).
+- **cofactorless** verification: the equation is the one of RFC 8032 section 5.1.7
+  "in its form without the cofactor 8" (the library recomputes `[S]B - [k]A` and
+  compares its encoding with the received R). With A and R of order L the
+  cofactorless and the cofactored equation accept exactly the same signatures, so
+  a verifier of either kind reaches the same verdict;
+- the RFC 8032 **S-bound is enforced** (a signature whose S ≥ L is rejected), by
+  the profile itself and not only by the library;
+- the **key A** MUST be a canonical encoding (y < p), MUST NOT be a point of small
+  order (the identity point included) and MUST have order L (L times the key is the
+  identity point), so a **mixed-order** key (a point of order L plus a torsion
+  component) verifies nothing either;
+- **R** MUST be a canonical encoding (y < p), as RFC 8032 section 5.1.7 requires of
+  a decodable R (the library rejected a **non-canonical R** already). R of small
+  order is not refused as such: under a key of order L the equation holds for it
+  only for the neutral element with the nonce 0, which the draft accepts.
 
-Against the "Taming the Many EdDSAs" 12-vector corpus this profile matches the
-**BoringSSL / Dalek (non-strict)** row exactly — ACCEPT {0,1,2,3,11}, REJECT
-{4,5,6,7,8,9,10} — observed identically from `cryptography` 42.0.8 (the declared
-floor) through the current release. It is NEITHER **Dalek-strict** (which
-rejects {0,1,2,11} and accepts only vector 3, whose rejection would need a
-full-order check no surveyed library performs) NOR **ZIP-215** (Zebra, which
-additionally accepts {4,5,9,10}). The divergence from Dalek-strict is exactly
-{0,1,2,11}; from ZIP-215 exactly {4,5,9,10}. Signatures produced by an honest
-RFC 8032 signer over a canonical public key verify identically under all of
-these profiles — the divergence envelope exists ONLY for adversarially crafted
-signatures. **Consequence for cross-verifier consensus:** an independent
-verifier using a different profile (e.g. ZIP-215) MAY disagree with proofbundle
-on such crafted signatures; a relying party that needs multi-implementation
-agreement on hostile inputs must pin one profile across its verifiers. The exact
-12-vector envelope is vendored (byte-pinned) and asserted by
-`tests/test_ed25519_semantics.py` — a change in the backing library turns the
-repository's CI red (a deliberate, documented decision), never a silent drift.
-No wire or behavior change is made by documenting this; switching profiles would
-be a breaking, versioned change.
+Without the key rule, the key `01` followed by 31 zero bytes (the identity point)
+accepts the signature with R equal to that point and S = 0 for every message, and
+under any other point of small order a signature made with no private key verifies
+for about one message in the key's order (measured 2026-12-17 on 7.0.0: 14 of 14
+spellings of the eight points of small order, and the library accepted them all).
+
+Against the "Taming the Many EdDSAs" 12-vector corpus the profile **rejects all
+twelve**. The backing library alone accepts {0,1,2,3,11} and rejects
+{4,5,6,7,8,9,10}, which is the **BoringSSL / Dalek (non-strict)** row exactly,
+observed identically from `cryptography` 42.0.8 (the declared floor) through the
+current release; that envelope of the library stays vendored (byte-pinned) and
+asserted by `tests/test_ed25519_semantics.py`, so a change in the backing library
+turns the repository's CI red, and the profile above is asserted on top of it. The
+profile is not ordered against Dalek-strict: it rejects the mixed-order vector 3, which
+Dalek-strict accepts (rejecting it needs the order-L check that no surveyed library
+performs), and it accepts a signature with R equal to the neutral element under a key
+of order L, which Dalek-strict refuses with every small-order R. On the corpus it
+rejects every vector that ZIP-215 (Zebra) accepts, and ZIP-215 additionally accepts
+{4,5,9,10}; an independent verifier using another profile MAY disagree with
+proofbundle on crafted signatures, and a
+relying party that needs multi-implementation agreement on hostile inputs must pin
+one profile across its verifiers. Signatures produced by an honest RFC 8032 signer
+over a canonical key verify identically under all of these profiles. Until the
+release that carries this section, `verify_ed25519` answered what the library
+answered (small- and mixed-order components accepted, one non-canonical A variant
+accepted); switching to this profile is a behaviour change of the bare primitive,
+recorded in CHANGELOG.md. The Rust verifier `pb_verify_rs` applies the same rules
+at every Ed25519 check (`ed25519_signatur_gilt`).
+
+**Where the profile is applied.** One function decides it, `signature._ed25519_profile_verdict`:
+the cheap refusals (S below L, canonical key not of small order, canonical R), then the
+library's equation, then the order-L rule of the key. The verifiers of this repository that
+must not import the package (the standalone checkers under `docs/`, `examples/`, `plugins/`
+and `tools/` that a reader runs on its own) carry a vendored copy of that function and of
+what it calls, and `tests/test_vendored_ed25519_profile.py` pins each copy to `signature.py`:
+the code outside the docstring is equal as a syntax tree and as text, so a change on either
+side turns a test red. The independent Rust verifier has the same decision in
+`ed25519_signatur_gilt`, held to the Python answers on the same inputs by the parity cases of
+`tests/test_ed25519_small_order_profile.py` and `tests/test_trust_anchor_keys_refused_on_every_surface.py`
+(they need the built binary).
 
 ### 4b. Trust-anchor keys (normative for this implementation)
 
-The §4a profile is right for checking a signature and wrong for a key a verifier
-RELIES on: under a low-order key a signature made with no private key verifies.
+The bare library envelope is wrong for a key a verifier RELIES on, and the §4a
+profile no longer exposes it: under a low-order key a signature made with no
+private key verifies in that envelope.
 Under the identity point the fixed signature R = identity, S = 0 verifies for
 every message; under the other points of small order it verifies for about one
 message in the key's order, and a forger who varies the message or R finds one
 after a few tries. No private key exists for such a key. Therefore every
-Ed25519 key MUST be canonical (y < p) and MUST NOT be one of the 8-torsion
-points (y ∈ {0, 1, p−1} or either order-8 value, under both x-sign bits); a
-verifier refuses such a key before any signature arithmetic. This covers the
+Ed25519 key MUST be canonical (y < p), MUST NOT be one of the 8-torsion
+points (y ∈ {0, 1, p−1} or either order-8 value, under both x-sign bits) and
+MUST NOT be a point of mixed order (a point of order L plus a torsion
+component: L times it is not the neutral element); a verifier refuses such a key
+before any signature arithmetic, except that the mixed-order test, one scalar
+multiplication, is asked after the signature equation where only a signature
+is judged (§4a). This covers the
 bundle's own `signature.public_key_b64` (since 6.6.1), the keys a relying party supplies
 (trust-policy pins, a DSSE verification key such as `--pub`, C2SP log and witness
 vkeys of §7c/§7d, a status-list issuer key, a time-authority key, a RATS Verifier
@@ -148,26 +189,54 @@ authenticate on another party's behalf (the SD-JWT issuer key of §6, the KB-JWT
 holder key). The forgery is the reason for the torsion points; a non-canonical
 spelling is refused because a trusted key has exactly one encoding, and of the
 nineteen (y = p … p + 18) only y = p and y = p + 1 also spell points of small
-order. A refused vkey is a malformed input; any other refused key simply
+order; a mixed-order key is refused because its holder can sign under each of
+eight variants of one key (below). A key that is no point of the curve at all
+(y < p with no square root) verifies nothing, because the profile (§4a) requires a key
+that decodes to a point of order L. That is the profile's own refusal and does not rest
+on the library, which builds a key object from such bytes (measured for y = 2); a test
+holds it with a library that answers yes to everything. Since 7.0.1 the rule names such
+a key as well (`non-point`), so a pin of it is refused where it is pinned, as a
+mixed-order key is; before, the trust-policy loader took such a pin and it then verified
+nothing. A certificate a relying party pins (a TSA root, the certificate chains of a Sigstore
+trusted root) is a pinned key: since 7.0.1 it is refused at load when its key falls under the
+closed rule that follows: an Ed25519 key this section refuses; an Ed448 key of small order or with a non-canonical
+encoding; an RSA key whose exponent is even, below 3 or above 256 bits, or returns the message 2
+unchanged, or whose modulus is below 3 or above 16384 bits; a DSA key whose p is above 4096 bits, whose q is
+no prime of 160, 224 or 256 bits, or whose g or y is trivial or outside the subgroup of order q;
+an EC key on a binary curve; a key of any other kind; and a key the installed `cryptography` cannot
+read. A pinned certificate the installed `cryptography` cannot load, or whose version, names, extensions or dates it
+cannot read, is refused at load too, with that reason; a certificate only the timestamp library cannot read
+fails the check that hands it to that library (section 7i). The rule is no measure
+of strength: a key whose
+secret is known or can be computed (a modulus somebody can factor, a short key) passes, and which
+certificate is pinned stays the decision of the relying party. `pb_verify_rs` knows
+`anchors.trusted_tsa_roots` by its name only: it does not check its shape, verifies no timestamp and applies no rule to a certificate. A refused vkey is a malformed input; any other refused key simply
 verifies nothing, and for the bundle's own key the `ed25519-signature` check
-fails with the reason. Until 6.6.0 the bundle's own key kept the §4a profile,
+fails with the reason. Until 6.6.0 the bundle's own key kept the bare library envelope,
 because trust in it comes from a pin that already carries this rule. Without a
 pin a forgery under a key of small order then read as signed by the stated key,
 so the exception is gone; the signature arithmetic for every key that passes is
-still the §4a profile.
+the §4a profile.
 
 A key that passes has exactly one encoding, so counting DISTINCT key material
 (§7d witness quorums, trust-pack thresholds) counts distinct points. Distinct
-points are NOT distinct secrets or parties. A mixed-order key is not refused, and
-whoever holds the secret of a key can also sign under its mixed-order variants
-(seven, besides the key itself), grinding the nonce of each signature: on average
-as many tries as the order of the torsion component (2, 4 or 8). A test keeps a
-2-of-2 witness quorum met by two variants of one key against this implementation.
-No forgery without a secret follows from that, but a quorum or threshold counts
-keys, and whether they belong to different parties is a property of the roster,
-as it is for any party that simply holds several keys. The rule is `signature.ed25519_trust_anchor_weakness`, and the
-independent Rust verifier applies the same rule on its DSSE, attached-target,
-SD-JWT and trust-pack paths.
+points are NOT distinct secrets or parties. The weak-key rule
+(`signature.ed25519_trust_anchor_weakness`) names a mixed-order key (since the
+security release 7.0.1; the first form of the small-order fix named none and left
+the refusal to the signature check), so a key the caller PINS is refused where it
+is pinned: the holder of the secret of a key could otherwise sign under its seven
+mixed-order variants (the key plus a torsion point, a signature the holder makes
+by grinding the nonce: on average as many tries as the order of the torsion
+component, 2, 4 or 8) and have them count as up to eight seats. §4a refuses such a
+key at the signature check as well, so a mixed-order key that got in by another
+way verifies nothing, and a 2-of-2 witness quorum met by two variants of one key
+is not met (a test keeps both against this implementation). A quorum or threshold
+still counts keys, and whether they belong to different parties is a property of
+the roster, as it is for any party that simply holds several keys. The rule is
+`signature.ed25519_trust_anchor_weakness` for the weakness a pin can be refused
+for, `signature.verify_ed25519` for the rest, and the independent Rust verifier
+applies the same rules on its DSSE, attached-target, SD-JWT, trust-pack and
+cosignature paths.
 
 ### 5. `merkle`
 
@@ -867,10 +936,17 @@ lower bound from another source and one scale for both ends.
 - **`rfc3161-tsa`** — an RFC 3161 timestamp token, verified **offline** against
   a TSA **root certificate the RELYING PARTY supplies** (WP-A1: CLI
   `--trusted-tsa-root`, policy `anchors.trusted_tsa_roots`), NOT the anchor's
-  own `frozen` root (which the producer controls). The chain is validated at the
+  own `frozen` root (which the producer controls). Every certificate of the
+  signer's serial number that comes with the token or the anchor needs a path to
+  a root of the relying party, and a root that comes along ends none
+  (docs/ANCHORS.md lists what a path is asked). The chain is validated at the
   token's own `gen_time`, not the current wall clock, so a token stays
-  re-verifiable after the TSA certificate has expired or rotated; a certificate
-  that was not valid at `gen_time` fails closed. With no relying-party root the
+  re-verifiable after the TSA certificate has expired or rotated. A certificate
+  the path needs has to be valid at `gen_time`. A token the timestamp library
+  cannot read fails, and so does a check that hands it a certificate it cannot
+  read. Of several relying-party roots, one that was not valid at `gen_time`,
+  whose key section 4b refuses or whose fields the certificate library cannot
+  read takes no part, and another one can still end the path. With no relying-party root the
   token is `needs_rp_trust` (ok=False). The TSA **policy OID** is not pinned by
   default; a relying party MAY pin it (`anchors.trusted_tsa_policy_oids`) or the
   producer MAY declare a stricter-only `frozen.policyOid`; a token whose

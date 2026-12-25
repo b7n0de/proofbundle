@@ -43,7 +43,7 @@ class TestSignature(unittest.TestCase):
 
     def test_malformed_inputs(self):
         self.assertFalse(verify_ed25519(b"too-short", b"\x00" * 64, b"m"))
-        self.assertFalse(verify_ed25519(b"\x00" * 32, b"short-sig", b"m"))
+        self.assertFalse(verify_ed25519(bytes.fromhex("31c1a53b33a5801822f3ed41c23c2e5e" "aeafd6f06a522f508d05acac108f8249"), b"short-sig", b"m"))
 
 
 class TestVerifyEcdsaP256(unittest.TestCase):

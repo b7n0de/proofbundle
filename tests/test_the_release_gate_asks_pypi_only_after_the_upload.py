@@ -7,8 +7,10 @@ that line could not be green before the GO: the dry run of 6.5.0 measured it on 
 PyPI ABWEICHUNG 6.4.0 against 6.5.0. By the owner's choice of 2026-10-31 (card OA-fe25d8f446, answer
 A) the gate checks the version places of the tree, and the external check is a line after the publish.
 
-The last test binds the line numbers `docs/version_truth_list.md` names to what RELEASE.md carries
-there, because a reference by line number goes stale with every edit above it.
+The last two tests bind the line numbers `docs/version_truth_list.md` names to what RELEASE.md and the
+workflows carry there, because a reference by line number goes stale with every edit above it. Until
+17 December 2026 only RELEASE.md was bound, and `release.yml:165` had gone stale unseen when the release
+page slice moved the version check to line 321.
 """
 from __future__ import annotations
 
@@ -70,3 +72,12 @@ def test_the_truth_list_names_lines_that_hold_the_check():
     for number in named:
         window = " ".join(release_lines[number - 1:number + 2])
         assert CHECKER in window, f"RELEASE.md:{number} does not hold the version check: {window[:120]!r}"
+
+
+def test_the_truth_list_names_workflow_lines_that_hold_the_check():
+    named = re.findall(r"`(\.github/workflows/[\w.-]+\.yml):(\d+)`", TRUTH_LIST.read_text(encoding="utf-8"))
+    assert named, "docs/version_truth_list.md names no line of a workflow"
+    for path, number in named:
+        lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+        window = " ".join(lines[int(number) - 1:int(number) + 2])
+        assert CHECKER in window, f"{path}:{number} does not hold the version check: {window[:120]!r}"

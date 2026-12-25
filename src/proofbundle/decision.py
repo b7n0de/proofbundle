@@ -51,6 +51,20 @@ def _expiresat_posix(value: Any) -> "float | None":
         return datetime.strptime(value, fmt).replace(tzinfo=timezone.utc).timestamp()
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def _receipt_expired_at(predicate: Any, moment: datetime) -> bool:
+    """Whether ``validity.expiresAt`` of a decision predicate is at or before ``moment``.
+
+    A value that is there and cannot be read counts as expired (fail-closed); a receipt that states none is not expired.
+    One reading for the automation verdict of the decision and of the outcome bound to it."""
+    validity = predicate.get("validity") if isinstance(predicate, dict) else None
+    if not isinstance(validity, dict) or "expiresAt" not in validity:
+        return False
+    ends = _expiresat_posix(validity.get("expiresAt"))
+    return ends is None or moment.timestamp() >= ends
+
+
 _VERDICTS = {"ALLOW", "DENY", "REFUSE", "ESCALATE", "DEFER", "OBSERVE"}
 _OUTCOME_STATUS = {"notAttempted", "blocked", "refused", "attempted", "executed", "failed", "unknown"}
 
@@ -963,6 +977,8 @@ def verify_decision_receipt(envelope: dict, public_key: bytes, *, strict: bool =
     # here, before the block that reads the predicate: a signed statement whose predicate is no object skips that
     # block, and the relations gate below raised UnboundLocalError for it (second reading of 4be8f120, F2).
     _sw = None
+    # The earliest validUntil of the approval and its received copies (Section 4), read again by the automation verdict.
+    _frist: "int | None" = None
     if isinstance(predicate, dict) and r["crypto_ok"]:
         # `related` IS READ BEFORE ANY CALLER CODE RUNS (verify lane on pull request 312): the lineage below
         # read the caller's map after the evidence resolver had run, and a resolver that cleared the map
@@ -1240,7 +1256,7 @@ def verify_decision_receipt(envelope: dict, public_key: bytes, *, strict: bool =
                     _grenzen = [b for b in _bis if b is not None]
                     if len(_grenzen) != len(_bis) or _t_mikro is None:
                         _vgruende.append("a validUntil of the approval or its copies, or T, is not readable (item 2)")
-                    elif not _t_mikro < min(_grenzen):
+                    elif not _t_mikro < (_frist := min(_grenzen)):
                         _vgruende.append("T is not earlier than the earliest validUntil of the approval identity "
                                          "among the copies received (item 2)")
             if _beurteilt:
@@ -1536,13 +1552,23 @@ def verify_decision_receipt(envelope: dict, public_key: bytes, *, strict: bool =
         # present-but-unreadable) expiry blocks with RECEIPT_EXPIRED; an ABSENT expiresAt is not-applicable and
         # never blocks. In present mode the SAME expiry already fails freshness_ok -> ok -> RECEIPT_NOT_OK, so
         # this changes nothing there; it only ADDS a blocker and sets safeForAutomation False — never lifts it.
-        _val_present = predicate.get("validity") if isinstance(predicate, dict) else None
-        _val_present = _val_present if isinstance(_val_present, dict) else {}
-        if "expiresAt" in _val_present:
-            _exp_present = _expiresat_posix(_val_present.get("expiresAt"))
-            if _exp_present is None or _present.timestamp() >= _exp_present:
-                _freshblk = r["automation"].setdefault("automationBlockers", [])
-                if "RECEIPT_EXPIRED" not in _freshblk:
-                    _freshblk.append("RECEIPT_EXPIRED")
+        if _receipt_expired_at(predicate, _present):
+            _freshblk = r["automation"].setdefault("automationBlockers", [])
+            if "RECEIPT_EXPIRED" not in _freshblk:
+                _freshblk.append("RECEIPT_EXPIRED")
+            r["automation"]["safeForAutomation"] = False
+        # The approval of Case 1 and the earliest validUntil of its received copies (Section 4) are present-tense
+        # inputs for the same reason, judged at the same present instant. Case 1 held at the instant asked, so
+        # approvedAt <= decidedAt < validUntil; what is left to ask is whether today lies between the last two. The
+        # expiry of the receipt itself is named above. `case_ok` and `consumption_ok` stay the answer at the instant
+        # asked; this only ever blocks.
+        if r["case_ok"] is True and _fall == "approval" and isinstance(predicate, dict):
+            from ._approval_record import read_approval_record  # noqa: PLC0415
+            _heute = round(_present.timestamp() * 1_000_000)
+            _ab = _mikrosekunden(predicate.get("decidedAt"))
+            _record = _as_dict(read_approval_record(_freigabe or b"")[0])
+            _ende = _frist if _frist is not None else _mikrosekunden(_record.get("validUntil"))
+            if _ab is None or _ende is None or not _ab <= _heute < _ende:
+                r["automation"].setdefault("automationBlockers", []).append("APPROVAL_NOT_CURRENT")
                 r["automation"]["safeForAutomation"] = False
     return r

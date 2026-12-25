@@ -1,0 +1,53 @@
+{
+ "case": "A2_size_8",
+ "attribution": "proofbundle — RFC 9942 receipt position, synthetic test vector (2026-12-21)",
+ "correction": "A",
+ "description": "tree-size 7 changed to 8, signature unchanged",
+ "service_key": "../../keys/receipt_service_es384_public.pem",
+ "receipt_alg": "ES384 (-35)",
+ "vds": 1,
+ "tree_entries_hex": [
+  "656e7472792030",
+  "656e7472792031",
+  "656e7472792032",
+  "656e7472792033",
+  "656e7472792034",
+  "7468652074617267657420656e747279",
+  "656e7472792036"
+ ],
+ "signed_root_hex": "ddf9d4c9c65b13cdd74c212d20a7756789e1d5f2d3a5900bf365ddc20f0b2dfe",
+ "edit": {
+  "size": 8
+ },
+ "expected": {
+  "rfc9942_5_2_1_receipt_verifies": true,
+  "claimed_tree_size": 8,
+  "true_tree_size": 7,
+  "claimed_leaf_index": 5,
+  "true_leaf_index": 5,
+  "claimed_values_equal_true": false,
+  "with_signed_checkpoint_of_true_size": true,
+  "accepted_pairs_size_index": [
+   [
+    7,
+    5
+   ],
+   [
+    8,
+    5
+   ],
+   [
+    11,
+    9
+   ],
+   [
+    12,
+    9
+   ]
+  ],
+  "pb_cli_verify_exit": 0,
+  "pb_cli_verify_with_checkpoint_exit": 1,
+  "pb_cli_verify_proof_exit": 0,
+  "pb_scitt_ccf_status": "outside_profile"
+ }
+}

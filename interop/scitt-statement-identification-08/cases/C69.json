@@ -1,0 +1,47 @@
+{
+ "derivation": [
+  "Statement 01 with the protected header {1: -19, 1: -19}, signed again under the issuer key. The map holds two equal keys, so the protected header is not valid and the candidate is not a statement: is_scitt is False, sig_valid is None and match is NO_MATCH.",
+  "The candidate is statement 01 with the 125 bytes at offset 2 replaced by the 6 bytes 45a201320132. Its 64 signature bytes are then replaced by a signature under the issuer key over the Sig_structure with that protected header (hex):"
+ ],
+ "draft": "draft-gruszka-scitt-statement-identification-08",
+ "expected": {
+  "is_scitt": false,
+  "match": "NO_MATCH",
+  "ref_usable": true,
+  "sig_valid": null
+ },
+ "id": "C69",
+ "inputs": {
+  "candidate": {
+   "base64": "0oRFogEyATKgWIZ7ImFydGlmYWN0IjoiZXhhbXBsZS13aWRnZXQtMS4wLjAudGFyLmd6IiwibGljZW5zZSI6Ik1JVCIsInNoYTI1NiI6IjYwN2U2YzFlNmMzNWRjYzliNzcwZGU1ZGE5MmI5Njk3MDRhMzY2ZDQ2ODk3MmE4YjU1ZDFhMGMzMmRiMzRhNzIifVhACcdXbkYw+msQ13n8FpAULu7MoF8Xkx1U2kiqWOuQVXRa5vM6epiLt2m+fj5vH86MUBxYT2bos6mBS3yJcotLBw==",
+   "length": 211,
+   "sha256": "ff28be6e3565317225ce89526049af5678102f4e372c0e964cd6981f808a28f9"
+  },
+  "detached_payload": null,
+  "external_aad": {
+   "base64": "",
+   "length": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "reference": {
+   "base64": "gy9qVG9CZVNpZ25lZFggw/XxN2Rnm593kYu1J4JIC8IivlrkvON/UThKax+qnbw=",
+   "length": 47,
+   "sha256": "dadea76ef3137c95552e76c247908376cd69cf1883c49b391feef443ecbdbd42"
+  },
+  "scheme": {
+   "alg": -16,
+   "name": "ToBeSigned"
+  },
+  "stated_key": {
+   "name": "issuer",
+   "public_key": {
+    "base64": "GDHRldF3c/aCQN1T1r0XjSC8qIgB2gEawROg/CJ3bjI=",
+    "length": 32,
+    "sha256": "4a9a8725a3823cb54bd02fbaae487c296c3807e5c0d30c94973705e708e10df9"
+   }
+  }
+ },
+ "requirement": "A1",
+ "source": "Appendix A.3.69, Table 2 of Section 6",
+ "what_it_shows": "equal keys in the protected header"
+}

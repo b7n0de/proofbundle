@@ -56,7 +56,7 @@
         {
           "ref": "conformance/run_conformance.py",
           "kind": "harness",
-          "note": "F1 offline corpus, 188 cases as measured 2026-11-25 (len(json.load(open('conformance/manifest.json'))['cases']); the tree holds the same number of case.json files), one common vocabulary. It said 29 and nothing re-derived it; it said 130 on 2026-09-20, before five envelope-profile vectors were added, 135 on 2026-09-25, before ten content-root vectors were added, 145 on 2026-10-18, before three successor cases were added, 148 on 2026-10-26, before one holder-binding vector was added, and 149 on 2026-11-23, before 39 cases of a DSSE envelope refused before any signature check were added."
+          "note": "F1 offline corpus, 194 cases as measured 2026-12-20 (len(json.load(open('conformance/manifest.json'))['cases']); the tree holds the same number of case.json files), one common vocabulary. It said 29 and nothing re-derived it; it said 130 on 2026-09-20, before five envelope-profile vectors were added, 135 on 2026-09-25, before ten content-root vectors were added, 145 on 2026-10-18, before three successor cases were added, 148 on 2026-10-26, before one holder-binding vector was added, 149 on 2026-11-23, before 39 cases of a DSSE envelope refused before any signature check were added, and 188 on 2026-11-25, before six provenance_version_status cases were added."
         },
         {
           "ref": "conformance/common_vocabulary.py",
@@ -307,6 +307,15 @@
         "DSSE (PR 563): an envelope refused before any signature check ends with exit 2 in the Python commands and in pb_verify_rs, and the conformance corpus holds that class for the Python<->Rust differential",
         "JCS (PR 570): an integral double outside the I-JSON range is refused before signing, in canonicalize_statement and in pb_verify_rs content-root",
         "records: docs/residual_risk/RESTRISIKO_700.md and audit_artifacts/700/README.md"
+      ]
+    },
+    "7.0.1": {
+      "status": "filled",
+      "delivers": [
+        "docs/release_scope/7.0.1.md: four pull requests under In and the preparation pull request, which carries the security fix",
+        "Ed25519 (R1): the check of the package refuses a public key that is not of order L and a signature whose S is at or above L, in the bare primitive, where a key is pinned, in pb_verify_rs and in the six standalone verifiers of the repository, by one decision",
+        "statement check (PR 600): the input error of the receipt procedure is its own outcome, input_error",
+        "records: docs/residual_risk/RESTRISIKO_701.md and audit_artifacts/701/README.md"
       ]
     }
   },

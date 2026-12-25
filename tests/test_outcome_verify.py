@@ -310,7 +310,7 @@ class TestOutcomeExecutorRoleTrust(unittest.TestCase):
         # verify_outcome_receipt binds executor.keyId to the key the receipt verified under. The fixture
         # therefore carries the executor's real public key (a pack without it is invalid by contract).
         import base64
-        keys = {"root-0": {"publicKey": "A" * 43 + "="}}
+        keys = {"root-0": {"publicKey": "jVUewJKFVSdyzKiX4m9z5TAdl+AioFRepvJDfkzdBiI="}}
         if executor_pub is not None:
             keys[member_key_id] = {"publicKey": base64.b64encode(executor_pub).decode("ascii")}
         return {

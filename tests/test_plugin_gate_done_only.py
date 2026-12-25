@@ -39,7 +39,7 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not 
 
 WRONG = {"declaration_uncommitted", "absence_not_measured"}
 POLICY = {"schema": "proofbundle/trust-policy/v0.1", "policy_id": "done-test",
-          "allowed_issuers": [{"public_key_b64": "A" * 43 + "="}], "signature": {"require_expected_signer": True}}
+          "allowed_issuers": [{"public_key_b64": "ho2CDCvpp2Ek5wMWr6TFQ34MJ9zfD89GAzt8V6QfI8Q="}], "signature": {"require_expected_signer": True}}
 
 
 @pytest.fixture(autouse=True)

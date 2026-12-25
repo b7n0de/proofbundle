@@ -581,7 +581,7 @@ def test_im_checkout_ist_der_riegel_ein_reiner_NOOP(tmp_path):
     """Im Checkout darf nichts weggeraeumt werden — dort ist eine fehlende Datei der Fehler des
     Autors und soll beim Sammeln knallen."""
     baum = _baum(tmp_path / "checkout", {"test_x": _FORMEN["konstante_kette"]})
-    (baum / "SPEC.md").write_text("Marker\n", encoding="utf-8")   # jetzt ist es ein Checkout
+    (baum / "tools").mkdir()   # now it is a checkout (SPEC.md ships, so it is no marker any more)
     m = _conftest_modul(baum / "tests" / "conftest.py")
     assert m.running_in_repo_checkout(), "Vorbedingung: der Baum muss als Checkout gelten"
     assert m.pytest_pycollect_makemodule(baum / "tests" / "test_x.py", None) is None, (

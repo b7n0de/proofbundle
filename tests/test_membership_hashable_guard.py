@@ -1203,8 +1203,11 @@ _LOOKUPS_CLASSIFIED = {
         (1, "own value: id() returns an int"),
     ("proofbundle/_membership.py", "type_name", "_BUILTIN_TYPES", "name"):
         (2, "own value: name is an exact str, the one a stand-in class recorded or the one read through the getter of type or str.__str__"),
+    ("proofbundle/adapters/sigstore_bundle.py", "_read_logs", "TRUST_ANCHOR_REFUSAL", "weakness"):
+        (1, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and the lookup runs only when it "
+            "is not None"),
     ("proofbundle/adapters/agt_receipt.py", "_abgewiesen", "TRUST_ANCHOR_REFUSAL", "grund"):
-        (1, "own value: every caller passes what _schwaeche returned after `is not None`, the literal \"low-order\" or \"non-canonical\""),
+        (1, "own value: every caller passes what _schwaeche returned after `is not None`, one of the literals \"low-order\", \"non-canonical\" or \"mixed-order\""),
     ("proofbundle/adapters/agt_receipt.py", "_vertrauensliste", "_NICHT_LESBAR", "art"):
         (1, "guarded: is_member(art, _NICHT_LESBAR) in the same branch"),
     # Seen once the TRACE verifier (Z404) met this guard on main after 6.3.1. Each was read at its source.
@@ -1261,7 +1264,7 @@ _LOOKUPS_CLASSIFIED = {
         (1, "own value: art is a value of the aussen= contract this package's decorator declares, a string literal"),
     ("proofbundle/bundle.py", "_verify_bundle", "TRUST_ANCHOR_REFUSAL", "schwaeche"):
         (1, "guarded: schwaeche is ed25519_trust_anchor_weakness's return, a string literal or None, and the "
-            "lookup runs only when it is \"low-order\" or \"non-canonical\" (6.6.1, SPEC section 4b)"),
+            "lookup runs only when it is a class (not None, not \"malformed\"; 6.6.1, SPEC section 4b)"),
     ("proofbundle/checkpoint.py", "_refuse_weak_ed25519_vkey", "TRUST_ANCHOR_REFUSAL", "weakness"):
         (1, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returned before it"),
     ("proofbundle/cli.py", "_refuse_weak_issuer_pins", "TRUST_ANCHOR_REFUSAL", "weakness"):
@@ -1275,9 +1278,14 @@ _LOOKUPS_CLASSIFIED = {
     ("proofbundle/policy.py", "_ungehandhabte_regeln", "_ERLAUBNIS_BRAUCHT", "(abschnitt, schluessel)"):
         (1, "own value: a pair from the module-level _REGELN of this package"),
     ("proofbundle/policy.py", "_validate_pinned_ed25519_pubkey", "TRUST_ANCHOR_REFUSAL", "weakness"):
-        (2, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returned before it"),
+        (4, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returned before it"),
+    ("proofbundle/public_transparency.py", "validate_public_transparency_policy", "TRUST_ANCHOR_REFUSAL", "weakness"):
+        (1, "own value: _log_key_weakness returns a string literal or None, and the lookup runs only when it is not None"),
     ("proofbundle/pytest_plugin.py", "_verdict_from_the_counts", "_COMPARE", "comparator"):
         (1, "guarded: is_member(comparator, _COMPARATORS) returns before it, and _COMPARE has exactly those keys"),
+    ("proofbundle/renewal.py", "StampPolicy", "TRUST_ANCHOR_REFUSAL", "weakness"):
+        (1, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and the lookup runs only when it "
+            "is not None"),
     ("proofbundle/renewal.py", "verify_sequence", "HASH_REGISTRY", "_neuester_alg"):
         (1, "guarded: isinstance(_neuester_alg, str) in the same expression"),
     ("proofbundle/sdjwt.py", "issuer_key_fingerprint", "_ISSUER_FP_PREFIX", "text"):
@@ -1285,6 +1293,9 @@ _LOOKUPS_CLASSIFIED = {
             "the same expression"),
     ("proofbundle/sdjwt_issue.py", "issue_sd_jwt", "TRUST_ANCHOR_REFUSAL", "schwaeche"):
         (1, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returned before it"),
+    ("proofbundle/signature.py", "_certificate_key_refusal", "TRUST_ANCHOR_REFUSAL", "weakness"):
+        (1, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returns in the same "
+            "expression"),
     ("proofbundle/trust_pack.py", "validate_trust_pack_predicate", "TRUST_ANCHOR_REFUSAL", "weakness"):
         (1, "own value: ed25519_trust_anchor_weakness returns a string literal or None, and None returned before it"),
     # Seen once a set or dict built over a module-level tuple constant is a container (the lens on
@@ -2906,7 +2917,7 @@ class AReasonHoldsForAStrSubclass(unittest.TestCase):
             def __hash__(self):
                 raise RuntimeError("hashed")
 
-        pub = bytes(32)
+        pub = bytes.fromhex("5c84adbda06405aa6bca19e754c230eb" "f0bfca4f7548025d71442c4ad4b46f74")
         plain = issuer_key_fingerprint("EdDSA", pub)
         self.assertTrue(plain.startswith("ed25519:"))
         for cls in (Unhashable, HashRaises):

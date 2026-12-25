@@ -206,12 +206,19 @@ def test_an_entry_that_is_no_pair_of_issuer_and_key_is_absent_trust(entry):
 
 @needs_cbor2
 def test_the_statement_signature_meets_the_rules_of_section_4_4():
-    """B38's R is the neutral element. The cofactorless equation holds, so the
-    plain library check accepts it; rule 2 of Section 4.4 of the receipts draft refuses it."""
+    """B38's R is the neutral element. The cofactorless equation holds, so the backing library accepts it, and so does
+    the primitive `verify_ed25519` (its profile follows draft -14, which refuses the neutral element for the key only);
+    rule 2 of Section 4.4 of the receipts draft refuses it, in the profile of that draft."""
+    try:
+        from _ed25519_library import library_accepts
+    except ModuleNotFoundError:
+        from tests._ed25519_library import library_accepts
     from proofbundle.signature import verify_ed25519
     st = rc._read(_vector("B38"))
     assert st.signature[:32] == (1).to_bytes(32, "little")
-    assert verify_ed25519(KEYS["issuer"], st.signature, rc._sig_structure(st.protected_raw, st.payload)) is True
+    message = rc._sig_structure(st.protected_raw, st.payload)
+    assert library_accepts(KEYS["issuer"], st.signature, message) is True
+    assert verify_ed25519(KEYS["issuer"], st.signature, message) is True
     result = rc.check_statement(_vector("B38"), receipt=_receipt("P1"), receipt_key=KEYS["issuer"],
                                 statement_keys=PAIRS)
     assert result.status == "signature_invalid"

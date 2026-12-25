@@ -39,13 +39,15 @@ indefinite string counts one level below its string). For such input this reader
 :class:`NoVerdict`: it does not report a candidate it could not read as "not a statement".
 
 THE SIGNATURE. Section 6 defines ``sig_valid`` by four rules, and rule 2 asks that A and R have order L. This reader
-does not apply rule 2: proofbundle checks Ed25519 through ``cryptography`` under the profile of SPEC.md section 4a,
-which accepts small-order and mixed-order components and performs no order check. ``sig_valid`` is therefore
-reported as not evaluated, with the reason, and the result carries a separate axis, ``signature``: the outcome of
+does not apply rule 2 for R: proofbundle checks Ed25519 through ``cryptography`` under the profile of SPEC.md
+section 4a, which since the fix of the small-order class refuses a key that is not of order L and a non-canonical
+encoding of the key or of R, and does not ask that R have order L. ``sig_valid`` is still reported as not evaluated, with
+the reason, and the result carries a separate axis, ``signature``: the outcome of
 :func:`proofbundle.signature.verify_ed25519_pinned` over the ToBeSigned of Section 5.1, under the key the caller
 supplies, which also refuses a malformed, non-canonical or small-order key (SPEC.md section 4b). On the 14 cases of
 the draft ``signature`` equals the draft's ``sig_valid``; a signature whose R is the neutral point, and a key of mixed
-order, are inputs where they differ, and the tests keep both.
+order, are inputs where they differ in the library alone (it verifies both), and the tests keep both: ``signature`` is
+true for the R at the neutral point and, since that fix, false for the key of mixed order.
 
 THE ALGORITHM OF THE PROTECTED HEADER. The supplied key is an Ed25519 key, so a signature is checked only when label 1
 (alg) of the protected header names Ed25519: -19 (RFC 9864), or -8 (EdDSA, RFC 9053), which under an Ed25519 key is

@@ -710,7 +710,7 @@ def _bauen(gelesen: dict, wurzel: Any, ersetzt: Any = None) -> Any:
     for schluessel, satz in gelesen.items():
         if satz[0] != "tuple" or schluessel in kopie:
             continue
-        weg = [[schluessel, satz[2], 0]]
+        weg: list[list[Any]] = [[schluessel, satz[2], 0]]   # [key, parts, next index]: typed, as mypy 2.5 asks
         auf_dem_weg = {schluessel}
         while weg:
             oben = weg[-1]

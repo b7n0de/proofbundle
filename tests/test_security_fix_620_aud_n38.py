@@ -41,7 +41,7 @@ from proofbundle.sdjwt_issue import _b64url, issue_sd_jwt, present_with_key_bind
 _IAT = 1_780_000_000
 _AUD = "v.example"
 _NONCE = "n-123"
-_FOREIGN_PIN = "ed25519:" + base64.b64encode(b"\x09" * 32).decode("ascii")
+_FOREIGN_PIN = "ed25519:" + base64.b64encode(b"\x58" + b"\x66" * 31).decode("ascii")   # the base point: it loads
 
 
 def _raw_pub(key) -> bytes:

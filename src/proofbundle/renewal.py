@@ -38,7 +38,7 @@ from ._membership import type_name
 from .errors import Check, ProofBundleError, VerificationResult
 from .hashalg import HASH_REGISTRY, HashAlgError, compute_digest, resolve_hash_alg
 from .pqsig import PQUnavailable, sign_mldsa, verify_hybrid, verify_mldsa
-from .signature import verify_ed25519_pinned
+from .signature import TRUST_ANCHOR_REFUSAL, ed25519_trust_anchor_weakness, verify_ed25519_pinned
 from ._wire_b64 import decode_b64
 
 # ATS signature algorithms (the RFC-4998 TimeStampToken role, B3↔B5 wiring). A renewal may UPGRADE the
@@ -1027,6 +1027,10 @@ class StampPolicy:
                 if type(wert) is not str or not _HEXRE.match(wert) or len(wert) % 2:
                     raise RenewalError("stamp policy public key must be lowercase hex (fail-closed)")
                 roh[teil] = bytes.fromhex(wert)
+                weakness = ed25519_trust_anchor_weakness(roh[teil]) if teil == "ed25519" else None
+                if weakness is not None:
+                    raise RenewalError(f"stamp policy public key ed25519 is refused as a trusted key ({weakness}): "
+                                       f"{TRUST_ANCHOR_REFUSAL[weakness]} (fail-closed)")
             nb, na = eintrag["not_before"], eintrag["not_after"]
             for name, wert in (("not_before", nb), ("not_after", na)):
                 if type(wert) is not int:

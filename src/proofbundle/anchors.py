@@ -491,9 +491,11 @@ def _eintrag_pruefen(anchor: dict, *, wurzeln: dict, now: Optional[int], rp_trus
     # them reaches no other reading of this call, and its result is read where it returns by the one reading
     # (`canonical._stand`, up to the limit it names), so what it does to that result after it returned reaches nothing
     # either (verify lane V2 on 6d674973: a value a caller's callable returns is a caller's value too).
+    from .signature import _panic_is_an_error  # noqa: PLC0415 - the panic of a verifier's library is an error too
     try:
-        res = _stand(_call_verifier(pruefer[atype], proof, canonical_root,
-                                    frozen=_stand(_frozen), now=now, rp_trust=_stand(rp_trust)))
+        with _panic_is_an_error():
+            res = _stand(_call_verifier(pruefer[atype], proof, canonical_root,
+                                        frozen=_stand(_frozen), now=now, rp_trust=_stand(rp_trust)))
     except Exception as exc:   # a verifier must be fail-closed; if it raises, treat as FAIL, never pass
         out["detail"] = f"anchor verifier error (fail-closed): {exc}"
         return out

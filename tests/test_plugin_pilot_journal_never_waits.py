@@ -274,7 +274,7 @@ def test_N4_4_the_pre_push_hook_does_not_wait_on_a_fifo_journal(tmp_path):
         (tmp_path / "gate" / "pilot.json").write_text(json.dumps(
             {"profile": "github-write/1", "gate_id": "operator:gate", "observer_id": "operator:observer",
              "agent_id": "agent:probe", "principal_id": "operator", "validity_seconds": 600,
-             "receipts": str(receipts), "signer": ["/bin/false"], "public_key": "00" * 32, "closing_rules": None}),
+             "receipts": str(receipts), "signer": ["/bin/false"], "public_key": ("662a8165309562d6064f4437cd43bded" "2fd0848faa63e00055b9a9edb68b9a65"), "closing_rules": None}),
             encoding="utf-8")
         os.mkfifo(receipts / "journal.jsonl")
         on = _run(argv, line, env, repo.path, [receipts / "journal.jsonl"])

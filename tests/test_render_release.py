@@ -1287,8 +1287,15 @@ def _quelle_traegt_den_vektor(quelle):
 class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
     """THE LIST OF NAMED TECHNICAL TERMS (third delta reading of deep gate E for 7.0.0). Every entry of
     `render_release.FACHWOERTER` has the shape of an id (else it would not be needed), carries a source, and stands on
-    the page rendered from the source of this tree: no entry stands there only so that a case passes. And a term that is
-    not named refuses that page, so a new term on a later page is named before the page renders."""
+    a release page of this tree: the page rendered from the source, or the page of an earlier release that this tree
+    keeps as a fixture (tests/fixtures/release_page_v*/). No entry stands there only so that a case passes. And a term
+    that is not named refuses the page of the source, so a new term on a later page is named before the page renders.
+
+    WHY A KEPT PAGE COUNTS (7.0.1, full suite at C2r, item S5 of the fix list): the page of 7.0.1 names one of the twelve
+    terms, and the case asked every term to stand on that page alone. Cutting the list to that term would have made the
+    rule's own examples in render_release.py false ("finding 'G5'" passes only while G5 is named) and the cases that read
+    named terms red. The terms of 7.0.0 stand on its page, which 7.0.1 keeps under tests/fixtures/ because cases read it,
+    so they are still terms of a page of this tree."""
 
     def _seite(self):
         d = _rr.lade(QUELLE, _version())
@@ -1296,6 +1303,9 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
 
     def test_each_entry_has_the_shape_a_source_and_stands_on_the_page(self):
         seite = self._seite()
+        behalten = sorted((REPO / "tests" / "fixtures").glob("release_page_v*/*.md"))
+        self.assertTrue(behalten, "the kept page of an earlier release is gone; read the rule above again")
+        seiten = [seite] + [p.read_text(encoding="utf-8") for p in behalten]
         self.assertGreaterEqual(len(_rr.FACHWOERTER), 1)
         for wort, quelle in _rr.FACHWOERTER.items():
             with self.subTest(wort=wort):
@@ -1309,8 +1319,8 @@ class DieListeDerFachwoerterIstBenanntUndBelegt(unittest.TestCase):
                     datei, _, regel = quelle.partition(" of this repository: rule ")
                     zeilen = (REPO / datei).read_text(encoding="utf-8").splitlines()
                     self.assertTrue(any(z.startswith(regel + ".") for z in zeilen), "the rule stands in its file")
-                self.assertTrue(any(m.group(0) == wort for m in _rr.KENNUNGSFORM.finditer(seite)),
-                                "an entry stands on the page of the source")
+                self.assertTrue(any(m.group(0) == wort for s in seiten for m in _rr.KENNUNGSFORM.finditer(s)),
+                                "an entry stands on the page of the source or on a kept page of an earlier release")
 
     def test_RED_a_source_naming_a_vector_of_a_test_package_names_one_of_its_cases(self):
         """Fourth delta reading of deep gate E for 7.0.0, finding L6E4-01: the list gave the test package of
