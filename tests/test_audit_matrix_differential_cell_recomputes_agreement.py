@@ -122,6 +122,9 @@ def test_control_a_foreign_test_key_fails(welt):  # noqa: F811
 _EXPECTED_VECTORS = {
     "6.6.1": (45, "fce3419cb96a57493c4c791caabaed943ed2bc4266a2436396f41985f28fef12"),
     "7.0.0": (84, "6766b7205f3bb50c09d95199a40d1dcfab21b55e7c4278dce034a71dad5013e2"),
+    # 7.0.1 holds the corpus of 7.0.0: 84 relation cases in conformance/manifest.json at the evidence commit 3e7d87c1,
+    # counted from the caseId of each case.json, not from the report.
+    "7.0.1": (84, "6766b7205f3bb50c09d95199a40d1dcfab21b55e7c4278dce034a71dad5013e2"),
 }
 
 
