@@ -1,0 +1,5 @@
+row_id,txn_id,customer_id,txn_date,channel,amount
+k1,p101,c7,2026-12-24,shop,19.00
+m1,p101,c7,2026-12-24,shop,19.00
+k2,p102,c8,2026-12-24,shop,42.50
+k3,p103,c9,2026-12-24,shop,7.25
