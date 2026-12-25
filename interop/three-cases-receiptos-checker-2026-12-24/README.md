@@ -33,7 +33,7 @@ In every case the input, the output, the audit log, the policy and the signed ap
 ## Recompute it
 
 ```sh
-python -m pip install proofbundle==7.0.1
+python -m pip install "proofbundle>=7.0.0"
 python check_cases.py
 ```
 
