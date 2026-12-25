@@ -31,7 +31,7 @@ the whole 54-case corpus of that era reproduced, the form `CROSS_IMPLEMENTATION_
 and not over a later one. Measured again over the corpus of the day: on 2026-10-18 over 145 cases, 69
 reproduced and 76 named by kind; on 2026-10-26 over 148 cases, 71 and 77, as rust_parity_scope.md
 records; on 2026-11-23 over 149 cases, 72 and 77; on 2026-11-25 over 188 cases, 111 and 77; on
-2026-12-20 over 194 cases, 111 and 83.
+2026-12-20 over 194 cases, 111 and 83; on 2026-12-25 over 196 cases, 113 and 83.
 
 ## Scope of coverage
 

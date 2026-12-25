@@ -1,0 +1,17 @@
+{
+ "caseId": "content-root-numbers-exponent",
+ "kind": "content_root_vector",
+ "mode": "canonical",
+ "input": "statement.json",
+ "expected": {
+  "jcsFile": "statement.jcs",
+  "contentRoot": "ec7dd5d2606365f104bb8266e7156c9faf779796f0509d055c8e134899fe69d0",
+  "objectAndBytesAgree": true
+ },
+ "specRefs": [
+  "RFC 8785 §3.2.2.3",
+  "ADR 0002"
+ ],
+ "rationale": "ECMAScript Number::toString, as RFC 8785 §3.2.2.3 requires it, on both sides of both exponent boundaries. 1e21 and 1.5e21 are written 1e+21 and 1.5e+21, 1e-7 and 1.25e-7 are written 1e-7 and 1.25e-7; their neighbours in decimal form are 1e-6, written 0.000001, and 2**53 - 1 as a double, written 9007199254740991. A serializer that writes the exponent as Python's repr does (1e-07, 1e-06) diverges here, also when it writes 1.0 as 1 and passes content-root-numbers. 1e20, the power of ten below 1e21, is not in the case: it is an integral double outside the I-JSON range, which canonicalize_statement and pb_verify_rs content-root both refuse (7.0.0, pull request 570), and every double from 2**53 up to 1e21 is integral, so 2**53 - 1 is the largest double below 1e21 that both accept.",
+ "attribution": "proofbundle — content-root number exponent form, synthetic example (2026-12-25); golden pin from proofbundle canonical.py, recomputed by the Rust verifier pb_verify_rs through its content-root subcommand (tools/pb_verify_rs/crosscheck.py)"
+}

@@ -1,0 +1,1 @@
+{"_type":"https://in-toto.io/Statement/v1","predicate":{"dec_1e-6":0.000001,"dec_max_safe":9007199254740991,"exp_1_25e-7":1.25e-7,"exp_1_5e21":1.5e+21,"exp_1e-7":1e-7,"exp_1e21":1e+21},"predicateType":"https://b7n0de.com/proofbundle/vector/v0.1","subject":[{"digest":{"sha256":"abababababababababababababababababababababababababababababababab"},"name":"vector-subject"}]}
