@@ -1,0 +1,47 @@
+{
+ "derivation": [
+  "The candidate of C33 with its protected header written as h'a0', the encoding of an empty map, in place of the empty byte string. The protected header holds no parameter in either form, so body_protected is the empty byte string (Section 5.1): ToBeSigned is that of C33, the signature of C33 verifies, and match is NO_MATCH. A verifier that takes the one byte a0 as body_protected, as revision -07 did, gives sig_valid False.",
+  "The candidate is that of C33 with the 1 byte at offset 2, 40, replaced by the 2 bytes 41a0."
+ ],
+ "draft": "draft-gruszka-scitt-statement-identification-08",
+ "expected": {
+  "is_scitt": true,
+  "match": "NO_MATCH",
+  "ref_usable": true,
+  "sig_valid": true
+ },
+ "id": "C66",
+ "inputs": {
+  "candidate": {
+   "base64": "0oRBoKBYhnsiYXJ0aWZhY3QiOiJleGFtcGxlLXdpZGdldC0xLjAuMC50YXIuZ3oiLCJsaWNlbnNlIjoiTUlUIiwic2hhMjU2IjoiNjA3ZTZjMWU2YzM1ZGNjOWI3NzBkZTVkYTkyYjk2OTcwNGEzNjZkNDY4OTcyYThiNTVkMWEwYzMyZGIzNGE3MiJ9WECxEtWikDOmVrWhI03xHtu6Pzq3VKX7sjwaYFKJY8b6miq47dSg6UEJrSSQaxnkLBPXJUC3nDqJ6teuO88dX+UL",
+   "length": 207,
+   "sha256": "3e91b2370708e00d0d68cf59664e32108e35163afdb0f4a6c428571daa54b846"
+  },
+  "detached_payload": null,
+  "external_aad": {
+   "base64": "",
+   "length": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "reference": {
+   "base64": "gy9qVG9CZVNpZ25lZFggw/XxN2Rnm593kYu1J4JIC8IivlrkvON/UThKax+qnbw=",
+   "length": 47,
+   "sha256": "dadea76ef3137c95552e76c247908376cd69cf1883c49b391feef443ecbdbd42"
+  },
+  "scheme": {
+   "alg": -16,
+   "name": "ToBeSigned"
+  },
+  "stated_key": {
+   "name": "issuer",
+   "public_key": {
+    "base64": "GDHRldF3c/aCQN1T1r0XjSC8qIgB2gEawROg/CJ3bjI=",
+    "length": 32,
+    "sha256": "4a9a8725a3823cb54bd02fbaae487c296c3807e5c0d30c94973705e708e10df9"
+   }
+  }
+ },
+ "requirement": "A1",
+ "source": "Appendix A.3.66, Table 2 of Section 6",
+ "what_it_shows": "empty map in the protected header"
+}

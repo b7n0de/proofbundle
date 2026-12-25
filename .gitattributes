@@ -48,3 +48,7 @@ drafts/ser-04/** -text
 # folder but its two texts by sha256, and four of its CBOR receipts hold no NUL byte, so git would take them for text.
 # A checkout that rewrote line ends would change the bytes the signatures and the pins cover; the rule takes the folder.
 interop/rfc9942_receipt_position/** -text
+# interop/scitt-statement-identification-08/ (2026-12-25): Section 11 of draft-gruszka-scitt-statement-identification-08
+# gives the SHA-256 of check_cases.py, and the MANIFEST.sha256 of the folder binds every file in it, so a checkout that
+# rewrote line ends would fail both.
+interop/scitt-statement-identification-08/** -text
