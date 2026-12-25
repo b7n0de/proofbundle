@@ -1,0 +1,14 @@
+{
+  "caseId": "provenance-version-status-task-reported",
+  "kind": "provenance_version_status",
+  "input": "provenance.json",
+  "attribution": "proofbundle — reported-version status, synthetic example (2026-12-20)",
+  "expected": {
+    "issues": []
+  },
+  "specRefs": [
+    "EVAL_CLAIM.md",
+    "CONFORMANCE.md"
+  ],
+  "rationale": "A reported task version is present. No reason is required."
+}

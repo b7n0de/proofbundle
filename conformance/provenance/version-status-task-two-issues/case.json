@@ -1,0 +1,17 @@
+{
+  "caseId": "provenance-version-status-task-two-issues",
+  "kind": "provenance_version_status",
+  "input": "provenance.json",
+  "attribution": "proofbundle — reported-version status, synthetic example (2026-12-20)",
+  "expected": {
+    "issues": [
+      "task_version_status=not_bound without task_version_status_reason (reason is mandatory)",
+      "task_version_status=not_bound but task_version is present ('v2')"
+    ]
+  },
+  "specRefs": [
+    "EVAL_CLAIM.md",
+    "CONFORMANCE.md"
+  ],
+  "rationale": "Both issue sentences for the same member are required under steps 2 and 4."
+}
