@@ -283,7 +283,7 @@ class TestTheAnchor(unittest.TestCase):
                 self.rule(token(strange, key("tsa"), [strange]), [root()])
 
     def test_the_subject_is_encoded_exactly_as_the_issuer_below_it(self):
-        # RFC 5280 section 4.1.2.4. One name as UTF8String and as PrintableString is two encodings, whatever signed it.
+        # RFC 5280 section 4.1.2.6. One name as UTF8String and as PrintableString is two encodings, whatever signed it.
         from proofbundle.anchors_rfc3161 import _written_names
         utf8, printable = tlv(0x0C, b"Root"), tlv(0x13, b"Root")
         for number, digest in (("11", hashes.SHA256()), ("5", hashes.SHA1())):

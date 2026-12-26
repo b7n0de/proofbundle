@@ -82,7 +82,7 @@ def _der_element(buf: bytes, pos: int, end: int) -> "tuple[int, int]":
 def _written_names(cert) -> "tuple[bytes, bytes]":
     """Issuer and subject of a loaded certificate as the bytes that stand in its signed part (RFC 5280 section 4.1): an
     optional version, then serial number, signature algorithm, issuer, validity, subject. Read as bytes, because section
-    4.1.2.4 asks for the same encoding."""
+    4.1.2.6 asks for the same encoding."""
     tbs = cert.tbs_certificate_bytes
     at, end = _der_element(tbs, 0, len(tbs))
     if tbs[at] == 0xA0:
@@ -136,7 +136,7 @@ def _require_signer_path(response, *, roots: list, untrusted: list, only=None) -
     checks = [0]
     reasons: list = []
 
-    def issued(parent, cert) -> bool:   # RFC 5280 section 4.1.2.4: the subject is encoded exactly as the issuer
+    def issued(parent, cert) -> bool:   # RFC 5280 section 4.1.2.6: the subject is encoded exactly as the issuer
         return _written_names(parent)[1] == _written_names(cert)[0] and der(parent) != der(cert)
 
     def self_issued(cert) -> bool:
