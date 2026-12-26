@@ -1,0 +1,47 @@
+{
+ "derivation": [
+  "Statement 01 with its signature written as a byte string of indefinite length in two chunks of 32 bytes, R and S: the signature value is the two chunks joined, 64 bytes, so ToBeSigned and the signature do not change, and the whole-object digest changes.",
+  "The candidate is statement 01 with the 2 bytes at offset 264, 5840, replaced by the 3 bytes 5f5820, the 1 byte at offset 298, f4, replaced by the 3 bytes 5820f4, and the 1 byte at offset 329, 04, replaced by the 2 bytes 04ff."
+ ],
+ "draft": "draft-gruszka-scitt-statement-identification-08",
+ "expected": {
+  "is_scitt": true,
+  "match": "MATCH",
+  "ref_usable": true,
+  "sig_valid": true
+ },
+ "id": "C61",
+ "inputs": {
+  "candidate": {
+   "base64": "0oRYe6QBMgNwYXBwbGljYXRpb24vanNvbgRYIA5uhs0gwH306Vy0oHooYZLSn8dFZ7Qecm8cf3vSAutbD6MBdmh0dHBzOi8vaXNzdWVyLmV4YW1wbGUCeCBwa2c6Z2VuZXJpYy9leGFtcGxlLXdpZGdldEAxLjAuMAYaaM57IKBYhnsiYXJ0aWZhY3QiOiJleGFtcGxlLXdpZGdldC0xLjAuMC50YXIuZ3oiLCJsaWNlbnNlIjoiTUlUIiwic2hhMjU2IjoiNjA3ZTZjMWU2YzM1ZGNjOWI3NzBkZTVkYTkyYjk2OTcwNGEzNjZkNDY4OTcyYThiNTVkMWEwYzMyZGIzNGE3MiJ9X1ggH7MabfNF8cGEDYeL1LSs7bZhKVaRbktFUMW2R5KJ7TZYIPQctgTIq3Q9wuufvaf+z7iWs9REujDlkeZjCTpO64EE/w==",
+   "length": 334,
+   "sha256": "e9efab123ee94f12fa216cc9a15494bb75adcbf8877972120ef42e5f5f650ab8"
+  },
+  "detached_payload": null,
+  "external_aad": {
+   "base64": "",
+   "length": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "reference": {
+   "base64": "gy9qVG9CZVNpZ25lZFggw/XxN2Rnm593kYu1J4JIC8IivlrkvON/UThKax+qnbw=",
+   "length": 47,
+   "sha256": "dadea76ef3137c95552e76c247908376cd69cf1883c49b391feef443ecbdbd42"
+  },
+  "scheme": {
+   "alg": -16,
+   "name": "ToBeSigned"
+  },
+  "stated_key": {
+   "name": "issuer",
+   "public_key": {
+    "base64": "GDHRldF3c/aCQN1T1r0XjSC8qIgB2gEawROg/CJ3bjI=",
+    "length": 32,
+    "sha256": "4a9a8725a3823cb54bd02fbaae487c296c3807e5c0d30c94973705e708e10df9"
+   }
+  }
+ },
+ "requirement": "A1",
+ "source": "Appendix A.3.61, Table 2 of Section 6",
+ "what_it_shows": "signature in two chunks"
+}
