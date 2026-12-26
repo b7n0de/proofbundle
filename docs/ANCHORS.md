@@ -199,9 +199,10 @@ to reuse verbatim: *"offline verifiable given a local (pruned) Bitcoin node; no 
 for verification."*
 
 **Byte-order warning (for reimplementers).** A frozen `bitcoinBlockHeaderMerkleRootsByHeight` maps a
-block height to that block's `hashMerkleRoot` in **internal (node) byte order** as returned by
-`bitcoind` — NOT the byte-reversed order that block explorers display. Use the internal order or every
-root comparison fails. (Confirmed correct on in-toto/attestation#565 · proofbundle#7.)
+block height to that block's `hashMerkleRoot` in **internal byte order**, as serialised in the
+block header. The verbose Bitcoin Core RPC and most explorers display the bytes in reverse order.
+See [Getting a trusted Bitcoin header](#getting-a-trusted-bitcoin-header-for-verification-wp-c)
+for the conversion. Byte order says nothing about whether the source is trusted.
 
 **Library vs client (do not confuse the two).** The `[anchors]` extra installs the OpenTimestamps
 `opentimestamps` LIBRARY (`python-opentimestamps`, the consensus-critical `opentimestamps.core`
@@ -350,8 +351,13 @@ carries.
 Confirming an upgraded proof needs the attested block's Merkle root, and that value is the last trust
 assumption. Three honest ways to obtain it, strongest first:
 
-- **Your own (pruned) Bitcoin node.** `bitcoin-cli getblockheader <hash>` gives `merkleroot` in internal
-  order; a pruned node keeps all headers, so this needs little disk. This removes third-party trust.
+- **Your own (pruned) Bitcoin node.** Get the hash at the attested height from the active chain
+  of your validated node. For that hash, `bitcoin-cli getblockheader <hash>` returns a JSON object.
+  Convert its 64 hexadecimal digits in `merkleroot` to internal order with
+  `bytes.fromhex(merkleroot)[::-1].hex()` in Python. Alternatively, decode the hex result of
+  `bitcoin-cli getblockheader <hash> false` to an 80 byte header and use `header[36:68].hex()`
+  directly. Both methods must give the same 32 bytes. Apply any required confirmation depth
+  separately. A pruned node retains block headers.
 - **A trusted checkpoint you ship.** A relying party may bundle a small, offline set of height to
   Merkle-root pairs curated ahead of time. This trades the node for whoever curated the checkpoint, which
   is why we surface it as an explicit assumption rather than hiding it.
@@ -445,5 +451,15 @@ verifier is **Paket 4**, a
 separate, grant-eligible work package ("to our knowledge no such tool exists"), tracked as a roadmap issue,
 deliberately not built in this pass.
 
-**Chia 3.0 hard fork (~Nov 2026, 256-day plot phase-out)** affects farming; by our reading it does not
-invalidate historical blocks (marked INFERENCE), to be empirically confirmed before any mainnet showcase.
+**Protocol transitions.** Before relying on a Chia network upgrade, check the
+[activation record](https://docs.chia.net/chia-blockchain/consensus/forks/)
+for the intended network. Keep the store ID, generation, coin ID, proof,
+block reference and verification policy for each observation. Recheck
+historical evidence across the activation boundary against a validated
+chain view. A planned change to block signatures establishes neither
+post-quantum authorisation of a store update nor the time of a receipt.
+
+**Operational scope.** Verify the connected network independently before
+writing. The network label in an exported proof is not a network selector.
+Choose a fee for the actual spend and current inclusion policy. Disabling
+the confirmation wait still submits the update.
