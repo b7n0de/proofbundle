@@ -12,7 +12,7 @@ clementineCU (2026-07-09) pressed on scope: an eval-result attestation is metric
 folding agent-decision semantics into it would blur what a passing verification means. The maintainer
 answered in the thread on 2026-07-09 (a boundary was committed, a separate vendored `decision-receipt`
 predicate announced, and a Non-goals section added to the issue body). The full thread state is captured in
-[`audit_artifacts/thread_565_snapshot.md`](../../audit_artifacts/thread_565_snapshot.md). This ADR records
+[`audit_artifacts/development_history/thread_565_snapshot.md`](../../audit_artifacts/development_history/thread_565_snapshot.md). This ADR records
 the resulting decision so that Phase D implementation does not re-open it.
 
 ## Decision
