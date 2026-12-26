@@ -153,7 +153,7 @@ signer's certificate to that root itself, after the library's check: a root that
 **What a path is asked (since 7.0.1).** Each step is a signature that verifies under the key of a CA certificate
 valid at the token's `gen_time`. That certificate may sign certificates, allows the length of the path (a self-issued
 certificate, the form a CA changes its key with, is not counted) and, if it limits its purposes, names time stamping
-or any purpose; its subject is encoded exactly as the issuer in the certificate below it (RFC 5280, Section 4.1.2.4);
+or any purpose; its subject is encoded exactly as the issuer in the certificate below it (RFC 5280, Section 4.1.2.6);
 its key is not one SPEC section 4b refuses. This is a subset of RFC 5280, on purpose and fail-closed: a CA
 certificate, your root included, with a critical extension other than basicConstraints, keyUsage, extendedKeyUsage and
 certificatePolicies is refused, because the check does not process it (nameConstraints, policyConstraints and
