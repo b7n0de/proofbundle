@@ -157,6 +157,8 @@
     "action_chain_content_roots/envelope-invariance",
     "action_chain_content_roots/envelope-invariance-predicates-path",
     "action_chain_content_roots/utf16-order",
+    "action_chain_content_roots/numbers-exponent",
+    "action_chain_content_roots/unicode-control-escape",
     "dsse_envelope_refused/decision-payload-unpadded",
     "dsse_envelope_refused/decision-payload-urlsafe-unpadded",
     "dsse_envelope_refused/decision-payload-foreign-char",

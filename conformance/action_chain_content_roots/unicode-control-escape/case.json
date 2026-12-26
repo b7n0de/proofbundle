@@ -1,0 +1,17 @@
+{
+ "caseId": "content-root-unicode-control-escape",
+ "kind": "content_root_vector",
+ "mode": "canonical",
+ "input": "statement.json",
+ "expected": {
+  "jcsFile": "statement.jcs",
+  "contentRoot": "1cf17262e67267124451d4f9b4941988ccff7c4150bdeaa5c25d0e1910cfb553",
+  "objectAndBytesAgree": true
+ },
+ "specRefs": [
+  "RFC 8785 §3.2.2.2",
+  "ADR 0002"
+ ],
+ "rationale": "String escaping per RFC 8785 §3.2.2.2 for control characters that have no short escape: U+0001 and U+001F are written \\u0001 and \\u001f, with lowercase hex digits. U+007F is outside U+0000 to U+001F and is written as the raw byte 0x7F; the input file writes it as the escape \\u007f, so the canonical bytes do not keep an escape of the input. content-root-unicode carries only the short escapes, so a serializer that writes the other control characters raw, or with uppercase hex digits, passes it and diverges here.",
+ "attribution": "proofbundle — content-root control character escapes, synthetic example (2026-12-25); golden pin from proofbundle canonical.py, recomputed by the Rust verifier pb_verify_rs through its content-root subcommand (tools/pb_verify_rs/crosscheck.py)"
+}

@@ -124,7 +124,7 @@ _NICHT_DIFFERENTIELL = {
                       "gefahren"),
     "content_root_vector": ("only the two binding vectors: they pin a verdict of the Python "
                             "content-root binding (bindingOk and the declared algorithm), not a root, "
-                            "and pb_verify_rs has no subcommand for that verdict; the eight vectors "
+                            "and pb_verify_rs has no subcommand for that verdict; the twelve vectors "
                             "that pin a root run through its content-root subcommand above"),
 }
 
