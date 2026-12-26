@@ -1,0 +1,5 @@
+{
+ "A": {"policy": "match", "prior": "before", "removal": "as approved", "signature": "valid"},
+ "B": {"policy": "match", "prior": "after", "removal": "as approved", "signature": "valid"},
+ "C": {"policy": "match", "prior": "open", "removal": "as approved", "signature": "valid"}
+}

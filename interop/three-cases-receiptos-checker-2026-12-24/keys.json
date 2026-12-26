@@ -1,0 +1,9 @@
+{
+ "approver_pub": "omrFNGb/auY8rPMfr1xEjRgii/M55x4zFFlCO3mxz6A=",
+ "log_key_as_witness_vkey": "witness.example/test+c51469ce+BBAHJ2G1B+IOX6oLepXEnKufUoOhfFlbRTyXIC3QjbSi",
+ "log_origin": "log.example/approvals",
+ "log_vkey": "log.example/approvals+59e1a55f+ARAHJ2G1B+IOX6oLepXEnKufUoOhfFlbRTyXIC3QjbSi",
+ "runner_pub": "s9MUrDh72gn0o4nroKggUV6OKaBDToG0uP2VWOGWDfg=",
+ "unknown_witness_vkey": "witness.example/test+beea0d37+BEx8FNhHYrNo84I+52gkuwnnupcKQ7pYmRSnew8c2Puu",
+ "witness_vkey": "witness.example/test+dcf9dbe8+BH5wT5wmc7m/a9Uxzd9ulV7erLQ48uK3ZxOjqAPxzhp4"
+}

@@ -1,0 +1,16 @@
+{
+ "merkle": {
+  "hash_alg": "sha256-rfc6962",
+  "inclusion_proof_b64": [],
+  "leaf_index": 0,
+  "root_b64": "y4paNu+t7VAbBUeBD89ZbNmFM8nWbLDS8UePOpL3EOY=",
+  "tree_size": 1
+ },
+ "payload_b64": "eyJhcHByb3ZhbF9wcm9vZl9zaGEyNTYiOiIyZWNlYWQ2YWZlNTI0MTk3ZjkyZmU2NTU2NzUyNDBkMDQ2ZmY0MDhiOWMxZTM4MTQ4ZWYxY2MyYTNlNjUxZTdiIiwicnVuX2lkIjoiZGVtby1ydW4tMSIsInN0YXJ0ZWRfYXQiOiIyMDI2LTEyLTI0VDEwOjAwOjAwWiJ9Cg==",
+ "schema": "proofbundle/v0.1",
+ "signature": {
+  "alg": "ed25519",
+  "public_key_b64": "s9MUrDh72gn0o4nroKggUV6OKaBDToG0uP2VWOGWDfg=",
+  "sig_b64": "XdwrAR+D/oN0jdN6Fksd56yKvqrYKlwb4pAI/zTQHXXZ82j0N4dr6TOC5CcTw8CmX54Le9FZRN4cppJ4985fBw=="
+ }
+}

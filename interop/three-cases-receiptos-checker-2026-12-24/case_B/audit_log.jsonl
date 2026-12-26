@@ -1,0 +1,1 @@
+{"applied": "dedupe(key=txn_id)", "decision": "auto-fixed", "partition": "2026-12-24", "row_trace": {"rows_dropped": 1, "transactions": [{"dropped": ["k1"], "kept": ["m1"], "txn_id": "p101"}]}}
