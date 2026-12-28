@@ -2,7 +2,7 @@
 
 This folder holds the code and the results of an independent reader of the 14 cases of
 draft-gruszka-scitt-statement-identification-03, written by Toshikatsu Oga (The HORIZONs Co., Ltd.) and sent to the
-author of the draft on 12 November 2026. The six files are kept byte for byte as they were received. Their SHA-256 are
+author of the draft on 12 November 2026. Those six files are kept byte for byte as they were received. Their SHA-256 are
 listed in MANIFEST.sha256 of the parent folder. They are under the MIT licence in LICENSE of this folder, with its
 copyright line, and not under the LICENSE of the parent folder.
 
@@ -44,5 +44,42 @@ files above are unchanged. The automated review on pull request 520 found both p
 
 Neither path is taken by the 14 cases or by the 988 mutants, so the results for them above do not depend on these
 limits.
+
+## The same reader on the 54 cases of -04
+
+On 25 December 2026 its author ran the reader, unchanged, on the cases of interop/scitt-statement-identification-04 at
+commit 1e9be69b of this repository. The author states that the expected results were taken out of the case files before
+the reader answered. It agrees on 60 of 63 checks: 54 cases and 9 variants. The counts and the three reasons, as its
+author wrote them to the author of the draft:
+
+> C1 to C14 with their 5 variants: 19 of 19, the same answers as in November.
+> C15 to C54 with their 4 variants: 41 of 44.
+>
+> The three that differ are all on our side:
+>
+> - C45, two NaN keys with different significands. This is the second of the two limits you found in November. Our
+>   reader calls the map invalid, and your case is right.
+> - C15, the scheme that is not implemented. Our reader was written from -03 and does not know that answer. It gives
+>   axes where it should say UNSUPPORTED.
+> - C20 with rule 3 left out. Our reader has no way to leave out that rule, so it refuses the signature. C20 itself
+>   agrees.
+
+These counts are the ones its author sent. They have not been repeated in this repository.
+
+## The corrected copy
+
+sid_axes_v2.py and run_sid_04.py were received on 25 December 2026 and are kept byte for byte as they were received,
+under the same LICENSE and copyright line as the six files. Their SHA-256 are in the same MANIFEST.sha256. The note of
+their author:
+
+> "sid_axes_v2.py is a corrected copy of sid_axes.py. Its author changed it on 25 December 2026, after he had seen the
+> expected results of C1 to C54. It is not another independent reading of the draft. That it agrees on 63 of 63 shows
+> only that the differences were faults or gaps of the reader."
+
+Its code differs from sid_axes.py in four points: the two limits above, the answer UNSUPPORTED for a named scheme that
+is not implemented (C15), and a way to leave out rule 3 (the variant of C20).
+
+run_sid_04.py runs either reader on the cases of -04 and counts the checks that agree. It writes the answers of the
+reader to the file named as its third argument.
 
 Assisted by little helpers.
