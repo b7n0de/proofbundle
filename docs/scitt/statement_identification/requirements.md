@@ -91,7 +91,7 @@ These are proposed scope choices. Our 22 September message explicitly excludes a
 | RFC 9942 | sections 4.1, 4.2 and 5.2.1 | cited as context for A5 as the external review names them; not read by us |
 | RFC 6962, section 2.1, and RFC 9162, section 2.1.1 | the leaf (0x00) and interior node (0x01) prefixes | confirmed against the published texts by the external review. Read by us earlier in `google/certificate-transparency-rfcs`: `rfc6962.txt` at `7338d9aa` (SHA-256 `08fdf31c...`) and, for RFC 9162, its last draft `draft-ietf-trans-rfc6962-bis-42.txt` (SHA-256 `a76720ac...`) |
 | draft-ietf-scitt-receipts-ccf-profile-05 and -04 | tags at `e729c2ec` (23 September 2026) and `54f887f0` (24 June 2026) | git clone of `ietf-wg-scitt/draft-ietf-scitt-receipts-ccf-profile`; the external review confirmed sections 2.1 and 2.2 of the published -05 |
-| draft-ietf-scitt-scrapi-11 | tag at `eaa56243` (24 June 2026), section 2.4 "Resolve Receipt" | git clone of `ietf-wg-scitt/draft-ietf-scitt-scrapi` |
+| draft-ietf-scitt-scrapi-11 | tag at `eaa56243` (24 June 2026), section 2.4 "Resolve Receipt" | git clone of `ietf-wg-scitt/draft-ietf-scitt-scrapi`. Note of 24 December 2026: -11 was published as RFC 10103 (December 2026); its section 2.4 keeps the title and the responses 200, 204 and 404, and writes "entry ID" where -11 writes `EntryID` |
 | COSE Header Parameters, private-use range | integer labels below -65536 | read by us in `draft-ietf-cose-msg.xml` (the source of RFC 8152) in `cose-wg/cose-spec` at `5bc5c34b`, line 3847; the external review confirmed it in the current IANA registry |
 | microsoft/scitt-ccf-ledger, sigstore/rekor, transparency-dev/tessera | `00101f76` (24 September 2026), `904bbccc` (24 September 2026), `262505df` (25 September 2026) | git fetch and shallow clones |
 
@@ -164,7 +164,9 @@ running services.
   over its bytes (`lifecycle.go` lines 102 to 105), and an RFC 6962 leaf hash; the index is assigned
   later. It illustrates these distinct roles; it is not a SCITT interoperability measurement.
 - draft-ietf-scitt-scrapi-11, section 2.4, md line 564: "Resolve Receipt" resolves "the Receipt for a
-  given `EntryID`"; the draft does not specify a universal statement-ID derivation.
+  given `EntryID`"; the draft does not specify a universal statement-ID derivation. Note of 24 December
+  2026: in RFC 10103, published from -11, section 2.4 resolves "the Receipt for a given entry ID", and
+  the RFC specifies no statement-ID derivation either (OWN MEASUREMENT of the published text).
 
 ### The earlier four-envelope record
 
@@ -211,3 +213,5 @@ OWN MEASUREMENT, 27 September 2026:
   introduction, the origin classes, A1 to A5, the authentication boundary and the scope section are the
   review's replacement text; its factual corrections are applied; the evidence moved into this
   appendix; A4 describes the package's checker as changed after the review.
+- Note of 24 December 2026: draft-ietf-scitt-scrapi-11 was published as RFC 10103. Two dated notes in
+  the appendix say so; no requirement and no earlier measurement changed.
